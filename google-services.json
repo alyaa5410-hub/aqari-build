@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "210371889860",
+    "project_id": "aqari-10d74",
+    "storage_bucket": "aqari-10d74.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:210371889860:android:a0d7f0d9a971b389ad1791",
+        "android_client_info": {
+          "package_name": "com.aqari.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnnDqODlhvaBDIRg5LRzhZVk9qfGofR5c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

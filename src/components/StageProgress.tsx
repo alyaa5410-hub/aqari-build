@@ -1,0 +1,63 @@
+import React, { useMemo } from "react";
+import { View, Text, StyleSheet } from "react-native";
+import { colors, spacing, typography } from "../theme/tokens";
+import { STAGE_ORDER, stageIndex } from "../lib/gating";
+import type { DealStage } from "../lib/types";
+import { useT } from "../lib/i18n";
+import { useIsArabic } from "../lib/language";
+
+const STAGE_LABEL_KEYS: Record<DealStage, string> = {
+  browsing: "deals.stage.browsing",
+  interested: "deals.stage.interested",
+  viewing_requested: "deals.stage.viewingRequested",
+  offer_submitted: "deals.stage.offerSubmitted",
+  offer_rejected: "stageprogress.offerRejected",
+  offer_accepted: "deals.stage.offerAccepted",
+  deposit_paid: "deals.stage.depositPaid",
+  contract_generated: "deals.stage.contractGenerated",
+  cancelled: "deals.stage.cancelled",
+};
+
+export function StageProgress({ stage }: { stage: DealStage }) {
+  const t = useT();
+  const isArabic = useIsArabic();
+  const styles = useMemo(() => createStyles(isArabic), [isArabic]);
+  const currentIndex = stageIndex(stage);
+
+  return (
+    <View style={styles.row}>
+      {STAGE_ORDER.map((s, i) => {
+        const done = i <= currentIndex;
+        return (
+          <View key={s} style={styles.step}>
+            <View style={[styles.circle, done && styles.circleDone]}>
+              <Text style={[styles.circleText, done && styles.circleTextDone]}>{i + 1}</Text>
+            </View>
+            <Text style={styles.label} numberOfLines={1}>
+              {t(STAGE_LABEL_KEYS[s])}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function createStyles(isArabic: boolean) {
+  return StyleSheet.create({
+  row: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between" },
+  step: { alignItems: "center", flex: 1, gap: 4 },
+  circle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceContainerHigh,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  circleDone: { backgroundColor: colors.secondary },
+  circleText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
+  circleTextDone: { color: colors.onSecondary },
+  label: { fontSize: 10, color: colors.onSurfaceVariant, textAlign: "center" },
+  });
+}
