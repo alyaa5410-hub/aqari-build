@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ForwardChevron } from "../src/components/ui";
 import {
   View,
   Text,
@@ -28,6 +29,7 @@ const TYPE_ICONS: Record<AppNotification["type"], keyof typeof Ionicons.glyphMap
 
 function timeAgo(iso: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const diff = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(diff)) return "";
   const minutes = Math.floor(diff / 60000);
   if (minutes < 1) return t("notifications.timeNow");
   if (minutes < 60) return t("notifications.timeMinutes", { n: minutes });
@@ -47,6 +49,7 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -82,11 +85,15 @@ export default function NotificationsScreen() {
   };
 
   const markAll = async () => {
+    if (markingAll) return;
+    setMarkingAll(true);
     try {
       await svc.markAllNotificationsRead();
       setItems((prev) => prev.map((x) => ({ ...x, isRead: true })));
     } catch (e) {
       notifyAlert(t("common.loadError"), humanErrorMessage(e, t, t("common.loadError")));
+    } finally {
+      setMarkingAll(false);
     }
   };
 
@@ -105,7 +112,7 @@ export default function NotificationsScreen() {
       <View style={styles.centered}>
         <Ionicons name="alert-circle-outline" size={42} color={colors.onSurfaceVariant} />
         <Text style={styles.emptyText}>{t("notifications.loadFailed")}</Text>
-        <Pressable style={styles.retryButton} onPress={load}>
+        <Pressable style={styles.retryButton} onPress={load} accessibilityRole="button" accessibilityLabel={t("profile.tryAgain")}>
           <Text style={styles.retryButtonText}>{t("profile.tryAgain")}</Text>
         </Pressable>
       </View>
@@ -114,14 +121,13 @@ export default function NotificationsScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.topBar}>
-        <Text style={styles.header}>{t("notifications.header")}</Text>
-        {unreadCount > 0 ? (
-          <Pressable onPress={markAll} hitSlop={8}>
-            <Text style={styles.markAll}>{t("notifications.markAll")}</Text>
+      {unreadCount > 0 ? (
+        <View style={styles.topBar}>
+          <Pressable onPress={markAll} disabled={markingAll} style={[styles.markAllButton, markingAll && styles.markAllDisabled]} accessibilityRole="button" accessibilityLabel={t("notifications.markAll")} accessibilityState={{ disabled: markingAll, busy: markingAll }}>
+            {markingAll ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.markAll}>{t("notifications.markAll")}</Text>}
           </Pressable>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
 
       <FlatList
         data={items}
@@ -131,8 +137,10 @@ export default function NotificationsScreen() {
           const display = formatServerNotification(item, t);
           return (
             <Pressable
-              style={[styles.row, !item.isRead && styles.rowUnread]}
+              style={({ pressed }) => [styles.row, !item.isRead && styles.rowUnread, pressed && styles.rowPressed]}
               onPress={() => openItem(item)}
+              accessibilityRole="button"
+              accessibilityLabel={display.body ? `${display.title}. ${display.body}` : display.title}
             >
               <View style={[styles.iconWrap, !item.isRead && styles.iconWrapUnread]}>
                 <Ionicons name={TYPE_ICONS[item.type] ?? "notifications-outline"} size={18} color={colors.primary} />
@@ -148,7 +156,7 @@ export default function NotificationsScreen() {
                 {display.body ? <Text style={styles.bodyText} numberOfLines={3}>{display.body}</Text> : null}
               </View>
               {item.link && ["/chat/","/deal/","/listing/","/office/","/lawyer/","/notifications","/deals","/my-listings","/premium","/admin","/request-property","/(tabs)/profile","/profile","/contract/","/review/","/settings"].some((p) => item.link!.startsWith(p)) ? (
-                <Ionicons name="chevron-back" size={18} color={colors.onSurfaceVariant} />
+                <ForwardChevron size={18} color={colors.onSurfaceVariant} />
               ) : null}
             </Pressable>
           );
@@ -170,31 +178,32 @@ function createStyles(isArabic: boolean) {
   screen: { flex: 1, backgroundColor: colors.background },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg, backgroundColor: colors.background },
   retryButton: {
-    paddingVertical: spacing.sm,
+    minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
   },
   retryButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   topBar: {
-    flexDirection: "row",
+    flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-start",
     paddingHorizontal: spacing.containerMargin,
-    paddingTop: 56,
-    paddingBottom: spacing.sm,
+    paddingTop: spacing.sm,
   },
-  header: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface },
-  markAll: { fontSize: 13, fontWeight: "700", color: colors.primary },
+  markAllButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
+  markAllDisabled: { opacity: 0.6 },
+  markAll: { fontSize: 14, fontWeight: "700", color: colors.primary },
   row: {
-    flexDirection: "row",
+    flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "flex-start",
     gap: spacing.sm,
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: radius.DEFAULT,
     padding: spacing.sm,
   },
-  rowUnread: { backgroundColor: colors.primaryContainer },
+  rowUnread: { backgroundColor: colors.secondaryContainer },
+  rowPressed: { opacity: 0.75 },
   iconWrap: {
     width: 38,
     height: 38,
@@ -203,15 +212,15 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     justifyContent: "center",
   },
-  iconWrapUnread: { backgroundColor: colors.background },
+  iconWrapUnread: { backgroundColor: colors.surfaceContainerLowest },
   body: { flex: 1, gap: 2 },
   titleRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "flex-start", gap: spacing.xs },
   title: { flex: 1, fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   unreadDot: { color: colors.error, fontSize: 12 },
-  time: { fontSize: 11, color: colors.onSurfaceVariant },
+  time: { fontSize: 12, color: colors.onSurfaceVariant },
   bodyText: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 19 },
   emptyWrap: { alignItems: "center", gap: spacing.sm, marginTop: spacing.xl * 2 },
-  emptyText: { fontSize: 16, fontWeight: "700", color: colors.onSurface },
+  emptyText: { fontSize: 16, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
   emptyHint: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center" },
   });
 }

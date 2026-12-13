@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { View, Text, ActivityIndicator, Platform, Linking } from "react-native";
+import { View, Text, ActivityIndicator, Platform, Linking, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import { supabase, isSupabaseConfigured } from "../../src/lib/supabaseClient";
 import { getCurrentSession } from "../../src/lib/authService";
@@ -48,10 +48,10 @@ export default function AuthCallbackScreen() {
     const completeFromUrl = async (url: string | null): Promise<boolean> => {
       if (!url) return false;
       const afterHash = url.split("#")[1] ?? "";
-      const afterQuery = url.split("?")[1] ?? "";
-      // على الويب تحمل الشاشة الجلسة في الـ fragment مباشرة؛ أما على الجوال
-      // فمع PKCE يحمل استعلام OAuth معه code.
-      const params = new URLSearchParams(afterQuery || afterHash);
+      const afterQuery = (url.split("?")[1] ?? "").split("#")[0];
+      // الخطأ قد يأتي في الاستعلام والتوكن في الـ fragment (أو العكس) — ادمجهما.
+      const params = new URLSearchParams(afterQuery);
+      new URLSearchParams(afterHash).forEach((v, k) => { if (!params.has(k)) params.set(k, v); });
       const code = params.get("code");
       const accessToken = params.get("access_token");
       const refreshToken = params.get("refresh_token");
@@ -123,6 +123,14 @@ export default function AuthCallbackScreen() {
       {Platform.OS !== "web" ? (
         <Text style={styles.sub}>{t("authcallback.manualReturn")}</Text>
       ) : null}
+      <Pressable
+        style={styles.backButton}
+        onPress={() => router.replace("/auth/sign-in")}
+        accessibilityRole="button"
+        accessibilityLabel={t("confirm.backToSignIn")}
+      >
+        <Text style={styles.backText}>{t("confirm.backToSignIn")}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -136,6 +144,8 @@ const styles = {
     gap: 14,
     padding: 24,
   },
-  text: { color: "#fff", fontSize: 14, fontWeight: "600" as const },
+  text: { color: "#fff", fontSize: 14, fontWeight: "600" as const, textAlign: "center" as const },
+  backButton: { minHeight: 48, justifyContent: "center" as const, paddingHorizontal: 20, borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.25)" },
+  backText: { color: "#fff", fontSize: 13, fontWeight: "600" as const },
   sub: { color: "rgba(255,255,255,0.6)", fontSize: 12, textAlign: "center" as const },
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ForwardChevron, ScreenState } from "../../src/components/ui";
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,6 +19,14 @@ import { humanErrorMessage } from "../../src/components/humanError";
  *  2) صفقاته المُسنَدة المعتمدة (accepted): تفتح التفاصيل وزر توثيق المستندات؛
  *     الصفقات الموثَّقة تبقى في اللوحة لإثبات الدور والاطلاع على مرجع العقد.
  */
+const STAGE_KEYS: Record<string, string> = {
+  browsing: "deals.stage.browsing", interested: "deals.stage.interested",
+  viewing_requested: "deals.stage.viewingRequested", offer_submitted: "deals.stage.offerSubmitted",
+  offer_rejected: "deals.stage.offerRejected", offer_accepted: "deals.stage.offerAccepted",
+  deposit_paid: "deals.stage.depositPaid", contract_generated: "deals.stage.contractGenerated",
+  cancelled: "deals.stage.cancelled",
+};
+
 export default function LawyerDashboardScreen() {
   const router = useRouter();
   const svc = getDataService();
@@ -32,6 +41,7 @@ export default function LawyerDashboardScreen() {
   const [premiumActive, setPremiumActive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [decidingId, setDecidingId] = useState<string | null>(null);
 
   // setLoading(false) في السطر الأخير كان غير قابل للوصول عند فشل أي استعلام
   // (الشاشة تدور إلى الأبد). الآن الإمساك دائم عبر finally، مع خطأ + إعادة محاولة.
@@ -88,6 +98,8 @@ export default function LawyerDashboardScreen() {
   }, [load]);
 
   const decide = async (assignmentId: string, decision: "accepted" | "rejected") => {
+    if (decidingId) return;
+    setDecidingId(assignmentId);
     const action = decision === "accepted" ? t("lawyerdash.accept") : t("lawyerdash.reject");
     try {
       await svc.respondToLawyerAssignment(assignmentId, decision);
@@ -95,13 +107,15 @@ export default function LawyerDashboardScreen() {
       load();
     } catch (e) {
       notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("profile.tryAgain")));
+    } finally {
+      setDecidingId(null);
     }
   };
 
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+        <ScreenState loading title={t("common.loading")} />
       </View>
     );
   }
@@ -109,10 +123,7 @@ export default function LawyerDashboardScreen() {
   if (loadError) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.emptyText}>{loadError}</Text>
-        <Pressable style={styles.retryButton} onPress={load}>
-          <Text style={styles.retryButtonText}>{t("profile.tryAgain")}</Text>
-        </Pressable>
+        <ScreenState icon="cloud-offline-outline" title={loadError} actionLabel={t("profile.tryAgain")} onAction={load} />
       </View>
     );
   }
@@ -120,8 +131,7 @@ export default function LawyerDashboardScreen() {
   if (rows.length === 0) {
     return (
       <View style={styles.centered}>
-        <Ionicons name="briefcase-outline" size={32} color={colors.onSurfaceVariant} />
-        <Text style={styles.emptyText}>{t("lawyerdash.empty")}</Text>
+        <ScreenState icon="briefcase-outline" title={t("lawyerdash.empty")} actionLabel={t("profile.tryAgain")} onAction={load} />
       </View>
     );
   }
@@ -161,15 +171,16 @@ export default function LawyerDashboardScreen() {
                   {item.listing?.title ?? t("lawyerdash.listingDeleted")}
                 </Text>
                 {item.listing && <Text style={styles.price}>{formatPrice(item.listing.price, item.listing.currency)}</Text>}
-                <Text style={styles.stage}>{t("lawyerdash.stage", { stage: item.deal.stage })}</Text>
+                <Text style={styles.stage}>{t("lawyerdash.stage", { stage: t(STAGE_KEYS[item.deal.stage] ?? item.deal.stage) })}</Text>
                 <Text style={styles.status}>{t("lawyerdash.pendingAssignment", { fee: item.assignment.feePercent })}</Text>
               </View>
               <View style={styles.actions}>
-                <Pressable style={[styles.respondButton, styles.acceptButton]} onPress={() => decide(item.assignment!.id, "accepted")}>
+                <Pressable style={[styles.respondButton, styles.acceptButton, decidingId != null && { opacity: 0.5 }]} disabled={decidingId != null} onPress={() => decide(item.assignment!.id, "accepted")}>
                   <Text style={styles.respondButtonText}>{t("lawyerdash.accept")}</Text>
                 </Pressable>
                 <Pressable
-                  style={[styles.respondButton, styles.rejectButton]}
+                  disabled={decidingId != null}
+                  style={[styles.respondButton, styles.rejectButton, decidingId != null && { opacity: 0.5 }]}
                   onPress={() =>
                     confirmAndRun(t("lawyerdash.rejectTitle"), t("lawyerdash.rejectMessage"), t("lawyerdash.reject"), () =>
                       decide(item.assignment!.id, "rejected")
@@ -184,14 +195,14 @@ export default function LawyerDashboardScreen() {
         }
         const needsVerification = !item.verification || item.verification.status !== "verified";
         return (
-          <Pressable style={styles.row} onPress={() => router.push(`/deal/${item.deal.id}`)}>
-            <Ionicons name="chevron-back" size={18} color={colors.onSurfaceVariant} />
+          <View style={styles.row}>
+            <ForwardChevron size={18} color={colors.onSurfaceVariant} />
             <View style={{ flex: 1 }}>
               <Text style={styles.listingTitle} numberOfLines={1}>
                 {item.listing?.title ?? t("lawyerdash.listingDeleted")}
               </Text>
               {item.listing && <Text style={styles.price}>{formatPrice(item.listing.price, item.listing.currency)}</Text>}
-              <Text style={styles.stage}>{t("lawyerdash.stage", { stage: item.deal.stage })}</Text>
+              <Text style={styles.stage}>{t("lawyerdash.stage", { stage: t(STAGE_KEYS[item.deal.stage] ?? item.deal.stage) })}</Text>
               <Text style={styles.status}>
                 {needsVerification
                   ? item.verification?.status === "rejected"
@@ -200,12 +211,16 @@ export default function LawyerDashboardScreen() {
                   : t("lawyerdash.statusVerified")}
               </Text>
             </View>
-            {needsVerification && (
-              <Pressable style={styles.verifyButton} onPress={() => router.push(`/lawyer/verify/${item.deal.id}`)}>
+            {needsVerification ? (
+              <Pressable style={styles.verifyButton} onPress={() => router.push(`/lawyer/verify/${item.deal.id}`)} accessibilityRole="button">
                 <Text style={styles.verifyButtonText}>{t("lawyerdash.verifyButton")}</Text>
               </Pressable>
+            ) : (
+              <Pressable style={styles.verifyButton} onPress={() => router.push(`/deal/${item.deal.id}`)} accessibilityRole="button">
+                <Text style={styles.verifyButtonText}>{t("followup.openDealScreen")}</Text>
+              </Pressable>
             )}
-          </Pressable>
+          </View>
         );
       }}
     />
@@ -252,7 +267,7 @@ function createStyles(isArabic: boolean) {
   stage: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   status: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   actions: { gap: spacing.xs },
-  respondButton: { borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+  respondButton: { borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, minHeight: 44, justifyContent: "center" },
   acceptButton: { backgroundColor: colors.secondary },
   rejectButton: { backgroundColor: colors.error ?? "#B3261E" },
   respondButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13, textAlign: "center" },
@@ -265,7 +280,7 @@ function createStyles(isArabic: boolean) {
   verifyButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: 13 },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    marginTop: spacing.sm,
+    minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.sm,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,

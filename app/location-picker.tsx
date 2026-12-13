@@ -106,11 +106,11 @@ export default function LocationPickerScreen() {
 
       {/* رأس عائم: إلغاء/رجوع + العنوان. */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs }]}>
-        <Pressable style={styles.headerBtn} onPress={goBack} hitSlop={12} accessibilityLabel={t("locationpicker.cancel")}>
+        <Pressable style={styles.headerBtn} onPress={goBack} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("locationpicker.cancel")}>
           <Ionicons name={isArabic ? "arrow-forward" : "arrow-back"} size={22} color={colors.onSurface} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>{t("locationpicker.screenTitle")}</Text>
-        <Pressable style={styles.headerBtn} onPress={useMyLocation} disabled={locating} hitSlop={12} accessibilityLabel={t("addlisting.useMyLocation")}>
+        <Pressable style={styles.headerBtn} onPress={useMyLocation} disabled={locating} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("addlisting.useMyLocation")}>
           <Ionicons name={locating ? "locate" : "locate-outline"} size={22} color={colors.primary} />
         </Pressable>
       </View>
@@ -149,8 +149,8 @@ function createStyles(isArabic: boolean) {
       borderBottomColor: colors.outlineVariant,
     },
     headerBtn: {
-      width: 40,
-      height: 40,
+      width: 44,
+      height: 44,
       borderRadius: radius.full,
       backgroundColor: colors.surfaceContainer,
       alignItems: "center",

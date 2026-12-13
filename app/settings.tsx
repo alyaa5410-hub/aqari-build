@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { View, Text, StyleSheet, Pressable, Linking } from "react-native";
+import { View, Text, StyleSheet, Pressable, Linking, ScrollView } from "react-native";
 import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -28,7 +28,7 @@ export default function SettingsScreen() {
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   return (
-    <View style={styles.screen}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, isEn && styles.textLeft]}>{t("settings.languageSection")}</Text>
         <View style={[styles.optionRow, isEn && styles.rowLTR]}>
@@ -37,6 +37,9 @@ export default function SettingsScreen() {
             onPress={() => {
               if (isEn) toggleLang();
             }}
+            accessibilityRole="radio"
+            accessibilityLabel={t("settings.arabic")}
+            accessibilityState={{ selected: !isEn }}
           >
             <Text style={[styles.langOptionText, !isEn && styles.langOptionTextActive]}>{t("settings.arabic")}</Text>
             {!isEn ? <Ionicons name="checkmark-circle" size={18} color={colors.onSecondary} /> : null}
@@ -46,6 +49,9 @@ export default function SettingsScreen() {
             onPress={() => {
               if (!isEn) toggleLang();
             }}
+            accessibilityRole="radio"
+            accessibilityLabel={t("settings.english")}
+            accessibilityState={{ selected: isEn }}
           >
             <Text style={[styles.langOptionText, isEn && styles.langOptionTextActive]}>{t("settings.english")}</Text>
             {isEn ? <Ionicons name="checkmark-circle" size={18} color={colors.onSecondary} /> : null}
@@ -57,16 +63,16 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, isEn && styles.textLeft]}>{t("settings.aboutSection")}</Text>
         <View style={[styles.infoRow, isEn && styles.rowLTR]}>
-          <Text style={styles.infoValue}>{appVersion}</Text>
           <Text style={styles.infoLabel}>{t("settings.version")}</Text>
+          <Text style={styles.infoValue}>{appVersion}</Text>
         </View>
-        <Pressable style={[styles.linkRow, isEn && styles.rowLTR]} onPress={() => router.push("/legal/privacy")}>
-          <Ionicons name={isEn ? "chevron-forward" : "chevron-back"} size={16} color={colors.onSurfaceVariant} />
+        <Pressable style={[styles.linkRow, isEn && styles.rowLTR]} onPress={() => router.push("/legal/privacy")} accessibilityRole="button" accessibilityLabel={t("settings.privacy")}>
           <Text style={styles.linkText}>{t("settings.privacy")}</Text>
-        </Pressable>
-        <Pressable style={[styles.linkRow, isEn && styles.rowLTR]} onPress={() => router.push("/legal/terms")}>
           <Ionicons name={isEn ? "chevron-forward" : "chevron-back"} size={16} color={colors.onSurfaceVariant} />
+        </Pressable>
+        <Pressable style={[styles.linkRow, isEn && styles.rowLTR]} onPress={() => router.push("/legal/terms")} accessibilityRole="button" accessibilityLabel={t("settings.terms")}>
           <Text style={styles.linkText}>{t("settings.terms")}</Text>
+          <Ionicons name={isEn ? "chevron-forward" : "chevron-back"} size={16} color={colors.onSurfaceVariant} />
         </Pressable>
       </View>
 
@@ -74,7 +80,9 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, isEn && styles.textLeft]}>{t("settings.contactSection")}</Text>
         <Pressable
-          style={[styles.linkRow, isEn && styles.rowLTR]}
+          style={[styles.linkRow, styles.emailRow, isEn && styles.rowLTR]}
+          accessibilityRole="button"
+          accessibilityLabel={t("settings.supportEmail")}
           onPress={() => { const email = process.env.EXPO_PUBLIC_SUPPORT_EMAIL; if (email) void Linking.openURL(`mailto:${email}`).catch(() => notifyAlert(t("settings.supportEmail"), email)); }}
         >
           <Ionicons name="mail-outline" size={16} color={colors.onSurfaceVariant} />
@@ -82,13 +90,14 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, padding: spacing.containerMargin, gap: spacing.lg },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.containerMargin, gap: spacing.lg, paddingBottom: spacing.xl },
   rowLTR: { flexDirection: "row" },
   textLeft: { textAlign: "left" },
   section: {
@@ -112,6 +121,7 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    minHeight: 48,
     paddingVertical: spacing.sm,
     borderRadius: radius.sm,
     borderWidth: 1,
@@ -132,9 +142,12 @@ function createStyles(isArabic: boolean) {
   linkRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.sm,
+    minHeight: 48,
     paddingVertical: spacing.sm,
   },
+  emailRow: { justifyContent: "flex-start" },
   linkText: { fontSize: 14, color: colors.onSurface },
   });
 }

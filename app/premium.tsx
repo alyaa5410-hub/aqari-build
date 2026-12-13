@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, Linking, TextInput } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Pressable, Linking, TextInput, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -245,10 +245,12 @@ export default function PremiumScreen() {
 
   const canSubmit =
     !loading &&
+    isSignedIn &&
     !isPremium &&
     !requestPending &&
     selectedPlan !== "free" &&
-    !(selectedPlan === "lawyer" && !lawyerAccredited);
+    Boolean(platformBank) &&
+    (selectedPlan === "lawyer" ? lawyerAccredited : Boolean(office));
 
   const visiblePlanIds = useCallback(
     (ids: Plan["id"][]) => ids.filter((id) => id !== "lawyer" || showLawyerSection),
@@ -261,7 +263,13 @@ export default function PremiumScreen() {
       setFlash({ kind: "error", text: t("premium.freeCurrently") });
       return;
     }
-    const amountNum = PLAN_PRICE_USD[plan.id as PremiumPlanId]?.[selectedDurationDays] ?? 0;
+    // المبلغ المُدخل فعليًا (الحقل قابل للتحرير كما يعد التلميح) لا سعر
+    // الباقة وحده — وإلا راجع المدير مبلغًا لم يحوّله المستخدم.
+    const amountNum = Number(paymentAmount.replace(/[^0-9.]/g, ""));
+    if (!platformBank) {
+      setFlash({ kind: "error", text: t("premium.noBankSubmit") });
+      return;
+    }
     if (!(amountNum > 0) || !paymentProof?.base64) {
       setFlash({
         kind: "error",
@@ -346,24 +354,33 @@ export default function PremiumScreen() {
   const contactSupport = useCallback(async () => {
     const num = supportNumber ? toWhatsAppNumber(supportNumber) : "";
     if (!num) { setFlash({ kind: "error", text: t("premium.supportUnavailable") }); return; }
-    const lines = [
-      "طلب دعم — مراجعة اعتماد محامٍ",
-      PLATFORM_NAME,
-      "",
-      profile?.fullName ? `الاسم: ${profile.fullName}` : "",
-      "وثائق طلب اعتماد المحامي الخاص بي قيد المراجعة منذ فترة. أرجو سرعة مراجعتها (قبول أو رفض).",
-    ].filter(Boolean).join("\n");
+    const lines = (isArabic
+      ? [
+          "طلب دعم — مراجعة اعتماد محامٍ",
+          PLATFORM_NAME,
+          "",
+          profile?.fullName ? `الاسم: ${profile.fullName}` : "",
+          "وثائق طلب اعتماد المحامي الخاص بي قيد المراجعة منذ فترة. أرجو سرعة مراجعتها (قبول أو رفض).",
+        ]
+      : [
+          "Support request — lawyer accreditation review",
+          PLATFORM_NAME,
+          "",
+          profile?.fullName ? `Name: ${profile.fullName}` : "",
+          "My lawyer accreditation documents have been under review for a while. Please review them soon (approve or reject).",
+        ]
+    ).filter(Boolean).join("\n");
     Linking.openURL(`https://wa.me/${num}?text=${encodeURIComponent(lines)}`).catch(() => setFlash({ kind: "error", text: t("premium.supportUnavailable") }));
-  }, [supportNumber, profile]);
+  }, [supportNumber, profile, isArabic, t]);
 
   const pickProof = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setFlash({ kind: "error", text: t("profile.permissionOfficeMsg") });
-      return;
-    }
     setUploadingProof(true);
     try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setFlash({ kind: "error", text: t("profile.permissionOfficeMsg") });
+        return;
+      }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         quality: 0.5,
@@ -371,11 +388,18 @@ export default function PremiumScreen() {
       });
       if (result.canceled) return;
       const asset = result.assets[0];
+      if (!asset?.base64) {
+        setFlash({ kind: "error", text: t("premium.proofInvalid") });
+        return;
+      }
       setPaymentProof({
         name: asset.fileName ?? "proof.jpg",
         mime: asset.mimeType ?? "image/jpeg",
-        base64: asset.base64 ?? "",
+        base64: asset.base64,
       });
+      setFlash(null);
+    } catch (e) {
+      setFlash({ kind: "error", text: humanErrorMessage(e, t, t("premium.proofInvalid")) });
     } finally {
       setUploadingProof(false);
     }
@@ -390,14 +414,14 @@ export default function PremiumScreen() {
 
         {platformBank ? (
           <View style={styles.bankCard}>
-            <Text style={styles.bankLine}>{t("premium.payAccountBank", { name: platformBank.bankName })}</Text>
-            <Text style={styles.bankLine}>{t("premium.payAccountHolder", { holder: platformBank.accountHolder })}</Text>
-            <Text style={styles.bankLine}>{t("premium.payAccountFull", { account: platformBank.accountFull })}</Text>
+            <Text style={styles.bankLine} selectable>{t("premium.payAccountBank", { name: platformBank.bankName })}</Text>
+            <Text style={styles.bankLine} selectable>{t("premium.payAccountHolder", { holder: platformBank.accountHolder })}</Text>
+            <Text style={styles.bankLine} selectable>{t("premium.payAccountFull", { account: platformBank.accountFull })}</Text>
             {platformBank.ibanFull ? (
-              <Text style={styles.bankLine}>{t("premium.payAccountIban", { iban: platformBank.ibanFull })}</Text>
+              <Text style={styles.bankLine} selectable>{t("premium.payAccountIban", { iban: platformBank.ibanFull })}</Text>
             ) : null}
             {platformBank.shortRef ? (
-              <Text style={styles.bankLine}>{t("premium.payAccountRef", { ref: platformBank.shortRef })}</Text>
+              <Text style={styles.bankLine} selectable>{t("premium.payAccountRef", { ref: platformBank.shortRef })}</Text>
             ) : null}
           </View>
         ) : (
@@ -409,9 +433,10 @@ export default function PremiumScreen() {
         <Text style={styles.payAmountLabel}>{t("premium.payAmountLabel")}</Text>
         <TextInput
           style={styles.amountInput}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           value={paymentAmount}
-          editable={false}
+          onChangeText={setPaymentAmount}
+          textAlign="left"
           placeholder="0"
           placeholderTextColor={colors.onSurfaceVariant}
         />
@@ -422,8 +447,8 @@ export default function PremiumScreen() {
         {paymentProof ? (
           <View style={styles.proofRow}>
             <Ionicons name="document-attach-outline" size={16} color={colors.secondary} />
-            <Text style={styles.proofName} numberOfLines={1}>{t("premium.payAttached", { name: paymentProof.name })}</Text>
-            <Pressable onPress={() => setPaymentProof(null)} hitSlop={8}>
+            <Text style={[styles.proofName, { textAlign: isArabic ? "right" : "left" }]} numberOfLines={1}>{t("premium.payAttached", { name: paymentProof.name })}</Text>
+            <Pressable onPress={() => setPaymentProof(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("premium.payAttachRemove")} style={{ minHeight: 44, justifyContent: "center" }}>
               <Text style={styles.proofRemove}>{t("premium.payAttachRemove")}</Text>
             </Pressable>
           </View>
@@ -471,14 +496,7 @@ export default function PremiumScreen() {
     const isFree = plan.id === "free";
     const selectDisabled = plan.id === "lawyer" && (lawyerAccredPending || !lawyerAccredited);
     return (
-      <Pressable
-        style={[styles.planCard, isSelected && !isFree && styles.planCardActive]}
-        onPress={() => {
-          if (isFree || selectDisabled) return;
-          setSelectedPlan(plan.id);
-          setFlash(null);
-        }}
-      >
+      <View style={[styles.planCard, isSelected && !isFree && styles.planCardActive]}>
         {/* شريط لون الباقة: تمييز بصري بلا ادعاء «الأكثر شيوعًا» (لا بيانات تدعمه). */}
         <View style={[styles.accentBar, { backgroundColor: plan.accent }]} />
 
@@ -514,6 +532,9 @@ export default function PremiumScreen() {
               return (
                 <Pressable
                   key={days}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(DURATION_LABEL_KEY[days])}
+                  accessibilityState={{ selected: active, disabled: selectDisabled }}
                   style={[styles.durChip, active && styles.durChipActive]}
                   onPress={() => {
                     if (selectDisabled) return;
@@ -538,7 +559,7 @@ export default function PremiumScreen() {
         </View>
 
         {/* المدة المختارة التي يمنحها مدير المنصة عند الاعتماد — الحقائق لا الوعود. */}
-        {!isFree ? <Text style={styles.grantedText}>{t("premium.grantedForDays", { days: selectedDurationDays })}</Text> : null}
+        {!isFree && isSelected ? <Text style={styles.grantedText}>{t("premium.grantedForDays", { days: selectedDurationDays })}</Text> : null}
 
         {/* حد الإعلانات الفعلي حين تخصّه الباقة (المجاني من freeLimits، والمميز/المؤسسي غير محدود). */}
         {plan.id !== "lawyer" ? (
@@ -592,6 +613,8 @@ export default function PremiumScreen() {
           )
         ) : (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }}
             style={[styles.selectBtn, isSelected && styles.selectBtnActive]}
             onPress={() => {
               setSelectedPlan(plan.id);
@@ -608,7 +631,7 @@ export default function PremiumScreen() {
             </Text>
           </Pressable>
         )}
-      </Pressable>
+      </View>
     );
   };
 
@@ -637,8 +660,7 @@ export default function PremiumScreen() {
     return (
       <View style={styles.compareCard}>
         <Text style={styles.compareTitle}>{t("premium.compare")}</Text>
-        <ScrollView horizontal nestedScrollEnabled bounces={false} showsHorizontalScrollIndicator>
-          <View style={styles.compareBlock}>
+        <View style={styles.compareBlock}>
             <View style={[styles.compareRow, styles.compareHeadRow]}>
               <Text style={[styles.compareCell, styles.compareCellFeature, styles.compareHeadCell]}>
                 {t("premium.compareFeature")}
@@ -673,8 +695,7 @@ export default function PremiumScreen() {
                 </View>
               );
             })}
-          </View>
-        </ScrollView>
+        </View>
         <Text style={styles.compareNote}>{t("premium.compareInclusive")}</Text>
         <Text style={styles.compareNote}>{t("premium.soonHint")}</Text>
       </View>
@@ -785,7 +806,12 @@ export default function PremiumScreen() {
         <BenefitRow icon="infinite" text={t("premium.benefit3")} />
       </View>
 
-      {loading ? null : isPremium ? (
+      {loading ? (
+        <View style={styles.activeCard}>
+          <ActivityIndicator color={colors.secondary} />
+          <Text style={styles.activeSub}>{t("common.loading")}</Text>
+        </View>
+      ) : isPremium ? (
         <View style={styles.activeCard}>
           <Ionicons name="checkmark-circle" size={32} color={colors.success} />
           <Text style={styles.activeText}>{isLifetime ? t("premium.activeLifetime") : t("premium.activeNow")}</Text>
@@ -803,7 +829,7 @@ export default function PremiumScreen() {
           ترقية لغير باقة المكتب المؤسسي بدل أدوات شكلية. */}
       {!loading && isSignedIn ? (
         <View style={styles.entryCard}>
-          <Pressable style={styles.entryRow} onPress={() => router.push("/support")}>
+          <Pressable style={styles.entryRow} onPress={() => router.push("/support")} accessibilityRole="button" accessibilityLabel={t("premium.supportEntry")}>
             <Ionicons name="chatbubbles-outline" size={22} color={colors.secondary} />
             <View style={styles.entryText}>
               <Text style={styles.entryTitle}>{t("premium.supportEntry")}</Text>
@@ -811,7 +837,7 @@ export default function PremiumScreen() {
             </View>
             <Ionicons name={isArabic ? "chevron-back" : "chevron-forward"} size={18} color={colors.outlineVariant} />
           </Pressable>
-          <Pressable style={styles.entryRow} onPress={() => router.push("/office-tools")}>
+          <Pressable style={styles.entryRow} onPress={() => router.push("/office-tools")} accessibilityRole="button" accessibilityLabel={t("premium.officeToolsEntry")}>
             <Ionicons name="briefcase-outline" size={22} color={colors.secondary} />
             <View style={styles.entryText}>
               <Text style={styles.entryTitle}>{t("premium.officeToolsEntry")}</Text>
@@ -837,7 +863,7 @@ export default function PremiumScreen() {
         );
       })}
 
-      <Pressable style={styles.compareToggle} onPress={() => setShowCompare((s) => !s)}>
+      <Pressable style={styles.compareToggle} onPress={() => setShowCompare((s) => !s)} accessibilityRole="button" accessibilityState={{ expanded: showCompare }} accessibilityLabel={showCompare ? t("premium.compareHide") : t("premium.compareShow")}>
         <Ionicons name="git-compare-outline" size={16} color={colors.secondary} />
         <Text style={styles.compareToggleText}>{showCompare ? t("premium.compareHide") : t("premium.compareShow")}</Text>
       </Pressable>
@@ -846,9 +872,9 @@ export default function PremiumScreen() {
       <HowCard />
       <FaqCard />
 
-      {!loading && !isPremium ? (
+      {!loading && !isPremium && !requestPending ? (
         <>
-          {!requestPending ? <PaymentBox /> : null}
+          <PaymentBox />
           {flash ? (
             <View style={[styles.flashCard, flash.kind === "error" ? styles.flashError : styles.flashSuccess]}>
               <Ionicons
@@ -882,7 +908,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     // أسفل الشاشة: يُضاف inset شريط النظام حتى لا يُقتطع آخر عنصر ( safezone ).
     content: { padding: spacing.containerMargin, paddingBottom: bottomInset + spacing.lg },
     header: { alignItems: "center", marginTop: spacing.lg, marginBottom: spacing.lg, gap: spacing.sm },
-    title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface },
+    title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
     subtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
     benefitsCard: {
       backgroundColor: colors.secondaryContainer,
@@ -893,7 +919,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     },
     benefitsTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", color: colors.onSecondaryContainer, textAlign: align },
     benefitRow: { flexDirection: dir, alignItems: "center", gap: spacing.sm },
-    benefitText: { fontSize: typography.bodyMd.fontSize, color: colors.onSecondaryContainer, flex: 1 },
+    benefitText: { fontSize: typography.bodyMd.fontSize, color: colors.onSecondaryContainer, flex: 1, textAlign: align },
 
     entryCard: {
       backgroundColor: colors.surfaceContainerLowest,
@@ -942,6 +968,8 @@ function createStyles(isArabic: boolean, bottomInset: number) {
 
     durRow: { flexDirection: dir, flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
     durChip: {
+      minHeight: 44,
+      justifyContent: "center",
       borderWidth: 1,
       borderColor: colors.outlineVariant,
       borderRadius: radius.full,
@@ -978,7 +1006,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       paddingHorizontal: 6,
       paddingVertical: 1,
     },
-    soonChipText: { fontSize: 10, fontWeight: "700", color: colors.onSurfaceVariant },
+    soonChipText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
 
     freePill: {
       borderRadius: radius.full,
@@ -997,7 +1025,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       marginTop: spacing.xs,
     },
     pendingBoxText: { fontSize: 13, color: colors.onSecondaryContainer, textAlign: align, flex: 1, lineHeight: 20 },
-    pendingBoxHint: { fontSize: 11, color: colors.onSecondaryContainer, textAlign: align, lineHeight: 17 },
+    pendingBoxHint: { fontSize: 12, color: colors.onSecondaryContainer, textAlign: align, lineHeight: 17 },
 
     payBox: {
       borderWidth: 1,
@@ -1029,7 +1057,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       color: colors.onSurface,
       backgroundColor: colors.surface,
     },
-    payAmountHint: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: align, lineHeight: 17 },
+    payAmountHint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align, lineHeight: 17 },
     payMethod: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align },
     proofRow: {
       flexDirection: dir,
@@ -1043,6 +1071,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     proofRemove: { fontSize: 12, color: colors.error, fontWeight: "600" },
 
     selectBtn: {
+      minHeight: 48,
       flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
@@ -1059,6 +1088,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     selectBtnTextActive: { color: colors.onSecondary },
 
     compareToggle: {
+      minHeight: 48,
       flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
@@ -1080,15 +1110,15 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     },
     compareTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: align, marginBottom: spacing.xs },
     compareRow: { flexDirection: dir, alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHigh, paddingVertical: 6 },
-    compareCell: { fontSize: 11, textAlign: "center" },
+    compareCell: { fontSize: 12, lineHeight: 17, textAlign: "center" },
     compareCellFeature: { flex: 1, textAlign: align, color: colors.onSurface, paddingRight: isArabic ? 0 : 4, paddingLeft: isArabic ? 4 : 0 },
-    compareCellPlan: { width: 54, color: colors.onSurfaceVariant, fontWeight: "700" },
+    compareCellPlan: { width: 58, color: colors.onSurfaceVariant, fontWeight: "700" },
     compareSoon: { color: colors.outline, fontWeight: "600" },
     compareExcluded: { color: colors.outline },
     compareHeadCell: { fontWeight: "700", color: colors.onSurface },
     compareHeadRow: { borderBottomWidth: 1, borderBottomColor: colors.outlineVariant },
-    compareBlock: { minWidth: 440 },
-    compareNote: { fontSize: 11, color: colors.outline, textAlign: "center", marginTop: spacing.sm },
+    compareBlock: { width: "100%" },
+    compareNote: { fontSize: 13, lineHeight: 19, color: colors.onSurfaceVariant, textAlign: "center", marginTop: spacing.sm },
 
     howCard: {
       borderRadius: radius.lg,

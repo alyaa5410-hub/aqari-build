@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ForwardChevron } from "../src/components/ui";
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator, TextInput, Image } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +9,7 @@ import { formatPrice } from "../src/lib/format";
 import type { LawyerDirectoryItem } from "../src/lib/types";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
+import { isCurrentlyFeatured } from "../src/lib/featured";
 
 /** ترتيب الدليل المتاح للمستخدم: الأفضل تقييمًا / الأقل سعرًا / الأكثر عمليات منجزة. */
 type SortKey = "rating" | "price" | "completed";
@@ -57,13 +59,17 @@ export default function LawyersScreen() {
   const [services, setServices] = useState<Set<ServiceKey>>(new Set());
   const [sort, setSort] = useState<SortKey>("rating");
 
+  const [reloadNonce, setReloadNonce] = useState(0);
   useEffect(() => {
+    setLoading(true);
+    setLoadError(false);
     svc
       .listLawyerDirectory()
       .then(setItems)
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadNonce]);
 
   // هل زائر الدليل محامٍ معتمد أصلاً؟ يحدّد نص الزر (اعتماد أم إدارة الملف).
   // فشل الجلب لا يجب أن يمنع ظهور الدليل ولا زر الاعتماد.
@@ -170,6 +176,11 @@ export default function LawyersScreen() {
               placeholderTextColor={colors.outline}
               textAlign={isArabic ? "right" : "left"}
             />
+            {query ? (
+              <Pressable onPress={() => setQuery("")} hitSlop={10} accessibilityRole="button" accessibilityLabel={t("common.delete")}>
+                <Ionicons name="close-circle" size={18} color={colors.outline} />
+              </Pressable>
+            ) : null}
           </View>
 
           {cities.length > 0 && (
@@ -215,7 +226,7 @@ export default function LawyersScreen() {
               </Text>
               {!isApprovedLawyer && <Text style={styles.joinHint}>{t("lawyers.registerCtaHint")}</Text>}
             </View>
-            <Ionicons name="chevron-back" size={18} color={colors.secondary} />
+            <ForwardChevron size={18} color={colors.secondary} />
           </Pressable>
         </View>
       }
@@ -223,6 +234,19 @@ export default function LawyersScreen() {
         <View style={styles.centered}>
           <Ionicons name="briefcase-outline" size={34} color={colors.onSurfaceVariant} />
           <Text style={styles.emptyText}>{loadError ? t("common.loadError") : t("lawyers.empty")}</Text>
+          {loadError ? (
+            <Pressable style={styles.retryButton} onPress={() => setReloadNonce((n) => n + 1)} accessibilityRole="button">
+              <Text style={styles.retryButtonText}>{t("common.retry")}</Text>
+            </Pressable>
+          ) : items.length > 0 ? (
+            <Pressable
+              style={styles.retryButton}
+              onPress={() => { setQuery(""); setCity(null); setServices(new Set()); }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.retryButtonText}>{t("lawyers.allCities")}</Text>
+            </Pressable>
+          ) : null}
         </View>
       }
       renderItem={({ item }) => {
@@ -258,11 +282,7 @@ export default function LawyersScreen() {
                   <Text style={styles.badgeText}>{t("type.office")}</Text>
                 </View>
               )}
-              {Boolean(
-                profile.isPremium &&
-                  profile.premiumUntil &&
-                  new Date(profile.premiumUntil).getTime() > Date.now()
-              ) && (
+              {Boolean(profile.isPremium && isCurrentlyFeatured(profile.premiumUntil ?? null)) && (
                 <View style={styles.premiumBadge}>
                   <Ionicons name="diamond" size={12} color={colors.onPrimary} />
                   <Text style={styles.premiumBadgeText}>{t("lawyers.premiumBadge")}</Text>
@@ -307,7 +327,7 @@ export default function LawyersScreen() {
                 )}
                 <Text style={styles.statsText}> · {t("lawyers.dealsDone", { count: completedCount })}</Text>
               </View>
-              <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+              <ForwardChevron size={16} color={colors.onSurfaceVariant} />
             </View>
           </Pressable>
         );
@@ -337,6 +357,8 @@ function createStyles(isArabic: boolean) {
   searchInput: { flex: 1, fontSize: typography.bodyMd.fontSize, color: colors.onSurface },
   chipsRow: { flexDirection: isArabic ? "row-reverse" : "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     borderRadius: radius.full,
@@ -402,7 +424,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
+  badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
   premiumBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -412,7 +434,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  premiumBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onPrimary },
+  premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
   desc: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   cityRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4 },
   cityText: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant, flex: 1 },
@@ -422,11 +444,13 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  pricePillText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
+  pricePillText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
   statsRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between" },
   statsGroup: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   stars: { flexDirection: "row" },
   statsText: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant },
   emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
+  retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.primary },
+  retryButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   });
 }

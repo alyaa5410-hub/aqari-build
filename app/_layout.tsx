@@ -7,7 +7,9 @@ import * as SplashScreen from "expo-splash-screen";
 import { Asset } from "expo-asset";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { I18nManager, LogBox, View, Text, Image, ImageBackground, StyleSheet, Animated, KeyboardAvoidingView, Platform } from "react-native";
+import { I18nManager, LogBox, View, Text, TextInput, Pressable, Image, ImageBackground, StyleSheet, Animated, KeyboardAvoidingView, Platform } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useIsArabic } from "../src/lib/language";
 import {
   useFonts,
   IBMPlexSansArabic_400Regular,
@@ -53,6 +55,11 @@ import {
 I18nManager.allowRTL(false);
 I18nManager.forceRTL(false);
 
+// خط نظام أكبر: نسمح بالتكبير حتى 1.3× في كل النصوص والحقول دون كسر
+// التخطيطات ذات الارتفاع الثابت (أزرار/شارات) — م18.
+(Text as any).defaultProps = { ...(Text as any).defaultProps, maxFontSizeMultiplier: 1.3 };
+(TextInput as any).defaultProps = { ...(TextInput as any).defaultProps, maxFontSizeMultiplier: 1.3 };
+
 LogBox.ignoreLogs(["Setting a timer"]); // ضجيج معروف من بعض مكتبات polyfill
 
 // أسباب اختفاء شاشة البداية بسرعة على الجوال: كانت تُخفى تلقائيًا عند أول
@@ -69,6 +76,7 @@ export default function RootLayout() {
     IBMPlexSansArabic_700Bold,
   });
   const t = useT();
+  const isArabic = useIsArabic();
 
   // بوابة المصادقة — مفعّلة عند ضبط Supabase فعليًا. تُتخطّى فقط في وضع
   // mock الصريح للتطوير (EXPO_PUBLIC_ALLOW_MOCK_DATA=true، انظر appConfig.ts)؛
@@ -102,14 +110,13 @@ export default function RootLayout() {
   // الشاشات المسموح بها لكل حالة — أي شاشة خارجها تبقى طبقة السبلاش
   // (الناتيفية + طبقة JS فوق الشاشات) ظاهرة حتى توجّه البوابة إلى الوجهة
   // الصحيحة ثم نُخفيها.
+  // أي مسار داخل التطبيق مسموح بعد اكتمال الإعداد — القائمة البيضاء القديمة
+  // كانت تُبقي السبلاش فوق premium/office-tools/chat… حتى مهلة الـ8 ثوانٍ
+  // عند الفتح المباشر/التحديث على تلك الشاشات.
   const allowedScreen = hasSession
-    ? ((current === "(tabs)" && setupChecked && accountSetupDone) ||
-      onAccountSetupScreen ||
-      onRestrictedScreen ||
-      current === "lawyer" ||
-      current === "admin" ||
-      onWitnessRoute ||
-      (current === "auth" && onRecoveryScreen))
+    ? setupChecked &&
+      (accountSetupDone || onAccountSetupScreen || onRestrictedScreen || onWitnessRoute ||
+        (current === "auth" && onRecoveryScreen))
     : inPreAuthGroup || onWitnessRoute;
 
   // شبكة أمان: مهما حدث، لا يبقى المستخدم على السبلاش إلى الأبد (لمنع أي
@@ -374,14 +381,8 @@ export default function RootLayout() {
     SplashScreen.hideAsync().catch(() => {});
     return (
       <View style={styles.configErrorRoot}>
-        <Text style={styles.configErrorTitle}>خطأ في إعداد التطبيق</Text>
-        <Text style={styles.configErrorBody}>
-          هذا البناء غير مربوط بخادم البيانات، لذلك توقّف التطبيق حمايةً
-          لبياناتك بدل العمل ببيانات تجريبية. حدّث التطبيق أو تواصل مع الدعم.
-        </Text>
-        <Text style={styles.configErrorCode}>
-          app_config_error: Supabase is not configured for this build.
-        </Text>
+        <Text style={styles.configErrorTitle}>{t("configError.title")}</Text>
+        <Text style={styles.configErrorBody}>{t("configError.body")}</Text>
       </View>
     );
   }
@@ -407,6 +408,28 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: colors.background },
+              headerStyle: { backgroundColor: colors.background },
+              headerShadowVisible: false,
+              headerTitleAlign: "center",
+              headerTitleStyle: { fontSize: 17, fontWeight: "700", color: colors.onSurface },
+              headerBackVisible: false,
+              // زر رجوع موحّد في بداية اتجاه اللغة: يمينًا بسهم لليمين في
+              // العربية، يسارًا بسهم لليسار في الإنجليزية (ح6).
+              ...(isArabic
+                ? {
+                    headerRight: () => (
+                      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace(hasSession ? "/(tabs)" : "/onboarding"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel={t("signin.back")}>
+                        <Ionicons name="arrow-forward" size={22} color={colors.onSurface} />
+                      </Pressable>
+                    ),
+                  }
+                : {
+                    headerLeft: () => (
+                      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace(hasSession ? "/(tabs)" : "/onboarding"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel={t("signin.back")}>
+                        <Ionicons name="arrow-back" size={22} color={colors.onSurface} />
+                      </Pressable>
+                    ),
+                  }),
             }}
           >
         <Stack.Screen name="(tabs)" />
@@ -455,6 +478,8 @@ export default function RootLayout() {
         <Stack.Screen name="report" options={{ headerShown: true, title: t("route.reportViolation") }} />
         <Stack.Screen name="admin/index" options={{ headerShown: true, title: t("route.adminPanel") }} />
         <Stack.Screen name="staff/whatsapp" options={{ headerShown: true, title: t("route.whatsappConsole") }} />
+        <Stack.Screen name="office-tools" options={{ headerShown: true, title: t("officeTools.title") }} />
+        <Stack.Screen name="support" options={{ headerShown: true, title: t("premium.supportEntry") }} />
         <Stack.Screen
           name="agreement"
           options={{ headerShown: true, title: t("settings.terms"), presentation: "modal" }}
@@ -504,10 +529,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 32,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.background,
   },
-  configErrorTitle: { fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 12 },
-  configErrorBody: { fontSize: 16, lineHeight: 26, textAlign: "center", marginBottom: 16 },
+  configErrorTitle: { fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 12, color: colors.onSurface },
+  configErrorBody: { fontSize: 16, lineHeight: 26, textAlign: "center", marginBottom: 16, color: colors.onSurfaceVariant },
   configErrorCode: { fontSize: 12, textAlign: "center", opacity: 0.6 },
   // backgroundColor يطابق @color/splashscreen_background في app.json (#306799)
   // وهو لون أعلى صورة splash.jpg — فلا يوجد اختلاف لون بين أيقونة النظام

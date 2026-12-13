@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { View, Text, StyleSheet, Pressable, ActivityIndicator, Image, Dimensions, Platform } from "react-native";
+import { View, Text, StyleSheet, Pressable, ActivityIndicator, Image, Platform, ScrollView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { WebView } from "react-native-webview";
 import * as ScreenCapture from "expo-screen-capture";
+import * as Sharing from "expo-sharing";
 import { BlurView } from "expo-blur";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { getDataService } from "../../src/lib/dataService";
@@ -12,6 +13,7 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { getCurrentSession } from "../../src/lib/authService";
 import { humanErrorMessage } from "../../src/components/humanError";
+import { notifyAlert } from "../../src/lib/dialogs";
 
 /** صلاحية جلسة المشاهدة الخادمية (ثوانٍ) — تُجدَّد ذاتيًا قبل الانتهاء. */
 const VIEW_TTL_SECONDS = 900;
@@ -126,6 +128,11 @@ export default function SecureDocumentScreen() {
   const [ending, setEnding] = useState(false);
   /** المعاينة الضبابية افتراضيًا — يُكشَف التفاصيل فقط عند الطلب (حماية إضافية). */
   const [blurred, setBlurred] = useState(true);
+  /** تكبير الصورة (1–4) مع تمرير — صك صغير الخط يُقرأ أخيرًا (المرحلة 14). */
+  const [zoom, setZoom] = useState(1);
+  const [areaSize, setAreaSize] = useState({ width: 0, height: 0 });
+  const [downloading, setDownloading] = useState(false);
+  const lastTapRef = useRef(0);
   // يُفعَّل FLAG_SECURE (منع السكرين شوت/تصوير الشاشة) أثناء عرض المستند.
   const [captureLocked, setCaptureLocked] = useState(false);
 
@@ -218,7 +225,8 @@ export default function SecureDocumentScreen() {
   useEffect(() => {
     let cancelled = false;
     const boot = async () => {
-      if (!docId || bootingRef.current) return;
+      if (!docId) { setError(t("docview.loadFail")); setLoading(false); return; }
+      if (bootingRef.current) return;
       bootingRef.current = true;
       endCurrentSession();
       setLoading(true);
@@ -278,6 +286,44 @@ export default function SecureDocumentScreen() {
     }
   };
 
+  /**
+   * تنزيل مناسب: نسخة PDF بعلامة مائية من render-doc (موسومة بالمشاهد
+   * والجلسة) — الأصل لا يُسلَّم. تتطلب جلسة مشاهدة نشطة خادميًا.
+   */
+  const downloadWatermarked = async () => {
+    if (!docId || !session || downloading) return;
+    setDownloading(true);
+    try {
+      const base = svc.renderDocumentUrl(docId, session.sessionToken);
+      const url = `${base}${base.includes("?") ? "&" : "?"}download=1`;
+      const jwt = await currentJwt();
+      const headers = jwt ? { Authorization: `Bearer ${jwt}` } : undefined;
+      if (Platform.OS === "web") {
+        const res = await fetch(url, { headers });
+        if (!res.ok) throw new Error(`download_failed_${res.status}`);
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = "aqari-document-watermarked.pdf";
+        a.click();
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        const { File, Paths } = await import("expo-file-system");
+        const dest = new File(Paths.cache, `aqari-document-${Date.now()}.pdf`);
+        const file = await File.downloadFileAsync(url, dest, { headers, idempotent: true });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(file.uri, { mimeType: "application/pdf", dialogTitle: t("docview.download") });
+        }
+      }
+    } catch (e) {
+      console.warn("doc_download_failed", e);
+      notifyAlert(t("docview.download"), t("docview.downloadFail"));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const secs = Math.max(0, Math.ceil(msLeft / 1000));
   const fadeExp = msLeft <= RENEW_BEFORE_MS;
 
@@ -308,8 +354,7 @@ export default function SecureDocumentScreen() {
       ) : error ? (
         <View style={styles.centerWrap}>
           <Ionicons name="lock-closed-outline" size={36} color={colors.onSurfaceVariant} />
-          <Text style={styles.centerTitle}>{t("docview.loadFail")}</Text>
-          <Text style={styles.centerHint}>{t(docErrorKey(error))}</Text>
+          <Text style={styles.centerTitle}>{t(docErrorKey(error))}</Text>
           <Pressable style={styles.primaryButton} onPress={reopen}>
             <Text style={styles.primaryButtonText}>{t("docview.reopen")}</Text>
           </Pressable>
@@ -335,7 +380,10 @@ export default function SecureDocumentScreen() {
             <Text style={styles.docKind}>{t(KIND_LABELS[session.kind])}</Text>
           </View>
 
-          <View style={styles.docArea}>
+          <View
+            style={styles.docArea}
+            onLayout={(e) => setAreaSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+          >
             {isPdfish(session) ? (
               <WebView
                 source={{
@@ -347,14 +395,44 @@ export default function SecureDocumentScreen() {
                 javaScriptEnabled={false}
                 originWhitelist={["*"]}
                 setSupportMultipleWindows={false}
+                scalesPageToFit
+                setBuiltInZoomControls
+                setDisplayZoomControls={false}
               />
             ) : (
               <>
-                <Image
-                  source={{ uri: signedUrl ?? undefined }}
-                  style={styles.docImage}
-                  resizeMode="contain"
-                />
+                <ScrollView
+                  style={styles.zoomScroll}
+                  contentContainerStyle={{ height: Math.max(areaSize.height, 1) * zoom }}
+                  maximumZoomScale={4}
+                  minimumZoomScale={1}
+                  bouncesZoom
+                  showsVerticalScrollIndicator={zoom > 1}
+                >
+                  <ScrollView
+                    horizontal
+                    contentContainerStyle={{
+                      width: Math.max(areaSize.width, 1) * zoom,
+                      height: Math.max(areaSize.height, 1) * zoom,
+                    }}
+                    showsHorizontalScrollIndicator={zoom > 1}
+                  >
+                  <Pressable
+                    style={{ width: "100%", height: "100%" }}
+                    onPress={() => {
+                      const now = Date.now();
+                      if (now - lastTapRef.current < 300) setZoom((z) => (z > 1 ? 1 : 2.5));
+                      lastTapRef.current = now;
+                    }}
+                  >
+                    <Image
+                      source={{ uri: signedUrl ?? undefined }}
+                      style={styles.docImage}
+                      resizeMode="contain"
+                    />
+                  </Pressable>
+                  </ScrollView>
+                </ScrollView>
                 {blurred && (
                   <BlurView intensity={blurIntensity} style={styles.blurOverlay} pointerEvents="none" />
                 )}
@@ -388,6 +466,39 @@ export default function SecureDocumentScreen() {
           </View>
 
           <View style={styles.footer}>
+            {!isPdfish(session) && (
+              <View style={styles.zoomRow}>
+                <Pressable
+                  style={styles.zoomButton}
+                  onPress={() => setZoom((z) => Math.max(1, Math.round((z - 0.5) * 10) / 10))}
+                  disabled={zoom <= 1}
+                  accessibilityLabel={t("docview.zoomOut")}
+                >
+                  <Ionicons name="remove" size={18} color={colors.secondary} />
+                </Pressable>
+                <Pressable style={styles.zoomButton} onPress={() => setZoom(1)} accessibilityLabel={t("docview.zoomReset")}>
+                  <Text style={styles.zoomLabel}>{Math.round(zoom * 100)}%</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.zoomButton}
+                  onPress={() => setZoom((z) => Math.min(4, Math.round((z + 0.5) * 10) / 10))}
+                  disabled={zoom >= 4}
+                  accessibilityLabel={t("docview.zoomIn")}
+                >
+                  <Ionicons name="add" size={18} color={colors.secondary} />
+                </Pressable>
+              </View>
+            )}
+            <Pressable
+              style={[styles.primaryButton, downloading && styles.disabled]}
+              onPress={downloadWatermarked}
+              disabled={downloading}
+            >
+              <Text style={styles.primaryButtonText}>
+                {downloading ? t("docview.downloading") : t("docview.download")}
+              </Text>
+            </Pressable>
+            <Text style={styles.footnote}>{t("docview.downloadHint")}</Text>
             <Text style={styles.footnote}>{t("docview.forensicHint")}</Text>
             <Text style={styles.footnote}>{t("docview.endHint")}</Text>
             <Pressable style={[styles.secondaryButton, ending && styles.disabled]} onPress={exitSession} disabled={ending}>
@@ -446,7 +557,7 @@ const watermarkScene = StyleSheet.create({
 
 function Watermark({ text }: { text: string }) {
   // شبكة كثيفة تغطي كامل المستند (فعالة حتى مع تصوير خارجيّ بجوالٍ آخر).
-  const items = useMemo(() => Array.from({ length: 96 }, (_, i) => i), []);
+  const items = useMemo(() => Array.from({ length: 24 }, (_, i) => i), []);
   return (
     <View pointerEvents="none" style={watermarkScene.layer}>
       {items.map((i) => (
@@ -477,8 +588,8 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     backButton: {
-      width: 36,
-      height: 36,
+      width: 44,
+      height: 44,
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
@@ -493,14 +604,14 @@ function createStyles(isArabic: boolean) {
       color: colors.onSurface,
       textAlign: isArabic ? "right" : "left",
     },
-    headerSpacer: { width: 36 },
-    expiry: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    headerSpacer: { width: 44 },
+    expiry: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     expiryUrgent: { color: colors.error, fontWeight: "700" },
     centerWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, paddingBottom: 80 },
     centerTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
     centerHint: { color: colors.onSurfaceVariant, fontSize: 13, textAlign: "center", maxWidth: 320 },
     docMeta: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-    docName: { flex: 1, fontSize: 13, color: colors.onSurface, fontWeight: "600" },
+    docName: { flex: 1, fontSize: 13, color: colors.onSurface, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
     docKind: { fontSize: 12, color: colors.onSurfaceVariant },
     docArea: {
       flex: 1,
@@ -511,7 +622,20 @@ function createStyles(isArabic: boolean) {
       overflow: "hidden",
       position: "relative",
     },
-    docImage: { width: "100%", height: "100%", position: "absolute" },
+    docImage: { width: "100%", height: "100%" },
+    zoomScroll: { flex: 1 },
+    zoomRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
+    zoomButton: {
+      minWidth: 52,
+      height: 48,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.secondary,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: spacing.sm,
+    },
+    zoomLabel: { color: colors.secondary, fontWeight: "700", fontSize: 13 },
     blurOverlay: {
       position: "absolute",
       top: 0,
@@ -532,7 +656,7 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
     },
-    shieldText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+    shieldText: { color: "#fff", fontSize: 12, fontWeight: "700" },
     revealButton: {
       position: "absolute",
       alignSelf: "center",

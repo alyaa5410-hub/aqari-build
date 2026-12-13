@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, Image, Pressable } from "react-native";
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, Image, Pressable, Linking } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -13,9 +13,10 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import type { Office, Listing, OfficeReview, OfficeRegistration } from "../../src/lib/types";
 import { useFavorites } from "../../src/lib/useFavorites";
+import { isCurrentlyFeatured } from "../../src/lib/featured";
 
 function formatOfficeDate(iso: string, isArabic: boolean): string {
-  const locale = isArabic ? "ar" : "en";
+  const locale = isArabic ? "ar-SD-u-ca-gregory" : "en-GB";
   return new Date(iso).toLocaleDateString(locale, { year: "numeric", month: "short" });
 }
 
@@ -38,6 +39,7 @@ export default function OfficeScreen() {
   const { favoriteIds, toggleFavorite } = useFavorites();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState<"logo" | "cover" | null>(null);
+  const [showAllReviews, setShowAllReviews] = useState(false);
 
   // المؤشر كان يُصفَّر داخل then فقط: أي فشل في أحد الاستعلامات الأربعة يعني
   // انتظارًا لا ينتهي. الآن يُصفَّر في finally ويُعرض خطأ مع إعادة محاولة.
@@ -86,9 +88,7 @@ export default function OfficeScreen() {
     load();
   }, [load]);
 
-  const officePremiumActive = Boolean(
-    office?.isPremium && office?.premiumUntil && new Date(office.premiumUntil).getTime() >= Date.now()
-  );
+  const officePremiumActive = Boolean(office?.isPremium && isCurrentlyFeatured(office.premiumUntil));
 
   if (loading) {
     return (
@@ -160,7 +160,7 @@ export default function OfficeScreen() {
       data={listings}
       keyExtractor={(l) => l.id}
       numColumns={2}
-      columnWrapperStyle={{ gap: spacing.sm }}
+      columnWrapperStyle={{ gap: spacing.sm, paddingHorizontal: spacing.containerMargin }}
       contentContainerStyle={{ paddingBottom: spacing.xl }}
       ListHeaderComponent={
         <View style={styles.headerWrapper}>
@@ -180,7 +180,7 @@ export default function OfficeScreen() {
           <PremiumAvatar
             uri={office.logoUrl ?? ownerAvatarUrl}
             size={84}
-            premium={office.isPremium}
+            premium={officePremiumActive}
             icon="business-outline"
             style={styles.avatarSlot}
           />
@@ -201,7 +201,7 @@ export default function OfficeScreen() {
                   <Text style={styles.badgeText}>{t("office.verifiedEstablishment")}</Text>
                 </View>
               )}
-              {office.isPremium && (
+              {officePremiumActive && (
                 <View style={styles.badge}>
                   <Ionicons name="checkmark-circle" size={12} color={colors.onSecondaryContainer} />
                   <Text style={styles.badgeText}>{t("card.trustedOffice")}</Text>
@@ -287,20 +287,20 @@ export default function OfficeScreen() {
               </View>
             )}
             {office.phone && (
-              <View style={styles.aboutRow}>
+              <Pressable style={styles.aboutRow} onPress={() => Linking.openURL(`tel:${office.phone}`).catch(() => {})} accessibilityRole="button">
                 <Ionicons name="call-outline" size={16} color={colors.onSurfaceVariant} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.aboutLabel}>{t("office.phoneLabel")}</Text>
                   <Text style={styles.aboutValue}>{office.phone}</Text>
                 </View>
-              </View>
+              </Pressable>
             )}
             {isVerified && registration && (
               <View style={styles.aboutRow}>
                 <Ionicons name="document-text-outline" size={16} color={colors.secondary} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.aboutLabel}>{t("office.commercialReg", { no: registration.commercialRegNo })}</Text>
-                  {registration.taxCardNo && <Text style={styles.aboutValue}>{t("office.taxCard", { no: registration.taxCardNo })}</Text>}
+                  {isOwner && registration.taxCardNo && <Text style={styles.aboutValue}>{t("office.taxCard", { no: registration.taxCardNo })}</Text>}
                   <Text style={styles.aboutValue}>{t("office.recordOpened", { date: formatOfficeDate(registration.decidedAt ?? registration.requestedAt, isArabic) })}</Text>
                 </View>
               </View>
@@ -315,7 +315,7 @@ export default function OfficeScreen() {
           {reviews.length > 0 && (
             <View style={styles.reviewsSection}>
               <Text style={styles.sectionTitle}>{t("office.clientReviews")}</Text>
-              {reviews.slice(0, 5).map((r) => (
+              {(showAllReviews ? reviews : reviews.slice(0, 5)).map((r) => (
                 <View key={r.id} style={styles.reviewCard}>
                   <View style={styles.starsRow}>
                     {Array.from({ length: 5 }).map((_, i) => (
@@ -330,6 +330,11 @@ export default function OfficeScreen() {
                   {r.comment ? <Text style={styles.reviewComment}>{r.comment}</Text> : null}
                 </View>
               ))}
+              {reviews.length > 5 && !showAllReviews && (
+                <Pressable style={styles.retryButton} onPress={() => setShowAllReviews(true)} accessibilityRole="button">
+                  <Text style={styles.retryButtonText}>{t("common.loadMore")} ({reviews.length - 5})</Text>
+                </Pressable>
+              )}
             </View>
           )}
 
@@ -386,8 +391,8 @@ function createStyles(isArabic: boolean) {
       paddingVertical: 3,
       borderRadius: radius.full,
     },
-    badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
-    memberSince: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 4 },
+    badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+    memberSince: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 4 },
     manageBar: {
       flexDirection: isArabic ? "row-reverse" : "row",
       justifyContent: "center",
@@ -405,7 +410,7 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: radius.full,
-      minHeight: 36,
+      minHeight: 44,
     },
     manageText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
     manageButtonLocked: {
@@ -417,7 +422,7 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: radius.full,
-      minHeight: 36,
+      minHeight: 44,
     },
     manageTextLocked: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
     statsBar: {
@@ -433,7 +438,7 @@ function createStyles(isArabic: boolean) {
     },
     stat: { flex: 1, alignItems: "center" },
     statNum: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface },
-    statLabel: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
+    statLabel: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
     statDivider: { width: 1, height: 28, backgroundColor: colors.surfaceContainerHighest },
     aboutCard: {
       marginHorizontal: spacing.containerMargin,
@@ -471,7 +476,7 @@ function createStyles(isArabic: boolean) {
     emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
     loadErrorText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: 0 },
     retryButton: {
-      marginTop: spacing.md,
+      minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.md,
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,

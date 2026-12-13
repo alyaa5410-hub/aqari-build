@@ -32,6 +32,7 @@ export default function DealMeetingScreen() {
   const [myName, setMyName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [witnessError, setWitnessError] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!dealId) return;
@@ -44,10 +45,11 @@ export default function DealMeetingScreen() {
     }
     setLink(current);
     setHeld(deal.meetingHeld === true);
-    svc.listDealWitnesses(dealId).then(setWitnesses).catch(() => setWitnesses([]));
+    svc.listDealWitnesses(dealId).then((w) => { setWitnesses(w); setWitnessError(false); }).catch(() => setWitnessError(true));
   }, [dealId, svc]);
 
   useEffect(() => {
+    if (!dealId) { setError(t("contract.loadFail")); setLoading(false); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -136,7 +138,7 @@ export default function DealMeetingScreen() {
         </Text>
       </View>
 
-      <Pressable style={styles.joinBtn} onPress={() => Linking.openURL(joinUrl)}>
+      <Pressable style={styles.joinBtn} onPress={() => Linking.openURL(joinUrl).catch(() => setError(t("contract.loadFail")))} accessibilityRole="button">
         <Ionicons name="videocam" size={20} color={colors.onSecondary} />
         <Text style={styles.joinBtnText}>{t("meeting.joinNow")}</Text>
       </Pressable>
@@ -146,7 +148,9 @@ export default function DealMeetingScreen() {
         <Text style={styles.sectionTitle}>
           {t("meeting.witnessesCount", { present: presentCount, total: witnesses.length })}
         </Text>
-        {witnesses.length === 0 ? (
+        {witnessError ? (
+          <Text style={styles.hint}>{t("mylistings.genericError")}</Text>
+        ) : witnesses.length === 0 ? (
           <Text style={styles.hint}>{t("witness.empty")}</Text>
         ) : (
           witnesses.map((w) => (

@@ -9,7 +9,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, Linking } from "react-native";
+import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Linking } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, radius, typography } from "../../src/theme/tokens";
@@ -21,6 +21,7 @@ import { useIsArabic } from "../../src/lib/language";
 import type { WhatsAppLead, Listing } from "../../src/lib/types";
 import { toWhatsAppNumber } from "../../src/lib/platformContact";
 import { humanErrorMessage } from "../../src/components/humanError";
+import { ScreenState } from "../../src/components/ui";
 
 interface EnrichedLead {
   lead: WhatsAppLead;
@@ -49,6 +50,7 @@ export default function StaffWhatsAppScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = async () => {
     try {
@@ -81,19 +83,16 @@ export default function StaffWhatsAppScreen() {
             actorName = null;
             actorPhone = null;
           }
-          // رقم صاحب الإعلان يأتي من الخادم فقط (profiles_public لا يحمل phone).
-          // يُجلب لكل سجل مستقلًا لأن كل سجل يربط إعلانًا/مالكًا مختلفًا.
-          try {
-            advertiserPhone = await svc.getAdvertiserContactPhone(lead.listingId);
-          } catch {
-            advertiserPhone = null;
-          }
+          // رقم صاحب الإعلان لا يُجلب هنا: جلبه يُسجَّل كشفًا في
+          // contact_disclosures، فيُطلب عند ضغط زر التواصل فقط (أدناه).
           return { lead, listing, officeName, actorName, actorPhone, advertiserPhone };
         })
       );
       setRows(enriched);
+      setLoadError(null);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("route.whatsappConsole") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      // حالة خطأ صريحة + إعادة محاولة، لا «لا سجلات» مضللة بعد فشل التحميل.
+      setLoadError(humanErrorMessage(e, t, t("profile.tryAgain")));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -106,36 +105,41 @@ export default function StaffWhatsAppScreen() {
       .then((services) => {
         // بوابة الخدمة هي نفس شرط الخادم (fn_staff_has_service('whatsapp')) —
         // لا يكفي مجرد امتلاك دور كادر، وإلا فشل الاستدعاء وأظهر خطأً بلا بيانات.
-        if (!services.includes("whatsapp")) {
-          setAuthorized(false);
-          notifyAlert(t("staffwa.notStaffTitle"), t("staffwa.notStaffMsg"));
-          router.back();
-          return;
-        }
-        setAuthorized(true);
+        setAuthorized(services.includes("whatsapp"));
       })
-      .catch(() => {
-        setAuthorized(false);
-        router.back();
-      });
+      .catch(() => setAuthorized(false));
   }, [svc, router]);
 
   useEffect(() => {
     if (authorized) load();
   }, [authorized]);
 
-  if (authorized === null || !authorized) {
+  if (authorized === null || (authorized && loading)) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+        <ScreenState loading title={t("common.loading")} />
       </View>
     );
   }
 
-  if (loading) {
+  if (!authorized) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+        <ScreenState
+          icon="lock-closed-outline"
+          title={t("staffwa.notStaffTitle")}
+          hint={t("staffwa.notStaffMsg")}
+          actionLabel={t("signin.back")}
+          onAction={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
+        />
+      </View>
+    );
+  }
+
+  if (loadError && rows.length === 0) {
+    return (
+      <View style={styles.centered}>
+        <ScreenState icon="cloud-offline-outline" title={loadError} actionLabel={t("profile.tryAgain")} onAction={load} />
       </View>
     );
   }
@@ -146,7 +150,7 @@ export default function StaffWhatsAppScreen() {
       <FlatList
         data={rows}
         keyExtractor={(r) => r.lead.id}
-        contentContainerStyle={{ padding: spacing.containerMargin, gap: spacing.sm }}
+        contentContainerStyle={{ padding: spacing.containerMargin, paddingBottom: spacing.xl, gap: spacing.sm }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />
         }
@@ -168,10 +172,12 @@ export default function StaffWhatsAppScreen() {
               }
             }
             if (!wa) {
-              notifyAlert(t("staffwa.noAdvertiserNumber"), t("staffwa.noAdvertiserNumber"));
+              notifyAlert(t("staffwa.contactAdvertiser"), t("staffwa.noAdvertiserNumber"), "error");
               return;
             }
-            Linking.openURL(`https://wa.me/${wa}`).catch(() => {});
+            Linking.openURL(`https://wa.me/${wa}`).catch(() =>
+              notifyAlert(t("staffwa.contactAdvertiser"), t("staffwa.noAdvertiserNumber"), "error")
+            );
           };
           return (
             <View style={styles.card}>
@@ -180,7 +186,7 @@ export default function StaffWhatsAppScreen() {
                   <Ionicons name={CHANNEL_ICONS[channel]} size={14} color={colors.primary} />
                   <Text style={styles.channelText}>{t(`staffwa.channel.${channel}`)}</Text>
                 </View>
-                <Text style={styles.time}>{item.lead.createdAt.slice(0, 16).replace("T", " ")}</Text>
+                <Text style={styles.time}>{new Date(item.lead.createdAt).toLocaleString(isArabic ? "ar-SD-u-ca-gregory" : "en-US", { dateStyle: "medium", timeStyle: "short" })}</Text>
               </View>
               <Text style={styles.listingTitle} numberOfLines={2}>{listing?.title ?? t("staffwa.listingGone")}</Text>
               <View style={styles.metaRow}>
@@ -195,7 +201,7 @@ export default function StaffWhatsAppScreen() {
                 <>
                   <View style={styles.metaRow}>
                     <Ionicons name="calendar-outline" size={14} color={colors.onSurfaceVariant} />
-                    <Text style={styles.metaText}>{t("staffwa.published", { date: listing.createdAt.slice(0, 10) })}</Text>
+                    <Text style={styles.metaText}>{t("staffwa.published", { date: new Date(listing.createdAt).toLocaleDateString(isArabic ? "ar-SD-u-ca-gregory" : "en-US") })}</Text>
                   </View>
                   <View style={styles.metaRow}>
                     <Ionicons name="pricetag-outline" size={14} color={colors.onSurfaceVariant} />
@@ -203,13 +209,16 @@ export default function StaffWhatsAppScreen() {
                   </View>
                 </>
               ) : null}
-              <Pressable style={styles.openButton} onPress={() => router.push(`/listing/${item.lead.listingId}` as never)}>
+              {listing ? (
+              <Pressable style={styles.openButton} onPress={() => router.push(`/listing/${item.lead.listingId}` as never)} accessibilityRole="button" accessibilityLabel={t("staffwa.openListing")}>
                 <Text style={styles.openButtonText}>{t("staffwa.openListing")}</Text>
                 <Ionicons name={isArabic ? "chevron-back" : "chevron-forward"} size={16} color={colors.onPrimary} />
               </Pressable>
+              ) : null}
               {listing ? (
                 <Pressable
                   style={styles.callButton}
+                  accessibilityRole="button"
                   onPress={() => {
                     void contactAdvertiser();
                   }}
@@ -221,8 +230,11 @@ export default function StaffWhatsAppScreen() {
               {actorWa ? (
                 <Pressable
                   style={styles.callButton}
+                  accessibilityRole="button"
                   onPress={() => {
-                    Linking.openURL(`https://wa.me/${actorWa}`).catch(() => {});
+                    Linking.openURL(`https://wa.me/${actorWa}`).catch(() =>
+                      notifyAlert(t("staffwa.contactActor"), t("staffwa.noAdvertiserNumber"), "error")
+                    );
                   }}
                 >
                   <Ionicons name="logo-whatsapp" size={16} color={colors.primary} />
@@ -245,6 +257,7 @@ export default function StaffWhatsAppScreen() {
 }
 
 function createStyles(isArabic: boolean) {
+  const dir = isArabic ? "row-reverse" : "row";
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
@@ -253,7 +266,7 @@ function createStyles(isArabic: boolean) {
       marginTop: spacing.md,
       fontSize: 12,
       color: colors.onSurfaceVariant,
-      textAlign: "center",
+      textAlign: isArabic ? "right" : "left",
       lineHeight: 18,
     },
     card: {
@@ -262,9 +275,9 @@ function createStyles(isArabic: boolean) {
       padding: spacing.md,
       gap: 6,
     },
-    cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    cardTop: { flexDirection: dir, alignItems: "center", justifyContent: "space-between" },
     channelBadge: {
-      flexDirection: "row",
+      flexDirection: dir,
       alignItems: "center",
       gap: 5,
       backgroundColor: colors.primaryContainer,
@@ -274,23 +287,24 @@ function createStyles(isArabic: boolean) {
     },
     channelBadgeStaff: { backgroundColor: colors.secondaryContainer },
     channelText: { fontSize: 12, fontWeight: "700", color: colors.primary },
-    time: { fontSize: 11, color: colors.onSurfaceVariant },
+    time: { fontSize: 12, color: colors.onSurfaceVariant },
     listingTitle: { fontSize: typography.bodyLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    metaRow: { flexDirection: dir, alignItems: "center", gap: 6 },
     metaText: { flex: 1, fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     openButton: {
-      flexDirection: "row",
+      flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
       marginTop: 4,
       backgroundColor: colors.primary,
       borderRadius: radius.md,
+      minHeight: 48,
       paddingVertical: 10,
     },
     openButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: 14 },
     callButton: {
-      flexDirection: "row",
+      flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
@@ -298,6 +312,7 @@ function createStyles(isArabic: boolean) {
       borderWidth: 1,
       borderColor: colors.primary,
       borderRadius: radius.md,
+      minHeight: 48,
       paddingVertical: 10,
     },
     callButtonText: { color: colors.primary, fontWeight: "700", fontSize: 14 },

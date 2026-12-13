@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ForwardChevron } from "../../src/components/ui";
 import { View, Text, ScrollView, StyleSheet, Pressable, Switch, TextInput, Image } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { getDataService } from "../../src/lib/dataService";
-import { isSupabaseConfigured } from "../../src/lib/supabaseClient";
-import { signOut, deleteAccount } from "../../src/lib/authService";
+import { signOut, deleteAccount, getCurrentSession, onAuthStateChange } from "../../src/lib/authService";
 import { confirmAndRun, notifyAlert } from "../../src/lib/dialogs";
 import type { Profile, Office, OfficeRegistration, LawyerVerification, BankAccountLite } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
@@ -57,6 +57,13 @@ export default function ProfileScreen() {
   const [bankError, setBankError] = useState(false);
   const [bankForm, setBankForm] = useState({ account: "", iban: "", bankName: "", holder: "" });
   const [savingBank, setSavingBank] = useState(false);
+  // الجلسة الحقيقية (لا isSupabaseConfigured): زائر في بناء مهيأ لا يرى خروج/حذف.
+  const [hasRealSession, setHasRealSession] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileFailed, setProfileFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [headerImageFailed, setHeaderImageFailed] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
 
   // فشل جلب الحسابات البنكية كان يُترجَم إلى «لا يوجد حساب» — نميّز الفشل
   // عن الفراغ، ونوفّر إعادة محاولة.
@@ -71,11 +78,23 @@ export default function ProfileScreen() {
   }, []);
 
   useEffect(() => {
+    getCurrentSession().then((sess) => setHasRealSession(Boolean(sess?.user?.id))).catch(() => setHasRealSession(false));
+    return onAuthStateChange((userId) => {
+      setHasRealSession(Boolean(userId));
+      if (!userId) { setProfile(null); setOffice(null); setRegistration(null); setBankAccounts([]); setCanWhatsapp(false); }
+    });
+  }, []);
+
+  useEffect(() => {
     const svc = getDataService();
     svc.hasAcceptedCircumventionAgreement(svc.currentUserId).then(setAgreed).catch(() => {});
     // كانت الشاشة تعرض اسمًا ثابتًا "مستخدم عقاري" دومًا، حتى مع Supabase
     // حقيقي — لم تكن تقرأ جدول profiles إطلاقًا. أُصلح هنا.
-    svc.getProfile(svc.currentUserId).then(setProfile).catch(() => setProfile(null));
+    setProfileLoading(true);
+    svc.getProfile(svc.currentUserId)
+      .then((prof) => { setProfile(prof); setProfileFailed(!prof); })
+      .catch(() => { setProfile(null); setProfileFailed(true); })
+      .finally(() => setProfileLoading(false));
     svc.myStaffServices().then((s) => setCanWhatsapp(s.includes("whatsapp"))).catch(() => {});
     // طلب "اعتماد صفة المحامي" — مفتاح التفعيل الوحيد لصفة المحامي بعد إغلاق
     // التصريح الذاتي (fn_guard_profile_lawyer_claim يرفض التفعيل بلا اعتماد).
@@ -100,8 +119,10 @@ export default function ProfileScreen() {
       })
       .catch(() => setRegLoading(false));
     loadBanks();
-  }, [loadBanks]);
+  }, [loadBanks, reloadKey]);
 
+  useEffect(() => { setHeaderImageFailed(false); }, [office?.logoUrl, profile?.avatarUrl]);
+  useEffect(() => { setCoverFailed(false); }, [office?.coverUrl]);
   const isAdminUser = Boolean(profile?.isAdmin);
   const officePremiumActive =
     isAdminUser ||
@@ -137,6 +158,10 @@ export default function ProfileScreen() {
 
   const submitRegistration = async () => {
     if (!office) return;
+    if (!regBusinessName.trim() || !regCommercialRegNo.trim()) {
+      notifyAlert(t("profile.error"), t("profile.regBusinessPlaceholder"));
+      return;
+    }
     setRegLoading(true);
     try {
       const svc = getDataService();
@@ -438,17 +463,41 @@ export default function ProfileScreen() {
     >
       <Text style={styles.header}>{t("tabs.profile")}</Text>
 
+      {profileLoading && !profile ? (
+        <Text style={styles.hint}>{t("common.loading")}</Text>
+      ) : profileFailed && !profile ? (
+        <View style={styles.card}>
+          <Text style={styles.hint}>{t("common.loadError")}</Text>
+          <Pressable style={styles.retryButton} onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button" accessibilityLabel={t("common.retry")}>
+            <Text style={styles.retryButtonText}>{t("common.retry")}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* غلاف وشعار المكتب/الشركة (offices.cover_url/logo_url) في رأس الحساب كما
+          كانا يظهران؛ الرأس كان يقرأ profiles.avatar_url فقط فاختفيا لمن صورته
+          على حساب الشركة لا على ملفه الشخصي. */}
+      {office?.coverUrl && !coverFailed ? (
+        <Image source={{ uri: office.coverUrl }} style={styles.coverBanner} resizeMode="cover" onError={() => setCoverFailed(true)} />
+      ) : null}
       <Pressable
-          style={styles.avatarBlock}
+          style={[styles.avatarBlock, office?.coverUrl && !coverFailed ? styles.avatarBlockOnCover : null]}
           onPress={pickAvatar}
           disabled={pickingAvatar || !profile}
+          accessibilityRole="button"
+          accessibilityLabel={t("profile.changeAvatar")}
         >
-          {profile?.avatarUrl ? (
-            <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
+          {(office?.logoUrl || profile?.avatarUrl) && !headerImageFailed ? (
+            <Image source={{ uri: (office?.logoUrl || profile?.avatarUrl) as string }} style={[styles.avatar, styles.avatarRing]} onError={() => setHeaderImageFailed(true)} />
           ) : (
-            <View style={styles.avatar} />
+            <View style={[styles.avatar, styles.avatarFallback]}>
+              <Ionicons name={office ? "business-outline" : "person-outline"} size={36} color={colors.onSurfaceVariant} />
+            </View>
           )}
-          <Text style={styles.name}>{profile?.fullName || t("drawer.defaultName")}</Text>
+          <Text style={styles.name}>{office?.name || profile?.fullName || t("drawer.defaultName")}</Text>
+          {office?.name && profile?.fullName && office.name !== profile.fullName ? (
+            <Text style={styles.subName}>{profile.fullName}</Text>
+          ) : null}
           <View style={styles.avatarEditBadge}>
             {pickingAvatar ? (
               <Text style={styles.avatarEditText}>{t("profile.uploadingImage")}</Text>
@@ -546,6 +595,7 @@ export default function ProfileScreen() {
         <TextInput
           style={styles.input}
           placeholder={t("pays.bankAccountField")}
+          accessibilityLabel={t("pays.bankAccountField")}
           placeholderTextColor={colors.onSurfaceVariant}
           value={bankForm.account}
           onChangeText={(v) => setBankForm((p) => ({ ...p, account: v }))}
@@ -553,6 +603,7 @@ export default function ProfileScreen() {
         <TextInput
           style={styles.input}
           placeholder={t("pays.bankIbanField")}
+          accessibilityLabel={t("pays.bankIbanField")}
           placeholderTextColor={colors.onSurfaceVariant}
           value={bankForm.iban}
           onChangeText={(v) => setBankForm((p) => ({ ...p, iban: v }))}
@@ -560,6 +611,7 @@ export default function ProfileScreen() {
         <TextInput
           style={styles.input}
           placeholder={t("pays.bankNameField")}
+          accessibilityLabel={t("pays.bankNameField")}
           placeholderTextColor={colors.onSurfaceVariant}
           value={bankForm.bankName}
           onChangeText={(v) => setBankForm((p) => ({ ...p, bankName: v }))}
@@ -567,6 +619,7 @@ export default function ProfileScreen() {
         <TextInput
           style={styles.input}
           placeholder={t("pays.bankHolderField")}
+          accessibilityLabel={t("pays.bankHolderField")}
           placeholderTextColor={colors.onSurfaceVariant}
           value={bankForm.holder}
           onChangeText={(v) => setBankForm((p) => ({ ...p, holder: v }))}
@@ -599,7 +652,7 @@ export default function ProfileScreen() {
               onChangeText={setWhatsappDraft}
               style={styles.input}
               keyboardType="phone-pad"
-              placeholder="05xxxxxxxx"
+              placeholder="+000 000 0000"
               placeholderTextColor={colors.outline}
             />
             <View style={[styles.row, { borderBottomWidth: 0, gap: spacing.sm }]}>
@@ -712,6 +765,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={[styles.input, { minHeight: 64, textAlignVertical: "top" }]}
                 placeholder={t("profile.officeDescPlaceholder")}
+          accessibilityLabel={t("profile.officeDescPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={officeDescription}
                 onChangeText={setOfficeDescription}
@@ -720,6 +774,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.officeAddressPlaceholder")}
+          accessibilityLabel={t("profile.officeAddressPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={officeAddress}
                 onChangeText={setOfficeAddress}
@@ -727,6 +782,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.officeCityPlaceholder")}
+          accessibilityLabel={t("profile.officeCityPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={officeCity}
                 onChangeText={setOfficeCity}
@@ -734,6 +790,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.officePhonePlaceholder")}
+          accessibilityLabel={t("profile.officePhonePlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={officePhone}
                 onChangeText={setOfficePhone}
@@ -742,6 +799,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.officeDirectorPlaceholder")}
+          accessibilityLabel={t("profile.officeDirectorPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={officeDirector}
                 onChangeText={setOfficeDirector}
@@ -817,6 +875,7 @@ export default function ProfileScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder={t("profile.regBusinessPlaceholderResubmit")}
+          accessibilityLabel={t("profile.regBusinessPlaceholderResubmit")}
                     placeholderTextColor={colors.onSurfaceVariant}
                     value={regBusinessName}
                     onChangeText={setRegBusinessName}
@@ -824,6 +883,7 @@ export default function ProfileScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder={t("profile.regCommercialNoPlaceholder")}
+          accessibilityLabel={t("profile.regCommercialNoPlaceholder")}
                     placeholderTextColor={colors.onSurfaceVariant}
                     value={regCommercialRegNo}
                     onChangeText={setRegCommercialRegNo}
@@ -831,6 +891,7 @@ export default function ProfileScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder={t("profile.regTaxNoPlaceholder")}
+          accessibilityLabel={t("profile.regTaxNoPlaceholder")}
                     placeholderTextColor={colors.onSurfaceVariant}
                     value={regTaxCardNo}
                     onChangeText={setRegTaxCardNo}
@@ -848,6 +909,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.regBusinessPlaceholder")}
+          accessibilityLabel={t("profile.regBusinessPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={regBusinessName}
                 onChangeText={setRegBusinessName}
@@ -855,6 +917,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.regCommercialNoPlaceholder")}
+          accessibilityLabel={t("profile.regCommercialNoPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={regCommercialRegNo}
                 onChangeText={setRegCommercialRegNo}
@@ -862,6 +925,7 @@ export default function ProfileScreen() {
               <TextInput
                 style={styles.input}
                 placeholder={t("profile.regTaxNoPlaceholder")}
+          accessibilityLabel={t("profile.regTaxNoPlaceholder")}
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={regTaxCardNo}
                 onChangeText={setRegTaxCardNo}
@@ -876,55 +940,55 @@ export default function ProfileScreen() {
 
       {profile?.isAdmin && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/admin")}>
-          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
           <Text style={styles.linkText}>{t("profile.adminPanel")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       {canWhatsapp && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/staff/whatsapp")}>
-          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
           <Text style={styles.linkText}>{t("profile.whatsAppConsole")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/my-listings")}>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
-        <Text style={styles.linkText}>{t("profile.myListings")}</Text>
+          <Text style={styles.linkText}>{t("profile.myListings")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/deals")}>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
-        <Text style={styles.linkText}>{t("profile.myDeals")}</Text>
+          <Text style={styles.linkText}>{t("profile.myDeals")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       {profile?.isLawyer && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/lawyer/dashboard")}>
-          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
           <Text style={styles.linkText}>{t("profile.lawyerDashboard")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       {office && (
         <Pressable style={styles.linkRow} onPress={() => router.push(`/office/${office.id}`)}>
-          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
           <Text style={styles.linkText}>{t("profile.viewMyOffice")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/agreement")}>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
-        <Text style={styles.linkText}>{t("profile.exclusiveAgreement")}</Text>
+          <Text style={styles.linkText}>{t("profile.exclusiveAgreement")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/legal/privacy")}>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
-        <Text style={styles.linkText}>{t("profile.privacyPolicy")}</Text>
+          <Text style={styles.linkText}>{t("profile.privacyPolicy")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/legal/terms")}>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
-        <Text style={styles.linkText}>{t("profile.terms")}</Text>
+          <Text style={styles.linkText}>{t("profile.terms")}</Text>
+          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.premiumRow} onPress={() => router.push("/premium")}>
@@ -936,17 +1000,17 @@ export default function ProfileScreen() {
             ? t("profile.premiumActive")
             : t("profile.premium")}
         </Text>
-        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+        <ForwardChevron size={16} color={colors.onSurfaceVariant} />
       </Pressable>
 
-      {isSupabaseConfigured && (
+      {hasRealSession && (
         <Pressable style={styles.signOutRow} onPress={handleSignOut}>
           <Ionicons name="log-out-outline" size={16} color={colors.error} />
           <Text style={styles.signOutText}>{t("drawer.signOut")}</Text>
         </Pressable>
       )}
 
-      {isSupabaseConfigured && (
+      {hasRealSession && (
         <Pressable style={styles.deleteRow} onPress={handleDeleteAccount}>
           <Ionicons name="trash-outline" size={15} color={colors.error} />
           <Text style={styles.deleteText}>{t("profile.deleteAccount")}</Text>
@@ -982,6 +1046,11 @@ function createStyles(isArabic: boolean) {
   },
   header: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left" },
   avatarBlock: { alignItems: "center", gap: spacing.sm },
+  avatarBlockOnCover: { marginTop: -56 },
+  coverBanner: { width: "100%", height: 140, borderRadius: radius.lg, backgroundColor: colors.surfaceContainerHigh },
+  avatarRing: { borderWidth: 3, borderColor: colors.background },
+  avatarFallback: { alignItems: "center", justifyContent: "center" },
+  subName: { fontSize: 14, color: colors.onSurfaceVariant, textAlign: "center" },
   avatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: colors.surfaceContainerHigh },
   avatarEditBadge: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -1021,9 +1090,9 @@ function createStyles(isArabic: boolean) {
   },
   trustItemLabel: { fontSize: 13, color: colors.onSurfaceVariant },
   trustItemEarned: { color: colors.onSurface, fontWeight: "600" },
-  linkRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 4 },
-  linkText: { color: colors.secondary, fontWeight: "600", fontSize: typography.bodyMd.fontSize },
-  signOutRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  linkRow: { minHeight: 56, flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.surfaceContainerHighest, backgroundColor: colors.surfaceContainerLowest },
+  linkText: { flex: 1, color: colors.onSurface, fontWeight: "600", fontSize: typography.bodyMd.fontSize, textAlign: isArabic ? "right" : "left" },
+  signOutRow: { minHeight: 52, flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 6 },
   signOutText: { color: colors.error, fontWeight: "600", fontSize: typography.bodyMd.fontSize },
   deleteRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -1066,6 +1135,8 @@ function createStyles(isArabic: boolean) {
     rowGap: 6,
   },
   typeChip: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.full,
@@ -1108,6 +1179,8 @@ function createStyles(isArabic: boolean) {
     textAlign: isArabic ? "right" : "left",
   },
   primaryButton: {
+    minHeight: 52,
+    justifyContent: "center",
     marginHorizontal: spacing.md,
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
@@ -1116,7 +1189,7 @@ function createStyles(isArabic: boolean) {
   },
   primaryButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   retryButton: {
-    alignSelf: "flex-start",
+    minHeight: 48, justifyContent: "center", alignItems: "center", alignSelf: "flex-start",
     backgroundColor: colors.secondary,
     borderRadius: radius.full,
     paddingHorizontal: spacing.md,
@@ -1133,6 +1206,7 @@ function createStyles(isArabic: boolean) {
   },
   secondaryButtonText: { color: colors.secondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   editOfficeButton: {
+    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 4,
@@ -1168,6 +1242,7 @@ function createStyles(isArabic: boolean) {
     borderColor: colors.surfaceContainerHighest,
     borderRadius: radius.md,
     paddingHorizontal: spacing.sm,
+    minHeight: 44,
     paddingVertical: 8,
   },
   officeImageButtonLocked: {

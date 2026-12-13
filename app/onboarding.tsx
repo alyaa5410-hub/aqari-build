@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
+import { StatusBar } from "expo-status-bar";
 
 /**
  * شاشة الافتتاح + الترحيب — تطابق تصميم stitch_ (3).zip (code.html / screen.png):
@@ -65,10 +66,12 @@ export default function OnboardingScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <StatusBar style="light" />
       {/* الخلفية: فيلا فاخرة بملء الشاشة + سكرم متدرّج */}
       <Image source={VILLA_IMAGE_URI} style={styles.imgFill} resizeMode="cover" />
       <LinearGradient
-        colors={["rgba(2,9,18,0.95)", "rgba(2,9,18,0.30)", "rgba(0,0,0,0.35)"]}
+        colors={["rgba(2,9,18,0.55)", "rgba(2,9,18,0.25)", "rgba(2,9,18,0.92)"]}
+        locations={[0, 0.45, 1]}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient
@@ -86,6 +89,8 @@ export default function OnboardingScreen() {
           style={({ pressed }) => [styles.skipButton, pressed && { opacity: 0.7 }]}
           onPress={goToSignIn}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t("onboarding.skip")}
         >
           <Text style={styles.skipText}>{t("onboarding.skip")}</Text>
         </Pressable>
@@ -96,14 +101,20 @@ export default function OnboardingScreen() {
         <View style={styles.hero}>
           <Text style={styles.heroTitle}>{t("onboarding.heroTitle")}</Text>
           <Text style={styles.heroSubtitle}>{t("onboarding.heroSubtitle")}</Text>
+          <View style={styles.safeRow}>
+            <Ionicons name="shield-checkmark-outline" size={18} color={brand.gold} />
+            <Text style={styles.safeText}>{t("onboarding.safeDeal")}</Text>
+          </View>
         </View>
 
         <Pressable
           style={({ pressed }) => [styles.cta, pressed && { opacity: 0.92, transform: [{ scale: 0.98 }] }]}
           onPress={goToSignIn}
+          accessibilityRole="button"
+          accessibilityLabel={t("onboarding.startNow")}
         >
           <Text style={styles.ctaText}>{t("onboarding.startNow")}</Text>
-          <Ionicons name="arrow-back" size={18} color={brand.bg} />
+          <Ionicons name={isArabic ? "arrow-back" : "arrow-forward"} size={18} color={brand.bg} />
         </Pressable>
       </View>
 
@@ -148,7 +159,9 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 24,
     paddingTop: 14,
   },
-  brandRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  brandRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 8 },
+  skipButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.35)", borderWidth: 1, borderColor: brand.white10 },
+  skipText: { color: "#fff", fontSize: 13, fontWeight: "600" },
   brandLogo: {
     width: 26,
     height: 18,
@@ -157,17 +170,8 @@ function createStyles(isArabic: boolean) {
     color: "#fff",
     fontSize: 16,
     fontWeight: "300",
-    letterSpacing: 2,
+    letterSpacing: isArabic ? 0 : 2,
   },
-  skipButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(0,0,0,0.20)",
-    borderWidth: 1,
-    borderColor: brand.white10,
-  },
-  skipText: { color: brand.white75, fontSize: 12 },
   bottomContent: {
     flex: 1,
     justifyContent: "flex-end",
@@ -175,25 +179,23 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 28,
     gap: 28,
   },
-  hero: { alignItems: "center", gap: 10, maxWidth: 320 },
+  hero: { alignItems: "center", gap: 10, width: "100%", maxWidth: 360 },
   heroTitle: {
     color: "#fff",
     fontSize: 26,
     fontWeight: "300",
-    letterSpacing: 1,
+    letterSpacing: isArabic ? 0 : 1,
     lineHeight: 36,
     textAlign: "center",
   },
   heroSubtitle: {
-    color: brand.white75,
-    fontSize: 14,
-    fontWeight: "300",
-    lineHeight: 22,
+    color: "#fff",
+    fontSize: 15,
+    lineHeight: 24,
     textAlign: "center",
   },
-  dots: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 8 },
-  dotActive: { width: 24, height: 6, borderRadius: 3, backgroundColor: brand.gold },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: brand.white40 },
+  safeRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", maxWidth: "100%", gap: 8, backgroundColor: "rgba(0,0,0,0.35)", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  safeText: { color: "#fff", fontSize: 12, fontWeight: "600", textAlign: "center", flexShrink: 1 },
   cta: {
     width: "100%",
     maxWidth: 320,
@@ -201,6 +203,7 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
+    minHeight: 56,
     paddingVertical: 16,
     borderRadius: 999,
     backgroundColor: "#fff",
@@ -223,13 +226,15 @@ function createStyles(isArabic: boolean) {
     color: "#fff",
     fontSize: 22,
     fontWeight: "600",
-    letterSpacing: 1,
+    letterSpacing: isArabic ? 0 : 1,
+    textAlign: "center",
   },
   splashTagline: {
     color: brand.white75,
     fontSize: 12,
-    letterSpacing: 1,
+    letterSpacing: isArabic ? 0 : 1,
     marginTop: 8,
+    textAlign: "center",
     fontWeight: "300",
   },
   });

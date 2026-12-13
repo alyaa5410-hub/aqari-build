@@ -45,25 +45,25 @@ export default function ReviewOfficeScreen() {
       // ولا يسمح لصاحب المكتب بتقييم مكتبه (تقابلها شروط
       // fn_guard_office_review خادميًا: not_a_deal_participant + self_review_forbidden).
       if (svc.currentUserId !== d.buyerId && svc.currentUserId !== d.sellerId) {
-        notifyAlert(t("review.unauthorizedTitle"), t("review.unauthorizedMsg"));
+        notifyAlert(t("review.unauthorizedTitle"), t("review.unauthorizedMsg")); setLoadError(t("review.unauthorizedMsg"));
         setLoading(false);
         return;
       }
       const l = await svc.getListing(d.listingId);
       const existingReview = await svc.getOfficeReviewForDeal(d.id);
       if (existingReview) {
-        notifyAlert(t("review.alreadyTitle"), t("review.alreadyMsg"));
+        notifyAlert(t("review.alreadyTitle"), t("review.alreadyMsg")); setLoadError(t("review.alreadyMsg"));
         setLoading(false);
         return;
       }
       if (!l?.officeId) {
-        notifyAlert(t("review.noOfficeTitle"), t("review.noOfficeMsg"));
+        notifyAlert(t("review.noOfficeTitle"), t("review.noOfficeMsg")); setLoadError(t("review.noOfficeMsg"));
         setLoading(false);
         return;
       }
       const office = await svc.getOffice(l.officeId);
       if (office && office.ownerId === svc.currentUserId) {
-        notifyAlert(t("review.unauthorizedTitle"), t("review.selfReviewMsg"));
+        notifyAlert(t("review.unauthorizedTitle"), t("review.selfReviewMsg")); setLoadError(t("review.selfReviewMsg"));
         setLoading(false);
         return;
       }
@@ -120,7 +120,7 @@ export default function ReviewOfficeScreen() {
 
         <View style={styles.starsRow}>
           {[1, 2, 3, 4, 5].map((n) => (
-            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6}>
+            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${n}/5`} accessibilityState={{ selected: rating === n }} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
               <Ionicons
                 name={n <= rating ? "star" : "star-outline"}
                 size={36}
@@ -138,6 +138,7 @@ export default function ReviewOfficeScreen() {
           style={styles.textArea}
           textAlign={isArabic ? "right" : "left"}
           multiline
+          maxLength={1000}
           numberOfLines={4}
         />
       </View>
@@ -152,7 +153,7 @@ export default function ReviewOfficeScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background, justifyContent: "space-between" },
-    centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
+    centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
     content: { padding: spacing.containerMargin, gap: spacing.sm },
     title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
     subtitle: { fontSize: typography.bodyLg.fontSize, textAlign: isArabic ? "right" : "left", color: colors.onSurfaceVariant },

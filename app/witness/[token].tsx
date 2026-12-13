@@ -42,7 +42,7 @@ export default function WitnessGuestScreen() {
   const [picking, setPicking] = useState<"front" | "back" | null>(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) { setError(t("witness.invalidMsg")); setLoading(false); return; }
     let cancelled = false;
     svc
       .getGuestWitnessInvite(token)
@@ -52,6 +52,7 @@ export default function WitnessGuestScreen() {
         setDeclaredName(info.fullName);
         if (info.idType === "national" || info.idType === "passport") setIdType(info.idType);
         if (info.status === "signed" || info.status === "verified") setStep(4);
+        else if (info.status === "rejected" || info.status === "expired" || info.status === "revoked") setError(t("witness.invalidMsg"));
       })
       .catch((e) => {
         if (!cancelled) setError(humanErrorMessage(e, t));
@@ -90,6 +91,8 @@ export default function WitnessGuestScreen() {
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
+      if (asset.size != null && asset.size > 10 * 1024 * 1024) throw new Error("file_too_large");
+      if (asset.mimeType && !asset.mimeType.startsWith("image/")) throw new Error("not_image");
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".png") ? "image/png" : "image/jpeg");
       const dataUrl = await fileToDataUrl(asset.uri, mime);
@@ -186,7 +189,7 @@ export default function WitnessGuestScreen() {
                 const sep = invite.meetingLink!.includes("?") ? "&" : "?";
                 Linking.openURL(
                   `${invite.meetingLink}${sep}audio=1&video=1&screen=0&notify=0&name=${encodeURIComponent(invite.fullName)}`
-                ).catch(() => {});
+                ).catch(() => notifyAlert(t("witness.meetingTitle"), t("witness.invalidMsg")));
               }}
             >
               <Text style={styles.primaryButtonText}>{t("witness.joinMeeting")}</Text>
@@ -253,14 +256,17 @@ export default function WitnessGuestScreen() {
               {picking === "front" ? t("witness.picking") : frontUrl ? t("witness.retakeFront") : t("witness.pickFront")}
             </Text>
           </Pressable>
-          {frontUrl ? <Image source={{ uri: frontUrl }} style={styles.photoPreview} resizeMode="cover" /> : null}
+          {frontUrl ? <Image source={{ uri: frontUrl }} style={styles.photoPreview} resizeMode="contain" /> : null}
           <Pressable style={styles.secondaryButton} onPress={() => pickPhoto("back")} disabled={picking != null}>
             <Text style={styles.secondaryButtonText}>
               {picking === "back" ? t("witness.picking") : backUrl ? t("witness.retakeBack") : t("witness.pickBack")}
             </Text>
           </Pressable>
-          {backUrl ? <Image source={{ uri: backUrl }} style={styles.photoPreview} resizeMode="cover" /> : null}
+          {backUrl ? <Image source={{ uri: backUrl }} style={styles.photoPreview} resizeMode="contain" /> : null}
           <Text style={styles.hint}>{t("witness.photosHint")}</Text>
+          <Pressable style={styles.secondaryButton} onPress={() => setStep(1)} accessibilityRole="button">
+            <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
+          </Pressable>
           <Pressable style={styles.primaryButton} onPress={goPhotos}>
             <Text style={styles.primaryButtonText}>{t("witness.continue")}</Text>
           </Pressable>
@@ -272,7 +278,10 @@ export default function WitnessGuestScreen() {
           <Text style={styles.cardTitle}>{t("witness.stepSignature")}</Text>
           <SignaturePad onChange={setSignaturePath} height={200} />
           <Text style={styles.hint}>{t("witness.signatureHint")}</Text>
-          <Pressable style={styles.primaryButton} onPress={submit} disabled={submitting}>
+          <Pressable style={styles.secondaryButton} onPress={() => setStep(2)} disabled={submitting} accessibilityRole="button">
+            <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
+          </Pressable>
+          <Pressable style={[styles.primaryButton, submitting && { opacity: 0.5 }]} onPress={submit} disabled={submitting}>
             <Text style={styles.primaryButtonText}>
               {submitting ? t("witness.submitting") : t("witness.submit")}
             </Text>

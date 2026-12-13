@@ -17,17 +17,20 @@ import type { Listing, PropertyType, ListingPurpose, Currency } from "../../src/
 import { loadCached, saveCached, searchCacheKey } from "../../src/lib/offlineCache";
 import { CachedDataNotice } from "../../src/components/OfflineBanner";
 import { useFavorites } from "../../src/lib/useFavorites";
+import { ScreenState, SkeletonList } from "../../src/components/ui";
+import { formatResultsCount } from "../../src/lib/format";
+import { useAppLanguage } from "../../src/lib/language";
 
 const PROPERTY_TYPES: { key: PropertyType; labelKey: TKey; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: "villa", labelKey: "type.villa", icon: "business-outline" },
-  { key: "apartment", labelKey: "type.apartment", icon: "home-outline" },
-  { key: "land", labelKey: "type.land", icon: "grid-outline" },
+  { key: "villa", labelKey: "type.villa", icon: "home-outline" },
+  { key: "apartment", labelKey: "type.apartment", icon: "business-outline" },
+  { key: "land", labelKey: "type.land", icon: "map-outline" },
   { key: "office", labelKey: "type.office", icon: "briefcase-outline" },
   { key: "farm", labelKey: "type.farm", icon: "leaf-outline" },
   { key: "shop", labelKey: "type.shop", icon: "storefront-outline" },
   { key: "showroom", labelKey: "type.showroom", icon: "albums-outline" },
   { key: "warehouse", labelKey: "type.warehouse", icon: "cube-outline" },
-  { key: "building", labelKey: "type.building", icon: "business-outline" },
+  { key: "building", labelKey: "type.building", icon: "layers-outline" },
 ];
 
 const VIEW_MODE_KEY = "aqari:listingViewMode";
@@ -38,6 +41,8 @@ export default function SearchScreen() {
   const params = useLocalSearchParams<{ type?: string; purpose?: string }>();
   const t = useT();
   const isArabic = useIsArabic();
+  const [lang] = useAppLanguage();
+  const [loading, setLoading] = useState(true);
   const styles = useMemo(() => createStyles(isArabic), [isArabic]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [total, setTotal] = useState(0);
@@ -51,6 +56,8 @@ export default function SearchScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [cachedAt, setCachedAt] = useState<number | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const { favoriteIds, toggleFavorite } = useFavorites();
 
   const [city, setCity] = useState("");
@@ -139,9 +146,10 @@ export default function SearchScreen() {
     if (purpose) f.purpose = purpose;
     if (propertyType) f.propertyType = propertyType;
     if (currency) f.currency = currency;
-    if (minPrice.trim()) f.minPrice = Number(minPrice);
-    if (maxPrice.trim()) f.maxPrice = Number(maxPrice);
-    if (minBedrooms.trim()) f.minBedrooms = Number(minBedrooms);
+    const num = (v: string) => { const n = Number(v.replace(/[^0-9.]/g, "")); return Number.isFinite(n) && n > 0 ? n : undefined; };
+    const lo = num(minPrice); if (lo !== undefined) f.minPrice = lo;
+    const hi = num(maxPrice); if (hi !== undefined) f.maxPrice = hi;
+    const beds = num(minBedrooms); if (beds !== undefined) f.minBedrooms = Math.floor(beds);
     return f;
   }, [city, district, purpose, propertyType, currency, minPrice, maxPrice, minBedrooms]);
 
@@ -158,12 +166,14 @@ export default function SearchScreen() {
   useEffect(() => {
     if (!stateLoaded) return;
     let cancelled = false;
+    setLoading(true);
     const timer = setTimeout(async () => {
       const svc = getDataService();
       try {
         const exact = await svc.searchListingsPage(filters, 0, 20);
         if (cancelled) return;
         if (exact.total > 0) {
+          setLoadFailed(false);
           setCachedAt(null);
           saveCached(searchCacheKey(filters as Record<string, unknown>), exact);
           setListings(exact.listings);
@@ -194,8 +204,8 @@ export default function SearchScreen() {
             setActiveFilters(attempt.filters);
             setRelaxationMessage(
               attempt.type === "same_city_any_district"
-                ? `لا نتائج في ${filters.district} أو ما حولها، إليك نتائج من ${filters.city} بشكل عام`
-                : "لا نتائج ضمن نطاق السعر المحدد، إليك نتائج بنطاق سعر أوسع (±20%)"
+                ? t("search.relaxCity", { district: filters.district ?? "", city: filters.city ?? "" })
+                : t("search.relaxPrice")
             );
             return;
           }
@@ -209,7 +219,7 @@ export default function SearchScreen() {
           // مختلط الأحياء (تكييف موثّق بدل تحميل الكل).
           setHasMore(false);
           setActiveFilters(filters);
-          setRelaxationMessage(`لا نتائج في ${filters.district}، لكن وجدنا نتائج قريبة في: ${names}`);
+          setRelaxationMessage(t("search.relaxNearby", { district: filters.district ?? "", names }));
           return;
         }
         setListings([]);
@@ -237,14 +247,17 @@ export default function SearchScreen() {
           setListings([]);
           setTotal(0);
           setHasMore(false);
+          setLoadFailed(true);
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [filters, stateLoaded]);
+  }, [filters, stateLoaded, reloadKey]);
 
   const loadMore = async () => {
     if (loadingMore || !hasMore) return;
@@ -275,7 +288,9 @@ export default function SearchScreen() {
           <Pressable
             style={[styles.viewToggleBtn, viewMode === "list" && styles.viewToggleBtnActive]}
             onPress={() => selectViewMode("list")}
+            accessibilityRole="button"
             accessibilityLabel={t("search.listView")}
+            accessibilityState={{ selected: viewMode === "list" }}
             hitSlop={6}
           >
             <Ionicons name="list-outline" size={17} color={viewMode === "list" ? colors.onPrimary : colors.onSurfaceVariant} />
@@ -283,7 +298,9 @@ export default function SearchScreen() {
           <Pressable
             style={[styles.viewToggleBtn, viewMode === "grid" && styles.viewToggleBtnActive]}
             onPress={() => selectViewMode("grid")}
+            accessibilityRole="button"
             accessibilityLabel={t("search.gridView")}
+            accessibilityState={{ selected: viewMode === "grid" }}
             hitSlop={6}
           >
             <Ionicons name="grid-outline" size={17} color={viewMode === "grid" ? colors.onPrimary : colors.onSurfaceVariant} />
@@ -297,12 +314,15 @@ export default function SearchScreen() {
           value={district}
           onChangeText={setDistrict}
           placeholder={t("search.districtPlaceholder")}
+          accessibilityLabel={t("search.districtPlaceholder")}
+          returnKeyType="search"
           placeholderTextColor={colors.outline}
           style={styles.input}
           textAlign={isArabic ? "right" : "left"}
         />
-        <Pressable onPress={() => setShowFilters((v) => !v)} hitSlop={8}>
-          <Ionicons name="options-outline" size={20} color={showFilters ? colors.secondary : colors.onSurfaceVariant} />
+        <Pressable style={[styles.filterButton, showFilters && { backgroundColor: colors.secondary }]} onPress={() => setShowFilters((v) => !v)} accessibilityRole="button" accessibilityLabel={t("search.filters")} accessibilityState={{ expanded: showFilters }}>
+          <Ionicons name="options-outline" size={18} color={showFilters ? colors.onSecondary : colors.secondary} />
+          <Text style={[styles.filterButtonText, showFilters && styles.filterButtonTextActive]}>{t("search.filters")}</Text>
         </Pressable>
       </View>
 
@@ -315,23 +335,20 @@ export default function SearchScreen() {
         />
       </View>
 
-      {/* دخول مباشر لشاشة الخريطة — كانت غائبة كليًا عن التطبيق. */}
-      <Pressable
-        onPress={() => router.push({ pathname: "/browse-map", params: purpose ? { purpose } : {} })}
-        hitSlop={8}
-        style={styles.mapEntryRow}
-      >
-        <Ionicons name="map-outline" size={16} color={colors.secondary} />
-        <Text style={styles.mapEntryText}>{t("search.mapEntry")}</Text>
-      </Pressable>
-
-      <Pressable onPress={() => router.push("/request-property")} hitSlop={8} style={styles.mapEntryRow}>
-        <Ionicons name="notifications-outline" size={16} color={colors.secondary} />
-        <Text style={styles.mapEntryText}>{t("drawer.requestProperty")}</Text>
-      </Pressable>
+      <View style={styles.entryRow}>
+        <Pressable onPress={() => router.push({ pathname: "/browse-map", params: purpose ? { purpose } : {} })} style={({ pressed }) => [styles.entryButton, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={t("search.mapEntry")}>
+          <Ionicons name="map-outline" size={18} color={colors.secondary} />
+          <Text style={styles.entryButtonText}>{t("search.mapEntry")}</Text>
+        </Pressable>
+        <Pressable onPress={() => router.push("/request-property")} style={({ pressed }) => [styles.entryButton, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={t("drawer.requestProperty")}>
+          <Ionicons name="clipboard-outline" size={18} color={colors.secondary} />
+          <Text style={styles.entryButtonText}>{t("drawer.requestProperty")}</Text>
+        </Pressable>
+      </View>
 
       {showFilters && (
-        <ScrollView contentContainerStyle={styles.filtersPanel}>
+        <ScrollView style={styles.filtersScroll} contentContainerStyle={styles.filtersPanel} nestedScrollEnabled>
+          <Text style={styles.filterLabel}>{t("search.cityLabel")}</Text>
           <TextInput
             value={city}
             onChangeText={setCity}
@@ -341,23 +358,15 @@ export default function SearchScreen() {
             textAlign={isArabic ? "right" : "left"}
           />
 
+          <Text style={styles.filterLabel}>{t("search.purposeLabel")}</Text>
           <View style={styles.chipRow}>
             <Chip label={t("home.buy")} active={purpose === "sale"} onPress={() => setPurpose(purpose === "sale" ? null : "sale")} />
             <Chip label={t("home.rent")} active={purpose === "rent"} onPress={() => setPurpose(purpose === "rent" ? null : "rent")} />
           </View>
 
-          <View style={styles.chipRow}>
-            {PROPERTY_TYPES.map((t2) => (
-              <Chip
-                key={t2.key}
-                label={t(t2.labelKey)}
-                active={propertyType === t2.key}
-                onPress={() => setPropertyType(propertyType === t2.key ? null : t2.key)}
-              />
-            ))}
-          </View>
 
           {/* عملة فلتر السعر: لا مقارنة أسعار بين عملات مختلفة (لا تحويل). */}
+          <Text style={styles.filterLabel}>{t("search.currencyLabel")}</Text>
           <View style={styles.chipRow}>
             {CURRENCIES.map((c) => (
               <Chip
@@ -369,10 +378,12 @@ export default function SearchScreen() {
             ))}
           </View>
 
+          <Text style={styles.filterLabel}>{t("search.priceLabel")}</Text>
           <View style={styles.row}>
             <TextInput
               value={minPrice}
-              onChangeText={setMinPrice}
+              onChangeText={(v) => setMinPrice(v.replace(/[^0-9]/g, ""))}
+            accessibilityLabel={t("search.minPrice")}
               placeholder={t("search.minPrice")}
               keyboardType="numeric"
               placeholderTextColor={colors.outline}
@@ -381,7 +392,8 @@ export default function SearchScreen() {
             />
             <TextInput
               value={maxPrice}
-              onChangeText={setMaxPrice}
+              onChangeText={(v) => setMaxPrice(v.replace(/[^0-9]/g, ""))}
+            accessibilityLabel={t("search.maxPrice")}
               placeholder={t("search.maxPrice")}
               keyboardType="numeric"
               placeholderTextColor={colors.outline}
@@ -390,15 +402,22 @@ export default function SearchScreen() {
             />
           </View>
 
+          <Text style={styles.filterLabel}>{t("search.bedroomsLabel")}</Text>
           <TextInput
             value={minBedrooms}
-            onChangeText={setMinBedrooms}
+            onChangeText={(v) => setMinBedrooms(v.replace(/[^0-9]/g, ""))}
+            accessibilityLabel={t("search.minBedrooms")}
             placeholder={t("search.minBedrooms")}
             keyboardType="numeric"
             placeholderTextColor={colors.outline}
             style={styles.filterInput}
             textAlign={isArabic ? "right" : "left"}
           />
+          {hasAnyFilter ? (
+            <Pressable style={styles.clearButton} onPress={clearFilters} accessibilityRole="button" accessibilityLabel={t("ux.clearFilters")}>
+              <Text style={styles.clearButtonText}>{t("ux.clearFilters")}</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
       )}
 
@@ -433,27 +452,32 @@ export default function SearchScreen() {
         onEndReachedThreshold={0.4}
         ListHeaderComponent={
           displayedListings.length > 0 ? (
-            <Text style={styles.resultCount}>{t("search.resultsCount", { count: total })}</Text>
+            <Text style={styles.resultCount}>{formatResultsCount(total, lang)}</Text>
           ) : null
         }
         ListFooterComponent={
           hasMore ? (
-            <Pressable onPress={loadMore} hitSlop={8}>
-              <Text style={styles.resultCount}>{t("common.loadMore")}</Text>
+            <Pressable onPress={loadMore} style={styles.loadMoreButton} accessibilityRole="button" accessibilityLabel={t("common.loadMore")}>
+              <Text style={styles.loadMoreText}>{loadingMore ? t("common.loading") : t("common.loadMore")}</Text>
             </Pressable>
           ) : null
         }
         ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Text style={styles.empty}>
-              {hasAnyFilter ? t("search.emptyFiltered") : t("search.emptyStart")}
-            </Text>
-            {hasAnyFilter ? (
-              <Pressable style={styles.clearButton} onPress={clearFilters}>
-                <Text style={styles.clearButtonText}>{t("ux.clearFilters")}</Text>
-              </Pressable>
-            ) : null}
-          </View>
+          loading ? (
+            <SkeletonList rows={2} />
+          ) : (
+            loadFailed ? (
+              <ScreenState icon="cloud-offline-outline" title={t("common.loadError")} actionLabel={t("common.retry")} onAction={() => setReloadKey((k) => k + 1)} />
+            ) : (
+              <ScreenState
+                icon="search-outline"
+                title={hasAnyFilter ? t("search.emptyFiltered") : t("search.emptyStart")}
+                hint={t("search.emptyHint")}
+                actionLabel={hasAnyFilter ? t("ux.clearFilters") : t("drawer.requestProperty")}
+                onAction={hasAnyFilter ? clearFilters : () => router.push("/request-property")}
+              />
+            )
+          )
         }
       />
     </View>
@@ -462,7 +486,7 @@ export default function SearchScreen() {
 
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, paddingTop: 56, gap: spacing.sm },
+  screen: { flex: 1, backgroundColor: colors.background, paddingTop: 48, gap: spacing.sm },
   header: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left" },
   headerRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -471,16 +495,37 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: spacing.containerMargin,
   },
   viewToggle: { flexDirection: "row", alignItems: "center", gap: 2, backgroundColor: colors.surfaceContainerHigh, borderRadius: radius.full, padding: 2 },
-  viewToggleBtn: { width: 30, height: 28, alignItems: "center", justifyContent: "center", borderRadius: radius.full },
+  viewToggleBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.full },
   viewToggleBtnActive: { backgroundColor: colors.primary },
-  mapEntryRow: {
+  entryRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "stretch", gap: spacing.sm, marginHorizontal: spacing.containerMargin },
+  entryButton: {
+    flex: 1,
+    minHeight: 56,
+    flexDirection: isArabic ? "row-reverse" : "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  entryButtonText: { flexShrink: 1, fontSize: 14, fontWeight: "700", color: colors.secondary, textAlign: "center" },
+  filterButton: {
+    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 4,
-    marginHorizontal: spacing.containerMargin,
-    alignSelf: isArabic ? "flex-start" : "flex-end",
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceContainerLow,
   },
-  mapEntryText: { fontSize: 12, fontWeight: "700", color: colors.secondary },
+  filterButtonText: { fontSize: 13, fontWeight: "700", color: colors.secondary },
+  filterButtonTextActive: { color: colors.onSecondary },
+  filterLabel: { fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left", marginTop: spacing.xs },
+  loadMoreButton: { alignSelf: "center", minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.lg, marginVertical: spacing.sm, borderRadius: radius.full, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerLowest },
+  loadMoreText: { fontSize: 15, fontWeight: "700", color: colors.secondary },
   searchBar: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -519,6 +564,7 @@ function createStyles(isArabic: boolean) {
   typeCardActive: { borderColor: colors.primary, backgroundColor: colors.primaryContainer },
   typeLabel: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center", lineHeight: 20 },
   typeLabelActive: { color: colors.primary },
+  filtersScroll: { flexShrink: 1, maxHeight: "48%" },
   filtersPanel: {
     marginHorizontal: spacing.containerMargin,
     padding: spacing.md,
@@ -527,6 +573,7 @@ function createStyles(isArabic: boolean) {
     gap: spacing.sm,
   },
   filterInput: {
+    minHeight: 52,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     borderRadius: radius.md,
@@ -547,19 +594,20 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.secondaryContainer,
     borderRadius: radius.DEFAULT,
   },
-  relaxationText: { flex: 1, fontSize: 12, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left", lineHeight: 18 },
+  relaxationText: { flex: 1, fontSize: 14, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left", lineHeight: 18 },
   resultsContainer: { padding: spacing.containerMargin, gap: spacing.sm },
   gridRow: { gap: spacing.sm },
   gridCell: { flex: 1 },
   resultCount: {
-    fontSize: typography.labelSm.fontSize,
+    fontSize: 14,
+    fontWeight: "600",
     color: colors.onSurfaceVariant,
     textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.xs,
   },
   empty: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
   emptyWrap: { alignItems: "center", gap: spacing.md },
-  clearButton: { backgroundColor: colors.primary, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  clearButton: { minHeight: 48, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   clearButtonText: { color: colors.onPrimary, fontWeight: "700" },
   });
 }

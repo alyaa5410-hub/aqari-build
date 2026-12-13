@@ -43,19 +43,19 @@ export default function ReviewLawyerScreen() {
       }
       // حماية الدور: المُقيِّم يجب أن يكون طرفًا في الصفقة (المشتري غالبًا).
       if (svc.currentUserId !== d.buyerId && svc.currentUserId !== d.sellerId) {
-        notifyAlert(t("lawyerreview.unauthorizedTitle"), t("lawyerreview.unauthorizedMsg"));
+        notifyAlert(t("lawyerreview.unauthorizedTitle"), t("lawyerreview.unauthorizedMsg")); setLoadError(t("lawyerreview.unauthorizedMsg"));
         setLoading(false);
         return;
       }
       const existing = await svc.getLawyerReviewForDeal(d.id);
       if (existing) {
-        notifyAlert(t("lawyerreview.alreadyTitle"), t("lawyerreview.alreadyMsg"));
+        notifyAlert(t("lawyerreview.alreadyTitle"), t("lawyerreview.alreadyMsg")); setLoadError(t("lawyerreview.alreadyMsg"));
         setLoading(false);
         return;
       }
       const assigned = await svc.getAssignedLawyerForDeal(d.id);
       if (!assigned) {
-        notifyAlert(t("lawyerreview.noLawyerTitle"), t("lawyerreview.noLawyerMsg"));
+        notifyAlert(t("lawyerreview.noLawyerTitle"), t("lawyerreview.noLawyerMsg")); setLoadError(t("lawyerreview.noLawyerMsg"));
         setLoading(false);
         return;
       }
@@ -114,7 +114,7 @@ export default function ReviewLawyerScreen() {
 
         <View style={styles.starsRow}>
           {[1, 2, 3, 4, 5].map((n) => (
-            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6}>
+            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${n}/5`} accessibilityState={{ selected: rating === n }} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
               <Ionicons name={n <= rating ? "star" : "star-outline"} size={36} color={colors.secondary} />
             </Pressable>
           ))}
@@ -128,6 +128,7 @@ export default function ReviewLawyerScreen() {
           style={styles.textArea}
           textAlign={isArabic ? "right" : "left"}
           multiline
+          maxLength={1000}
           numberOfLines={4}
         />
       </View>
@@ -142,7 +143,7 @@ export default function ReviewLawyerScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, justifyContent: "space-between" },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
   content: { padding: spacing.containerMargin, gap: spacing.sm },
   title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   subtitle: { fontSize: typography.bodyLg.fontSize, textAlign: isArabic ? "right" : "left", color: colors.onSurfaceVariant },

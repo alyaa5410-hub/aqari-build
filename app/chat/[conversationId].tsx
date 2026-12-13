@@ -74,6 +74,8 @@ export default function ChatScreen() {
   const [isStaffOrAdmin, setIsStaffOrAdmin] = useState(false);
   // منع النقر المزدوج على أفعال المرحلة (قبول/رفض/معاينة) أثناء التنفيذ.
   const [stageBusy, setStageBusy] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(true);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
 
   // بوابة إلزامية: لا محادثة قبل قبول بند الحماية من الالتفاف (الطبقة 3)
   useFocusEffect(
@@ -143,6 +145,7 @@ export default function ChatScreen() {
   const refreshDealFlowState = useCallback(async () => {
     if (conversationId) {
       svc.listMessagesPage(conversationId).then((res) => {
+        setMessagesLoading(false); setMessagesError(null);
         // أحدث صفحة فقط؛ الرسائل الأقدم المحمّلة سابقًا تبقى فوقها بلا تكرار.
         setMessages((prev) => {
           const freshIds = new Set(res.messages.map((m) => m.id));
@@ -151,7 +154,7 @@ export default function ChatScreen() {
         });
         setHasMoreOlder(res.hasMoreOlder);
         setNextBefore((prev) => prev ?? res.nextBefore);
-      });
+      }).catch(() => { setMessagesLoading(false); setMessagesError(t("mylistings.genericError")); });
     }
     if (!deal) return;
     const [l, la, ofr, lr, assigned] = await Promise.all([
@@ -408,8 +411,13 @@ export default function ChatScreen() {
     }
   };
 
-  const confirmDeposit = async () => {
+  const confirmDeposit = () => {
+    if (!deal || stageBusy) return;
+    confirmAndRun(t("chat.confirmDeposit"), t("chat.confirmDeposit"), t("chat.confirmDeposit"), () => void doConfirmDeposit());
+  };
+  const doConfirmDeposit = async () => {
     if (!deal) return;
+    setStageBusy(true);
     try {
       const updated = await svc.advanceDealStage(deal.id, "deposit_paid");
       setDeal(updated);
@@ -419,11 +427,16 @@ export default function ChatScreen() {
       // "missing_property_verification" يصل هنا كرسالة خادم خام إن حاول
       // المستخدم تجاوز الواجهة (مثال: نداء API مباشر) قبل اعتماد التوثيق.
       notifyAlert(t("common.opFail", { action: t("chat.confirmDeposit") }), humanErrorMessage(e, t, t("chat.confirmDepositFail")));
-    }
+    } finally { setStageBusy(false); }
   };
 
-  const generateContract = async () => {
+  const generateContract = () => {
+    if (!deal || stageBusy) return;
+    confirmAndRun(t("chat.generateContract"), t("chat.generateContract"), t("chat.generateContract"), () => void doGenerateContract());
+  };
+  const doGenerateContract = async () => {
     if (!deal) return;
+    setStageBusy(true);
     try {
       const updated = await svc.advanceDealStage(deal.id, "contract_generated");
       setDeal(updated);
@@ -431,7 +444,7 @@ export default function ChatScreen() {
       notifyAlert(t("chat.generateContractDone"));
     } catch (e) {
       notifyAlert(t("common.opFail", { action: t("chat.generateContract") }), humanErrorMessage(e, t, t("chat.generateContractFail")));
-    }
+    } finally { setStageBusy(false); }
   };
 
   if (checkingAgreement) return (<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={colors.primary} /></View>);
@@ -475,7 +488,9 @@ export default function ChatScreen() {
         }
         ListEmptyComponent={
           pending.length === 0 ? (
-            <Text style={styles.emptyText}>{t("chat.emptyStart")}</Text>
+            messagesLoading ? <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+            : messagesError ? <Text style={styles.emptyText}>{messagesError}</Text>
+            : <Text style={styles.emptyText}>{t("chat.emptyStart")}</Text>
           ) : null
         }
         ListFooterComponent={
@@ -576,7 +591,7 @@ export default function ChatScreen() {
                   label={t("chat.payDeposit")}
                   onPress={() => deal && router.push(`/deal/payments/${deal.id}?from=chat&conversationId=${conversationId}`)}
                 />
-                <PrimaryButton label={t("chat.confirmDeposit")} onPress={confirmDeposit} variant="outline" />
+                <PrimaryButton label={t("chat.confirmDeposit")} onPress={confirmDeposit} variant="outline" loading={stageBusy} />
               </>
             ) : (
               <Text style={styles.statusText}>{t("chat.verifiedAwaitBuyerDeposit")}</Text>
@@ -607,7 +622,7 @@ export default function ChatScreen() {
             {deal.stage === "contract_generated" && t("chat.contractGeneratedStatus")}
           </Text>
           {deal.stage === "deposit_paid" && canGenerateContract && (
-            <PrimaryButton label={t("chat.generateContract")} onPress={generateContract} />
+            <PrimaryButton label={t("chat.generateContract")} onPress={generateContract} loading={stageBusy} />
           )}
           {listing?.officeId && !officeReview && (
             <PrimaryButton
@@ -626,12 +641,12 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {isSeller && deal && ["deposit_paid", "contract_generated"].includes(deal.stage) && (
+      {deal && deal.stage === "contract_generated" && (
         <View style={styles.actionsRow}>
-          <Text style={styles.statusText}>{t("chat.completeSellerReceiptHint")}</Text>
+          <Text style={styles.statusText}>{t("chat.contractReadSignHint")}</Text>
           <PrimaryButton
-            label={t("chat.completeSellerReceipt")}
-            onPress={() => deal && router.push(`/deal/payments/${deal.id}?from=chat&conversationId=${conversationId}`)}
+            label={t("chat.contractReadSign")}
+            onPress={() => deal && router.push(`/contract/${deal.id}`)}
           />
         </View>
       )}
@@ -652,11 +667,15 @@ export default function ChatScreen() {
 
       <View style={[styles.inputRow, { paddingBottom: insets.bottom + spacing.containerMargin }]}>
         <Pressable
-          style={[styles.sendButton, sending && { opacity: 0.5 }]}
+          style={({ pressed }) => [styles.sendButton, (sending || pressed) && { opacity: 0.6 }]}
           disabled={sending}
           onPress={send}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.send")}
+          accessibilityState={{ disabled: sending, busy: sending }}
         >
-          <Ionicons name="send" size={18} color={colors.onPrimary} />
+          <Ionicons name="send" size={20} color={colors.onPrimary} style={isArabic ? { transform: [{ scaleX: -1 }] } : undefined} />
         </Pressable>
         <TextInput
           value={draft}
@@ -666,6 +685,8 @@ export default function ChatScreen() {
           style={styles.input}
           textAlign={isArabic ? "right" : "left"}
           multiline
+          maxLength={2000}
+          accessibilityLabel={t("chat.inputPlaceholder")}
         />
       </View>
     </KeyboardAvoidingView>
@@ -686,10 +707,10 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.secondaryContainer,
     borderRadius: radius.DEFAULT,
   },
-  privacyBannerText: { flex: 1, fontSize: 11, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
+  privacyBannerText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
   pendingRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 8, alignSelf: isArabic ? "flex-end" : "flex-start" },
-  pendingText: { fontSize: 11, color: colors.onSurfaceVariant },
+  pendingText: { fontSize: 12, color: colors.onSurfaceVariant },
   retryText: { fontSize: 12, fontWeight: "700", color: colors.primary },
   actionsRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm, gap: spacing.xs },
   statusRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm },
@@ -705,8 +726,9 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.errorContainer,
     borderRadius: radius.DEFAULT,
   },
-  blockedText: { flex: 1, fontSize: 12, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
+  blockedText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
   reportLink: {
+    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
@@ -714,7 +736,7 @@ function createStyles(isArabic: boolean) {
     marginHorizontal: spacing.containerMargin,
     marginBottom: spacing.sm,
   },
-  reportLinkText: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
+  reportLinkText: { fontSize: 13, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
   inputRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "flex-end",
@@ -725,6 +747,7 @@ function createStyles(isArabic: boolean) {
   },
   input: {
     flex: 1,
+    minHeight: 48,
     maxHeight: 100,
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: radius.lg,
@@ -734,9 +757,9 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",

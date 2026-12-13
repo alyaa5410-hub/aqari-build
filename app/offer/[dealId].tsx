@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable } from "react-native";
+import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable, ScrollView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
@@ -12,6 +12,7 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import type { Deal, Listing } from "../../src/lib/types";
 import { humanErrorMessage } from "../../src/components/humanError";
+import { leaseEndDate, rentRequiredHeld, rentSecurityAmount, validateLeaseTerms } from "../../src/lib/rentTerms";
 
 /**
  * شاشة تقديم عرض رسمي — الانتقال إلى مرحلة "offer_submitted" (الطبقة 1).
@@ -33,6 +34,12 @@ export default function OfferScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  // شروط الإيجار الحقيقية (مرحلة 13): يدخلها المستأجر مع عرضه — لا تواريخ
+  // مختلقة. القيم الافتراضية مجرد تعبئة أولية قابلة للتعديل قبل الإرسال.
+  const [leaseStart, setLeaseStart] = useState("");
+  const [rentMonths, setRentMonths] = useState("12");
+  const [depositMonths, setDepositMonths] = useState("2");
+  const [noticeDays, setNoticeDays] = useState("30");
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -53,7 +60,18 @@ export default function OfferScreen() {
         router.back();
         return;
       }
+      if (d && !["browsing", "interested", "viewing_requested", "offer_rejected"].includes(d.stage)) {
+        notifyAlert(t("offer.notAllowedTitle"), t("offer.notAllowedMsg"));
+        router.back();
+        return;
+      }
       setDeal(d);
+      if (d?.dealType === "rent") {
+        if (d.leaseStart) setLeaseStart(d.leaseStart);
+        if (d.rentMonths != null) setRentMonths(String(d.rentMonths));
+        if (d.depositMonths != null) setDepositMonths(String(d.depositMonths));
+        if (d.noticeDays != null) setNoticeDays(String(d.noticeDays));
+      }
       if (d) setListing(await svc.getListing(d.listingId));
     } catch {
       setLoadError(t("mylistings.genericError"));
@@ -78,12 +96,25 @@ export default function OfferScreen() {
     if (draftKey) AsyncStorage.setItem(draftKey, v).catch(() => {});
   };
 
+  const normalizeDigits = (v: string) => v.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/٫/g, ".");
   const submit = () => {
     if (!deal || !listing || submitting) return;
-    const numeric = Number(amount.replace(/[^\d.]/g, ""));
+    const numeric = Number(normalizeDigits(amount).replace(/[^\d.]/g, ""));
     if (!numeric || numeric <= 0) {
       notifyAlert(t("offer.invalidAmountTitle"), t("offer.invalidAmountMsg"));
       return;
+    }
+    if (deal.dealType === "rent") {
+      const terms = {
+        leaseStart: leaseStart.trim(),
+        rentMonths: Number(rentMonths),
+        depositMonths: Number(depositMonths),
+        noticeDays: Number(noticeDays),
+      };
+      if (validateLeaseTerms(terms, new Date().toISOString().slice(0, 10))) {
+        notifyAlert(t("offer.rentTermsInvalidTitle"), t("offer.rentTermsInvalidMsg"));
+        return;
+      }
     }
     confirmAndRun(
       t("ux.offerConfirmTitle"),
@@ -97,6 +128,14 @@ export default function OfferScreen() {
     if (!deal || !listing) return;
     setSubmitting(true);
     try {
+      if (deal.dealType === "rent") {
+        await svc.setLeaseTerms(deal.id, {
+          leaseStart: leaseStart.trim(),
+          rentMonths: Number(rentMonths),
+          depositMonths: Number(depositMonths),
+          noticeDays: Number(noticeDays),
+        });
+      }
       await svc.advanceDealStage(deal.id, "offer_submitted", numeric);
       if (draftKey) AsyncStorage.removeItem(draftKey).catch(() => {});
       // نافذة منبثقة كبيرة وسط الشاشة في مكان التنبيه الصغير — إشعار «العرض
@@ -107,7 +146,7 @@ export default function OfferScreen() {
         ctaLabel: t("offer.popupCta"),
         onCta: () => router.back(),
       });
-      router.back();
+      // لا رجوع فوري: زر النافذة نفسه يرجع، وإلا رجع مرتين وتجاوز الشاشة السابقة.
     } catch (e) {
       if (e instanceof InvalidStageTransitionError) {
         notifyAlert(t("common.opFail", { action: t("offer.submitButton") }), humanErrorMessage(e, t));
@@ -153,12 +192,12 @@ export default function OfferScreen() {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>{t("offer.title")}</Text>
         <Text style={styles.subtitle}>{listing.title}</Text>
         <Text style={styles.askingPrice}>{t("offer.askingPrice", { price: formatPrice(listing.price, listing.currency) })}</Text>
 
-        <Text style={styles.label}>{t("offer.amountLabel")}</Text>
+        <Text style={styles.label}>{t(deal.dealType === "rent" ? "offer.rentMonthlyLabel" : "offer.amountLabel")}</Text>
         <TextInput
           value={amount}
           onChangeText={changeAmount}
@@ -169,8 +208,37 @@ export default function OfferScreen() {
           textAlign={isArabic ? "right" : "left"}
         />
 
+        {deal.dealType === "rent" ? (
+          <View style={styles.noticeBox}>
+            <Text style={styles.label}>{t("offer.rentTermsTitle")}</Text>
+            <Text style={styles.noticeText}>{t("offer.rentTermsHint")}</Text>
+            <Text style={styles.label}>{t("offer.leaseStartLabel")}</Text>
+            <TextInput value={leaseStart} onChangeText={setLeaseStart} placeholder="2027-01-01" placeholderTextColor={colors.outline} style={styles.input} textAlign={isArabic ? "right" : "left"} />
+            <Text style={styles.label}>{t("offer.rentMonthsLabel")}</Text>
+            <TextInput value={rentMonths} onChangeText={setRentMonths} keyboardType="numeric" placeholderTextColor={colors.outline} style={styles.input} textAlign={isArabic ? "right" : "left"} />
+            <Text style={styles.label}>{t("offer.depositMonthsLabel")}</Text>
+            <TextInput value={depositMonths} onChangeText={setDepositMonths} keyboardType="numeric" placeholderTextColor={colors.outline} style={styles.input} textAlign={isArabic ? "right" : "left"} />
+            <Text style={styles.label}>{t("offer.noticeDaysLabel")}</Text>
+            <TextInput value={noticeDays} onChangeText={setNoticeDays} keyboardType="numeric" placeholderTextColor={colors.outline} style={styles.input} textAlign={isArabic ? "right" : "left"} />
+            {(() => {
+              const monthly = Number(normalizeDigits(amount).replace(/[^\d.]/g, ""));
+              const months = Number(rentMonths);
+              const dep = Number(depositMonths);
+              return monthly > 0 && /^\d{4}-\d{2}-\d{2}$/.test(leaseStart.trim()) && months >= 1 && dep >= 0 ? (
+                <Text style={styles.vsAsking}>
+                  {t("offer.rentTermsSummary", {
+                    end: leaseEndDate(leaseStart.trim(), months),
+                    security: formatPrice(rentSecurityAmount(monthly, dep), listing.currency),
+                    held: formatPrice(rentRequiredHeld(monthly, dep), listing.currency),
+                  })}
+                </Text>
+              ) : null;
+            })()}
+          </View>
+        ) : null}
+
         {(() => {
-          const numeric = Number(amount.replace(/[^\d.]/g, ""));
+          const numeric = Number(normalizeDigits(amount).replace(/[^\d.]/g, ""));
           return numeric > 0 && listing.price > 0 ? (
             <Text style={styles.vsAsking}>
               {t("ux.offerVsAsking", { amount: formatPrice(numeric, listing.currency), percent: Math.round((numeric / listing.price) * 100) })}
@@ -183,7 +251,7 @@ export default function OfferScreen() {
         <View style={styles.noticeBox}>
           <Text style={styles.noticeText}>{t("offer.noticeText")}</Text>
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.footer}>
         <PrimaryButton label={t("offer.submitButton")} onPress={submit} loading={submitting} />
@@ -198,7 +266,7 @@ function createStyles(isArabic: boolean) {
     centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg },
     errorText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
     retryButton: {
-      paddingVertical: spacing.sm,
+      minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,
       backgroundColor: colors.primary,

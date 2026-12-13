@@ -88,6 +88,8 @@ export default function DealGuideScreen() {
 
   const [cards, setCards] = useState<DealCardData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   const [staffRoles, setStaffRoles] = useState<string[]>([]);
   const [highlightedDealId, setHighlightedDealId] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export default function DealGuideScreen() {
             svc.myViewableDocuments().catch(() => [] as PropertyDocument[]),
           ]);
           if (cancelled) return;
+          setLoadError(false);
           setIsAdmin(Boolean(p?.isAdmin));
           setStaffRoles(roles ?? []);
 
@@ -148,7 +151,7 @@ export default function DealGuideScreen() {
           );
           if (!cancelled) setCards(enriched);
         } catch {
-          if (!cancelled) setCards([]);
+          if (!cancelled) { setCards([]); setLoadError(true); }
         } finally {
           if (!cancelled) setLoading(false);
         }
@@ -156,7 +159,7 @@ export default function DealGuideScreen() {
       return () => {
         cancelled = true;
       };
-    }, [svc])
+    }, [svc, reloadKey])
   );
 
   useEffect(() => {
@@ -191,13 +194,7 @@ export default function DealGuideScreen() {
           <Ionicons name="map-outline" size={15} color={colors.secondary} />
           <Text style={styles.sectionTitle}>{t("dealguide.referencePath")}</Text>
         </View>
-        {loading ? (
-          <View style={styles.centeredBox}>
-            <ActivityIndicator color={colors.primary} />
-          </View>
-        ) : (
-          <DealFlowGuide deal={null} role={null} variant="full" />
-        )}
+        <DealFlowGuide deal={null} role={null} variant="full" />
       </View>
 
       <View style={styles.section}>
@@ -209,6 +206,12 @@ export default function DealGuideScreen() {
           <View style={styles.centeredBox}>
             <ActivityIndicator color={colors.primary} />
           </View>
+        ) : loadError ? (
+          <Pressable style={styles.emptyCard} onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button">
+            <Ionicons name="cloud-offline-outline" size={26} color={colors.onSurfaceVariant} />
+            <Text style={styles.emptyText}>{t("mylistings.genericError")}</Text>
+            <Text style={styles.openText}>{t("profile.tryAgain")}</Text>
+          </Pressable>
         ) : cards.length === 0 ? (
           <Pressable style={styles.emptyCard} onPress={() => router.push("/")}>
             <Ionicons name="file-tray-outline" size={26} color={colors.onSurfaceVariant} />
@@ -388,7 +391,7 @@ function createStyles(isArabic: boolean) {
     subtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, lineHeight: 21, textAlign: isArabic ? "right" : "left" },
     section: { gap: spacing.sm },
     sectionHead: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6 },
-    sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, flex: 1 },
+    sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, flex: 1, textAlign: isArabic ? "right" : "left" },
     centeredBox: { paddingVertical: spacing.xl, alignItems: "center" },
     emptyCard: {
       alignItems: "center",
@@ -419,7 +422,7 @@ function createStyles(isArabic: boolean) {
     dealTitle: { fontSize: typography.bodyMd.fontSize, fontWeight: "700", color: colors.onSurface, flex: 1, textAlign: isArabic ? "right" : "left" },
     stageBadge: { backgroundColor: colors.secondaryContainer, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 },
     stageBadgeCancel: { backgroundColor: colors.errorContainer },
-    stageBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
+    stageBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
     nextStep: {
       borderWidth: 1,
       borderRadius: radius.lg,
@@ -429,7 +432,7 @@ function createStyles(isArabic: boolean) {
     nextStepMine: { backgroundColor: colors.surfaceContainerLow, borderColor: colors.secondary },
     nextStepWait: { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant },
     nextStepHead: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 5 },
-    nextStepLabel: { fontSize: 11, fontWeight: "800", color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    nextStepLabel: { fontSize: 12, fontWeight: "800", color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     nextStepTitle: { fontSize: typography.bodyMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     nextStepMeta: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
     actionBtn: {
@@ -444,7 +447,7 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
     },
     actionBtnText: { color: colors.onPrimary, fontSize: 13, fontWeight: "800" },
-    actionReason: { fontSize: 11, color: colors.onSurfaceVariant, lineHeight: 17, textAlign: isArabic ? "right" : "left" },
+    actionReason: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 17, textAlign: isArabic ? "right" : "left" },
     doneText: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 18, textAlign: isArabic ? "right" : "left" },
     progressWrapGuide: { paddingTop: 2 },
     dealCardFoot: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "flex-end", gap: 4, paddingTop: 2 },

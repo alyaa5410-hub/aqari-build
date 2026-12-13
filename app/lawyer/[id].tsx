@@ -11,6 +11,7 @@ import { notifyAlert } from "../../src/lib/dialogs";
 import type { LawyerDirectoryItem, LawyerReview } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
+import { isCurrentlyFeatured } from "../../src/lib/featured";
 
 const SERVICE_ROWS: {
   key: "consultationFee" | "verificationFee" | "draftingFee";
@@ -24,7 +25,7 @@ const SERVICE_ROWS: {
 ];
 
 function formatDate(iso: string, isArabic: boolean): string {
-  const locale = isArabic ? "ar" : "en";
+  const locale = isArabic ? "ar-SD-u-ca-gregory" : "en-GB";
   return new Date(iso).toLocaleDateString(locale, { year: "numeric", month: "short" });
 }
 
@@ -41,6 +42,7 @@ export default function LawyerProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [showAllReviews, setShowAllReviews] = useState(false);
 
   // setLoading كان في then فقط — أي فشل في أحد الاستعلامين يعني دوّارة لا
   // تنتهي. الآن يُصفَّر في finally مع رسالة خطأ وزر إعادة محاولة.
@@ -103,7 +105,7 @@ export default function LawyerProfileScreen() {
 
   const isOwner = verification.lawyerId === svc.currentUserId;
 
-  const hasAboutInfo = Boolean(verification.city?.trim() || verification.specialization?.trim() || verification.licenseImageUrl);
+  const hasAboutInfo = Boolean(verification.city?.trim() || verification.specialization?.trim() || verification.licenseNumber || verification.barNumber);
   const hasServices = verification.consultationFee != null || verification.verificationFee != null || verification.draftingFee != null;
 
   const pickAvatar = async () => {
@@ -124,7 +126,7 @@ export default function LawyerProfileScreen() {
       if (result.canceled) return;
       const updated = await svc.uploadProfileAvatar(svc.currentUserId, result.assets[0].uri);
       setItem({ ...item, profile: updated });
-      notifyAlert(t("common.opDone", { action: t("profile.changeAvatar") }), t("profile.officeLogoUpdated"));
+      notifyAlert(t("common.opDone", { action: t("profile.changeAvatar") }), t("profile.avatarUpdated"));
     } catch {
       notifyAlert(t("common.opFail", { action: t("profile.changeAvatar") }), t("office.uploadFail"));
     } finally {
@@ -135,7 +137,7 @@ export default function LawyerProfileScreen() {
   return (
     <FlatList
       style={styles.screen}
-      data={reviews.slice(0, 5)}
+      data={showAllReviews ? reviews : reviews.slice(0, 5)}
       keyExtractor={(r) => r.id}
       contentContainerStyle={{ paddingBottom: spacing.xl }}
       ListHeaderComponent={
@@ -173,11 +175,7 @@ export default function LawyerProfileScreen() {
                   <Text style={styles.badgeText}>{t("lawyerprofile.atOffice", { name: firm.name })}</Text>
                 </View>
               )}
-              {Boolean(
-                profile.isPremium &&
-                  profile.premiumUntil &&
-                  new Date(profile.premiumUntil).getTime() > Date.now()
-              ) && (
+              {Boolean(profile.isPremium && isCurrentlyFeatured(profile.premiumUntil ?? null)) && (
                 <View style={styles.premiumBadge}>
                   <Ionicons name="diamond" size={12} color={colors.onPrimary} />
                   <Text style={styles.premiumBadgeText}>{t("lawyers.premiumBadge")}</Text>
@@ -294,6 +292,11 @@ export default function LawyerProfileScreen() {
 
           {/* Reviews header */}
           {reviews.length > 0 && <Text style={styles.sectionTitle}>{t("office.clientReviews")}</Text>}
+          {reviews.length > 5 && !showAllReviews && (
+            <Pressable style={[styles.retryButton, { marginHorizontal: spacing.containerMargin }]} onPress={() => setShowAllReviews(true)} accessibilityRole="button">
+              <Text style={styles.retryButtonText}>{t("common.loadMore")} ({reviews.length - 5})</Text>
+            </Pressable>
+          )}
         </View>
       }
       ListEmptyComponent={
@@ -360,7 +363,7 @@ function createStyles(isArabic: boolean) {
       paddingVertical: 3,
       borderRadius: radius.full,
     },
-    badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
+    badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
     premiumBadge: {
       flexDirection: "row",
       alignItems: "center",
@@ -370,8 +373,8 @@ function createStyles(isArabic: boolean) {
       paddingVertical: 3,
       borderRadius: radius.full,
     },
-    premiumBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onPrimary },
-    memberSince: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 4 },
+    premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
+    memberSince: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 4 },
     manageBar: {
       flexDirection: isArabic ? "row-reverse" : "row",
       justifyContent: "center",
@@ -389,11 +392,11 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: radius.full,
-      minHeight: 36,
+      minHeight: 44,
     },
     manageText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
     statsBar: {
-      flexDirection: "row",
+      flexDirection: isArabic ? "row-reverse" : "row",
       backgroundColor: colors.surfaceContainerLowest,
       borderRadius: radius.lg,
       marginHorizontal: spacing.containerMargin,
@@ -405,7 +408,7 @@ function createStyles(isArabic: boolean) {
     },
     stat: { flex: 1, alignItems: "center" },
     statNum: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface },
-    statLabel: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
+    statLabel: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
     statDivider: { width: 1, height: 28, backgroundColor: colors.surfaceContainerHighest },
     aboutCard: {
       marginHorizontal: spacing.containerMargin,
@@ -464,7 +467,7 @@ function createStyles(isArabic: boolean) {
     emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
     loadErrorText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: 0 },
     retryButton: {
-      marginTop: spacing.md,
+      minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.md,
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,

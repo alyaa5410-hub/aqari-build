@@ -8,7 +8,7 @@ import { Chip } from "../src/components/Chip";
 import { PropertyTypeGrid } from "../src/components/PropertyTypeGrid";
 import { getDataService } from "../src/lib/dataService";
 import { notifyAlert, confirmAndRun } from "../src/lib/dialogs";
-import { CURRENCIES, CURRENCY_LABEL } from "../src/lib/format";
+import { CURRENCIES, CURRENCY_LABEL, formatPrice } from "../src/lib/format";
 import type { PropertyType, ListingPurpose, Currency, PropertyRequest, PropertyRequestMatch } from "../src/lib/types";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
@@ -61,6 +61,7 @@ export default function RequestPropertyScreen() {
 
   const loadMine = () => {
     setLoadingMine(true);
+    setLoadMineError(false);
     svc
       .listMyPropertyRequests(svc.currentUserId)
       .then(setMyRequests)
@@ -81,8 +82,18 @@ export default function RequestPropertyScreen() {
       notifyAlert(t("requestproperty.missingTitle"), t("requestproperty.missingMsg"));
       return;
     }
-    const minB = minBudget ? Number(minBudget) : undefined;
-    const maxB = maxBudget ? Number(maxBudget) : undefined;
+    const minB = minBudget.trim() ? Number(minBudget) : undefined;
+    const maxB = maxBudget.trim() ? Number(maxBudget) : undefined;
+    const bedroomsNum = bedroomsMin.trim() ? Number(bedroomsMin) : undefined;
+    const areaNum = areaMin.trim() ? Number(areaMin) : undefined;
+    if (
+      (bedroomsNum != null && (!Number.isInteger(bedroomsNum) || bedroomsNum < 0)) ||
+      (areaNum != null && !(areaNum > 0)) ||
+      !/^[+\d][\d\s-]{5,}$/.test(contactPhone.trim())
+    ) {
+      notifyAlert(t("requestproperty.missingTitle"), t("requestproperty.invalidBudget"));
+      return;
+    }
     if ((minB != null && !(minB > 0)) || (maxB != null && !(maxB > 0)) || (minB != null && maxB != null && minB > maxB)) {
       notifyAlert(t("requestproperty.missingTitle"), t("requestproperty.invalidBudget"));
       return;
@@ -97,8 +108,8 @@ export default function RequestPropertyScreen() {
         district: district.trim() || undefined,
         minBudget: minB,
         maxBudget: maxB,
-        bedroomsMin: bedroomsMin ? Number(bedroomsMin) : undefined,
-        areaMinSqm: areaMin ? Number(areaMin) : undefined,
+        bedroomsMin: bedroomsNum,
+        areaMinSqm: areaNum,
         currency,
         message: message.trim() || undefined,
         contactPhone: contactPhone.trim(),
@@ -118,16 +129,25 @@ export default function RequestPropertyScreen() {
 
   const closeRequest = (id: string) => {
     confirmAndRun(t("requestproperty.closeRequest"), t("requestproperty.closeRequestMsg"), t("requestproperty.closeAction"), async () => {
-      await svc.closePropertyRequest(id);
-      loadMine();
-      notifyAlert(t("common.opDone", { action: t("requestproperty.closeAction") }), "");
+      try {
+        await svc.closePropertyRequest(id);
+        loadMine();
+        notifyAlert(t("common.opDone", { action: t("requestproperty.closeAction") }), t("requestproperty.statusClosed"));
+      } catch (e) {
+        notifyAlert(t("common.opFail", { action: t("requestproperty.closeAction") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      }
     });
   };
 
   const deleteRequest = (id: string) => {
     confirmAndRun(t("requestproperty.deleteRequest"), t("requestproperty.closeRequestMsg"), t("requestproperty.deleteRequest"), async () => {
-      await svc.deletePropertyRequest(id);
-      loadMine();
+      try {
+        await svc.deletePropertyRequest(id);
+        loadMine();
+        notifyAlert(t("common.opDone", { action: t("requestproperty.deleteRequest") }), t("requestproperty.statusClosed"));
+      } catch (e) {
+        notifyAlert(t("common.opFail", { action: t("requestproperty.deleteRequest") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      }
     });
   };
 
@@ -165,7 +185,7 @@ export default function RequestPropertyScreen() {
           value={minBudget}
           onChangeText={setMinBudget}
           keyboardType="numeric"
-          style={[styles.input, { flex: 1 }]}
+          style={[styles.input, styles.budgetInput]}
           textAlign={isArabic ? "right" : "left"}
           placeholder={t("requestproperty.budgetFrom")}
           placeholderTextColor={colors.onSurfaceVariant}
@@ -174,18 +194,18 @@ export default function RequestPropertyScreen() {
           value={maxBudget}
           onChangeText={setMaxBudget}
           keyboardType="numeric"
-          style={[styles.input, { flex: 1 }]}
+          style={[styles.input, styles.budgetInput]}
           textAlign={isArabic ? "right" : "left"}
           placeholder={t("requestproperty.budgetTo")}
           placeholderTextColor={colors.onSurfaceVariant}
         />
-        <View style={styles.chipsRow}>
-          {CURRENCIES.map((c) => (
-            <Chip key={c} label={CURRENCY_LABEL[c]} active={currency === c} onPress={() => setCurrency(c)} />
-          ))}
-        </View>
-        <Text style={styles.helperHint}>{t("requestproperty.priceNote")}</Text>
       </View>
+      <View style={styles.chipsRow}>
+        {CURRENCIES.map((c) => (
+          <Chip key={c} label={CURRENCY_LABEL[c]} active={currency === c} onPress={() => setCurrency(c)} />
+        ))}
+      </View>
+      <Text style={styles.helperHint}>{t("requestproperty.priceNote")}</Text>
 
       <View style={styles.row}>
         <View style={{ flex: 1 }}>
@@ -231,7 +251,7 @@ export default function RequestPropertyScreen() {
                   <Text style={styles.label}>{t("requestproperty.matches")}</Text>
                   {matches.filter((m) => m.requestId === r.id).map((m) => (
                     <Pressable key={m.listingId} onPress={() => router.push(`/listing/${m.listingId}` as never)}>
-                      <Text style={styles.closeLink}>{m.title} — {m.city} · {m.price} {m.currency}</Text>
+                      <Text style={styles.matchLink}>{m.title} — {m.city} · {formatPrice(m.price, m.currency)}</Text>
                     </Pressable>
                   ))}
                 </>
@@ -248,7 +268,11 @@ export default function RequestPropertyScreen() {
           ))}
         </>
       )}
-      {loadMineError && !loadingMine ? <Text style={styles.sectionTitle}>{t("common.loadError")}</Text> : null}
+      {loadMineError && !loadingMine ? (
+        <Pressable onPress={loadMine} accessibilityRole="button">
+          <Text style={styles.sectionTitle}>{t("common.loadError")} · {t("common.retry")}</Text>
+        </Pressable>
+      ) : null}
       {loadingMine && <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.md }} />}
     </ScrollView>
   );
@@ -271,6 +295,7 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
   },
   row: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, alignItems: "center" },
+  budgetInput: { flex: 1, flexBasis: 0, minWidth: 0, width: "100%" },
   chipsRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.xs, flexWrap: "wrap" },
   helperHint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 18, marginTop: spacing.xs },
   chipsWrap: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.xs, flexWrap: "wrap" },
@@ -287,7 +312,8 @@ function createStyles(isArabic: boolean) {
   statusBadge: { borderRadius: radius.full, paddingHorizontal: 8, paddingVertical: 2 },
   statusOpen: { backgroundColor: colors.secondaryContainer },
   statusClosed: { backgroundColor: colors.surfaceContainerHigh },
-  statusBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
-  closeLink: { fontSize: 12, color: colors.error, textAlign: isArabic ? "right" : "left", fontWeight: "600" },
+  statusBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  closeLink: { fontSize: 13, color: colors.error, textAlign: isArabic ? "right" : "left", fontWeight: "600", paddingVertical: 8 },
+  matchLink: { fontSize: 13, color: colors.secondary, textAlign: isArabic ? "right" : "left", fontWeight: "600", paddingVertical: 8 },
   });
 }

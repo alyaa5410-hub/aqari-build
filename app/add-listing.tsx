@@ -268,7 +268,16 @@ export default function AddListingScreen() {
     };
   }, [city, district, propertyType, currency]);
 
-  const numeric = (s: string) => Number(s.replace(/[^\d.]/g, ""));
+  // أرقام عربية (٠١٢٣) وفارسية تُحوَّل، والسالب/النص لا يتحول صامتًا لموجب.
+  const numeric = (s: string) => {
+    const normalized = s
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+      .replace(/,/g, "")
+      .trim();
+    if (!/^\d+(\.\d+)?$/.test(normalized)) return NaN;
+    return Number(normalized);
+  };
 
   const valuation: ValuationResult | null = (() => {
     const priceNum = numeric(price);
@@ -314,6 +323,8 @@ export default function AddListingScreen() {
         const next = [...prev, ...uris].slice(0, MAX_IMAGES);
         return next;
       });
+    } catch {
+      notifyAlert(t("common.opFail", { action: t("addlisting.pickImages") }), t("editlisting.imageUploadFailMsg"));
     } finally {
       setPicking(false);
     }
@@ -384,6 +395,14 @@ export default function AddListingScreen() {
     if (!priceNum || priceNum <= 0) return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.incompletePriceMsg"));
     const areaNum = numeric(areaSqm);
     if (!areaNum || areaNum <= 0) return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.incompleteAreaMsg"));
+    const bedroomsNum = bedrooms.trim() ? numeric(bedrooms) : 0;
+    const bathroomsNum = bathrooms.trim() ? numeric(bathrooms) : 0;
+    if (!Number.isInteger(bedroomsNum) || bedroomsNum < 0 || !Number.isInteger(bathroomsNum) || bathroomsNum < 0) {
+      return notifyAlert(t("addlisting.incompleteTitle"), t("editlisting.invalidNumberMsg"));
+    }
+    if ((exactLat.trim() || exactLng.trim()) && !isValidExactLocation(exactLat, exactLng)) {
+      return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.coordsHelper"));
+    }
     if (ESCROW_COMMISSION_PERCENT <= 0 || ESCROW_COMMISSION_PERCENT > 100) {
       return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.incompleteCommissionMsg"));
     }
@@ -443,8 +462,8 @@ export default function AddListingScreen() {
         propertyType,
         city: city.trim(),
         district: district.trim(),
-        bedrooms: numeric(bedrooms) || 0,
-        bathrooms: numeric(bathrooms) || 0,
+        bedrooms: bedroomsNum,
+        bathrooms: bathroomsNum,
         areaSqm: areaNum,
         condition,
         images: uploadedImages,
@@ -522,12 +541,20 @@ export default function AddListingScreen() {
     [styles]
   );
 
+  const requiredDone = [title.trim(), price.trim(), city.trim(), district.trim(), areaSqm.trim(), pickedImages.length > 0 ? "x" : "", agreedToExclusive ? "x" : ""].filter(Boolean).length;
+  const progressPercent = Math.round((requiredDone / 7) * 100);
+
   if (checkingAgreement) return (<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={colors.primary} /></View>);
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.progressBox}>
+          <Text style={styles.progressText}>{t("addlisting.progress", { percent: progressPercent })}</Text>
+          <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progressPercent}%` }]} /></View>
+        </View>
         {draftRestored ? <Text style={styles.helperText}>{t("addlisting.draftRestored")}</Text> : null}
+        <Text style={styles.sectionTitle}>{t("addlisting.stepBasics")}</Text>
         <Field label={t("addlisting.titleLabel")}>
           <TextInput value={title} onChangeText={setTitle} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.titlePlaceholder")} placeholderTextColor={colors.outline} />
         </Field>
@@ -580,7 +607,8 @@ export default function AddListingScreen() {
         </View>
 
         <View style={styles.divider} />
-        <Text style={styles.sectionTitle}>{t("addlisting.exactLocationTitle")}</Text>
+        <Text style={styles.sectionTitle}>{t("addlisting.stepLocation")}</Text>
+        <Text style={styles.sectionSubtitle}>{t("addlisting.exactLocationTitle")}</Text>
         <Text style={styles.sectionSubtitle}>
           {t("addlisting.exactLocationSubtitle")}
         </Text>
@@ -645,8 +673,8 @@ export default function AddListingScreen() {
           {t("addlisting.coordsHelper")}
         </Text>
         <View style={styles.divider} />
-
-        <View style={styles.row}>
+        <Text style={styles.sectionTitle}>{t("addlisting.stepDetails")}</Text>
+         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <Field label={t("addlisting.bedroomsLabel")}>
               <TextInput value={bedrooms} onChangeText={setBedrooms} keyboardType="numeric" style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder="0" placeholderTextColor={colors.outline} />
@@ -731,7 +759,7 @@ export default function AddListingScreen() {
               size={16}
               color={valuation.flag === "normal" ? colors.success : colors.error}
             />
-            <Text style={styles.valuationText}>{valuation.message}</Text>
+            <Text style={styles.valuationText}>{isArabic ? valuation.message : t("addlisting.priceConfirmMsg")}</Text>
           </View>
         )}
         {valuation?.flag === "insufficient_data" && (
@@ -754,9 +782,6 @@ export default function AddListingScreen() {
         <Field label={t("addlisting.imagesLabel", { max: MAX_IMAGES })}>
           {pickedImages.length > 0 && (
             <View style={styles.photoGrid}>
-              <Text style={styles.helperText}>
-                {pickedImages.length + "/" + MAX_IMAGES + " صور"}
-              </Text>
               {pickedImages.map((uri, i) => {
                 const isMain = i === mainImageIndex;
                 return (
@@ -783,7 +808,7 @@ export default function AddListingScreen() {
             </Pressable>
           )}
           <Text style={styles.helperText}>
-            {pickedImages.length + "/" + MAX_IMAGES + " صور"}
+            {t("addlisting.photosCount", { count: pickedImages.length, max: MAX_IMAGES })}
           </Text>
           <Text style={styles.helperText}>
             {t("addlisting.imagesHelper")}
@@ -795,7 +820,8 @@ export default function AddListingScreen() {
 
         <View style={styles.divider} />
 
-        <Text style={styles.sectionTitle}>{t("addlisting.exclusiveTitle")}</Text>
+        <Text style={styles.sectionTitle}>{t("addlisting.stepPublish")}</Text>
+        <Text style={styles.sectionSubtitle}>{t("addlisting.exclusiveTitle")}</Text>
         <Text style={styles.sectionSubtitle}>
           {t("addlisting.exclusiveSubtitle")}
         </Text>
@@ -854,6 +880,8 @@ export default function AddListingScreen() {
 }
 
 function buildExactLocation(lat: string, lng: string): { lat: number; lng: number } | undefined {
+  // Number("") === 0: بلا هذا الفحص كان إعلان بلا موقع يُحفظ عند (0,0).
+  if (!lat.trim() || !lng.trim()) return undefined;
   const a = Number(lat.trim());
   const b = Number(lng.trim());
   if (!Number.isFinite(a) || !Number.isFinite(b)) return undefined;
@@ -929,7 +957,7 @@ function createStyles(isArabic: boolean) {
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingVertical: 2,
     color: "#fff",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "700",
     textAlign: "center",
   },
@@ -998,6 +1026,10 @@ function createStyles(isArabic: boolean) {
     borderRadius: radius.full,
   },
   mapPreviewBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
+progressBox: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.surfaceContainerHighest },
+progressText: { fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
+progressTrack: { height: 8, borderRadius: radius.full, backgroundColor: colors.surfaceContainerHigh, overflow: "hidden", flexDirection: isArabic ? "row-reverse" : "row" },
+progressFill: { height: "100%", borderRadius: radius.full, backgroundColor: colors.secondary },
 sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
 sectionSubtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 20 },
 commissionPreview: { fontSize: typography.bodyMd.fontSize, color: colors.secondary, fontWeight: "600", textAlign: isArabic ? "right" : "left" },

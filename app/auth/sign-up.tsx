@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Image } from "react-native";
+import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Image, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -63,6 +63,7 @@ export default function SignUpScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [oauthLoading, setOauthLoading] = useState<OAuthProvider | null>(null);
   const [status, setStatus] = useState<Status>(null);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -75,8 +76,24 @@ export default function SignUpScreen() {
     setStatus(null);
     const { valid, errors } = validateSignupForm({ accountType, fullName, email, password, officeName });
     if (!valid) {
-      const firstError = Object.values(errors)[0];
-      setStatus({ kind: "error", text: firstError ?? t("signup.missingData") });
+      // رسائل validateSignupForm عربية فقط — نعرضها بلغة الواجهة حسب الحقل.
+      const localized: Record<string, string> = isArabic
+        ? {
+            accountType: "اختر نوع الحساب للمتابعة",
+            fullName: "أدخل الاسم الكامل",
+            email: email.trim() ? "صيغة البريد الإلكتروني غير صحيحة" : "أدخل البريد الإلكتروني",
+            password: password ? "كلمة المرور يجب أن تكون 8 أحرف على الأقل" : "أدخل كلمة المرور",
+            officeName: "أدخل اسم المكتب أو الشركة",
+          }
+        : {
+            accountType: "Choose an account type to continue",
+            fullName: "Enter your full name",
+            email: email.trim() ? "That email address does not look valid" : "Enter your email address",
+            password: password ? "Password must be at least 8 characters" : "Enter a password",
+            officeName: "Enter the office or company name",
+          };
+      const firstKey = Object.keys(errors)[0];
+      setStatus({ kind: "error", text: (firstKey && localized[firstKey]) || t("signup.missingData") });
       return;
     }
     setSubmitting(true);
@@ -117,6 +134,7 @@ export default function SignUpScreen() {
   };
 
   const continueWithOAuth = async (provider: OAuthProvider) => {
+    setStatus(null);
     setOauthLoading(provider);
     try {
       await signInWithOAuth(provider);
@@ -148,6 +166,17 @@ export default function SignUpScreen() {
       <Text style={styles.title}>{t("signup.title")}</Text>
       <Text style={styles.subtitle}>{t("signup.subtitle")}</Text>
 
+      <Pressable
+        onPress={() => continueWithOAuth("google")}
+        disabled={!!oauthLoading || submitting}
+        style={({ pressed }) => [styles.googleButton, pressed && { opacity: 0.7 }, (!!oauthLoading || submitting) && { opacity: 0.6 }]}
+        accessibilityRole="button"
+        accessibilityLabel={t("signup.continueWithGoogle")}
+        accessibilityState={{ disabled: !!oauthLoading || submitting, busy: !!oauthLoading }}
+      >
+        {oauthLoading ? <ActivityIndicator color={colors.secondary} /> : <><GoogleIcon /><Text style={styles.googleText}>{t("signup.continueWithGoogle")}</Text></>}
+      </Pressable>
+
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerText}>{t("signup.dividerManual")}</Text>
@@ -160,8 +189,12 @@ export default function SignUpScreen() {
           return (
             <Pressable
               key={acct.key}
-              onPress={() => setAccountType(acct.key)}
+              onPress={() => { setAccountType(acct.key); setStatus(null); }}
+              disabled={submitting || !!oauthLoading}
               style={[styles.typeCard, active && styles.typeCardActive]}
+              accessibilityRole="radio"
+              accessibilityLabel={`${t(acct.labelKey)} — ${t(acct.subKey)}`}
+              accessibilityState={{ selected: active, disabled: submitting || !!oauthLoading }}
             >
               <Ionicons name={active ? "checkmark-circle" : "ellipse-outline"} size={18} color={active ? colors.secondary : colors.outlineVariant} />
               <View style={{ flex: 1 }}>
@@ -191,7 +224,7 @@ export default function SignUpScreen() {
       <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.fullNameLabel")}</Text>
-          <TextInput value={fullName} onChangeText={setFullName} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholderTextColor={colors.outline} autoComplete="name" textContentType="name" />
+          <TextInput value={fullName} onChangeText={setFullName} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("signup.fullNameLabel")} placeholderTextColor={colors.outline} autoComplete="name" textContentType="name" autoCapitalize="words" editable={!submitting && !oauthLoading} />
         </View>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.emailLabel")}</Text>
@@ -204,17 +237,25 @@ export default function SignUpScreen() {
             autoCapitalize="none"
             autoComplete="email"
             textContentType="emailAddress"
+            placeholder="you@example.com"
             placeholderTextColor={colors.outline}
+            autoCorrect={false}
+            editable={!submitting && !oauthLoading}
           />
         </View>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.passwordLabel")}</Text>
-          <TextInput value={password} onChangeText={setPassword} style={styles.input} textAlign={isArabic ? "right" : "left"} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholderTextColor={colors.outline} />
+          <View style={styles.passwordWrap}>
+            <TextInput value={password} onChangeText={setPassword} style={[styles.input, styles.passwordInput]} textAlign={isArabic ? "right" : "left"} secureTextEntry={!passwordVisible} autoComplete="new-password" textContentType="newPassword" placeholder={t("reset.minLengthPlaceholder", { count: 8 })} placeholderTextColor={colors.outline} editable={!submitting && !oauthLoading} returnKeyType="done" onSubmitEditing={submit} />
+            <Pressable style={styles.eyeButton} onPress={() => setPasswordVisible((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t(passwordVisible ? "signin.hidePassword" : "signin.showPassword")} accessibilityState={{ selected: passwordVisible }}>
+              <Ionicons name={passwordVisible ? "eye-off-outline" : "eye-outline"} size={18} color={colors.onSurfaceVariant} />
+            </Pressable>
+          </View>
         </View>
       </View>
 
       {status && (
-        <View style={[styles.statusBanner, status.kind === "error" ? styles.statusError : styles.statusSuccess]}>
+        <View style={[styles.statusBanner, status.kind === "error" ? styles.statusError : styles.statusSuccess]} accessibilityLiveRegion="polite">
           <Ionicons
             name={status.kind === "error" ? "alert-circle-outline" : "checkmark-circle-outline"}
             size={16}
@@ -228,14 +269,6 @@ export default function SignUpScreen() {
 
       <PrimaryButton label={t("signup.continue")} onPress={submit} loading={submitting} style={{ marginTop: spacing.lg }} />
 
-      <Pressable
-        onPress={() => continueWithOAuth("google")}
-        disabled={!!oauthLoading}
-        style={({ pressed }) => [styles.googleFab, pressed && { opacity: 0.6 }]}
-      >
-        <GoogleIcon />
-      </Pressable>
-
       <Text style={styles.consentText}>
         {t("signup.consentAgree1")}
         <Text style={styles.consentLink} onPress={() => router.push("/legal/terms")}>
@@ -248,7 +281,7 @@ export default function SignUpScreen() {
         {t("signup.consentDot")}
       </Text>
 
-      <Pressable onPress={() => router.push("/auth/sign-in")} style={{ marginTop: spacing.md }}>
+      <Pressable onPress={() => router.push("/auth/sign-in")} disabled={submitting || !!oauthLoading} style={styles.haveAccountButton} accessibilityRole="button" accessibilityLabel={t("signup.haveAccount")}>
         <Text style={styles.linkText}>{t("signup.haveAccount")}</Text>
       </Pressable>
       </ScrollView>
@@ -278,7 +311,7 @@ function createStyles(isArabic: boolean) {
     color: "#fff",
     fontSize: 13,
     fontWeight: "700",
-    letterSpacing: 0.5,
+    letterSpacing: isArabic ? 0 : 0.5,
     textShadowColor: "rgba(0,0,0,0.45)",
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
@@ -286,17 +319,25 @@ function createStyles(isArabic: boolean) {
   content: { padding: spacing.containerMargin, paddingTop: 20, paddingBottom: 40 },
   title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   subtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 4, marginBottom: spacing.md },
-  googleFab: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+  googleButton: {
+    minHeight: 52,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+    flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: spacing.md,
+    gap: spacing.sm,
   },
+  googleText: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface },
+  passwordWrap: { flexDirection: "row", alignItems: "center" },
+  passwordInput: { flex: 1, paddingLeft: 44 },
+  eyeButton: { position: "absolute", left: 0, zIndex: 1, width: 44, height: 52, alignItems: "center", justifyContent: "center" },
+  haveAccountButton: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: spacing.sm },
   dividerRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm, marginVertical: spacing.md },
   dividerLine: { flex: 1, height: 1, backgroundColor: colors.surfaceContainerHighest },
-  dividerText: { fontSize: 11, color: colors.outline },
+  dividerText: { fontSize: 12, color: colors.outline },
   typeCard: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -309,9 +350,9 @@ function createStyles(isArabic: boolean) {
   },
   typeCardActive: { borderColor: colors.secondary, borderWidth: 2, backgroundColor: colors.secondaryContainer },
   typeLabel: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-  typeSub: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
+  typeSub: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   officeBox: { backgroundColor: colors.surfaceContainerLowest, borderWidth: 1, borderColor: colors.surfaceContainerHighest, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.sm },
-  fieldLabel: { fontSize: 11, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left", marginBottom: 4 },
+  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left", marginBottom: 4 },
   input: {
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -321,7 +362,7 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainerLowest,
   },
-  linkText: { textAlign: "center", fontSize: 12, color: colors.secondary, fontWeight: "600" },
+  linkText: { textAlign: "center", fontSize: 13, color: colors.secondary, fontWeight: "600" },
   statusBanner: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -341,7 +382,7 @@ function createStyles(isArabic: boolean) {
     borderColor: "rgba(27,127,77,0.30)",
   },
   statusText: { flex: 1, fontSize: 12, lineHeight: 18, textAlign: isArabic ? "right" : "left" },
-  consentText: { textAlign: "center", fontSize: 11, color: colors.outline, marginTop: spacing.md, lineHeight: 18 },
-  consentLink: { textAlign: "center", fontSize: 11, color: colors.secondary, fontWeight: "700" },
+  consentText: { textAlign: "center", fontSize: 12, color: colors.outline, marginTop: spacing.md, lineHeight: 18 },
+  consentLink: { textAlign: "center", fontSize: 12, color: colors.secondary, fontWeight: "700" },
   });
 }

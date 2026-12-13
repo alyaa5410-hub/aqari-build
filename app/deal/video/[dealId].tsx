@@ -48,13 +48,14 @@ export default function DealVideoCallScreen() {
   const [canSetLink, setCanSetLink] = useState(false);
   const [saving, setSaving] = useState(false);
   const [myName, setMyName] = useState("");
+  const [joined, setJoined] = useState(false);
   const startedRef = useRef(false);
   const endedReportedRef = useRef(false);
   const linkRef = useRef<string | null>(null);
   linkRef.current = link;
 
   useEffect(() => {
-    if (!dealId) return;
+    if (!dealId) { setLoadError(t("contract.loadFail")); setLoading(false); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -101,7 +102,7 @@ export default function DealVideoCallScreen() {
   }, [dealId, svc]);
 
   useEffect(() => {
-    if (!dealId || !linkRef.current) return;
+    if (!dealId || !linkRef.current || !joined) return;
     const started = async () => {
       try {
         await svc.videoCallEvent(dealId, "started");
@@ -125,18 +126,23 @@ export default function DealVideoCallScreen() {
       clearInterval(timer);
       void reportEnded();
     };
-  }, [dealId, svc, reportEnded, link]);
+  }, [dealId, svc, reportEnded, link, joined]);
 
   const handleLoadEnd = useCallback(() => {
     if (!startedRef.current) startedRef.current = true;
+    setJoined(true);
   }, []);
 
   const saveLink = async () => {
     if (!dealId || !linkInput.trim()) return;
+    let parsed: URL;
+    try { parsed = new URL(linkInput.trim()); } catch { setLoadError(t("meeting.linkFail")); return; }
+    if (parsed.protocol !== "https:") { setLoadError(t("meeting.linkFail")); return; }
     setSaving(true);
     try {
-      await svc.setDealMeetingLink(dealId, linkInput);
-      setLink(linkInput);
+      await svc.setDealMeetingLink(dealId, linkInput.trim());
+      setLoadError(null);
+      setLink(linkInput.trim());
     } catch {
       setLoadError(t("meeting.linkFail"));
     } finally {
@@ -253,7 +259,7 @@ export default function DealVideoCallScreen() {
         <Text style={styles.topbarTitle} numberOfLines={1}>
           {t("videocall.title")}
         </Text>
-        <Pressable style={styles.iframeBtn} onPress={() => Linking.openURL(withJoinParams(link, myName))}>
+        <Pressable style={styles.iframeBtn} onPress={() => { setJoined(true); Linking.openURL(withJoinParams(link, myName)).catch(() => setLoadError(t("videocall.loadError"))); }} accessibilityRole="button">
           <Ionicons name="open-outline" size={15} color={colors.secondary} />
           <Text style={styles.iframeBtnText}>{t("meeting.openInBrowser")}</Text>
         </Pressable>
@@ -375,7 +381,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
   },
-  meetBadgeText: { color: colors.onSecondaryContainer, fontSize: 11, fontWeight: "700" },
+  meetBadgeText: { color: colors.onSecondaryContainer, fontSize: 12, fontWeight: "700" },
   input: {
     borderWidth: 1,
     borderColor: colors.surfaceContainerHighest,

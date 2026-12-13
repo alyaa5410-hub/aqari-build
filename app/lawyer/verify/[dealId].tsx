@@ -6,7 +6,7 @@ import { colors, spacing, typography, radius } from "../../../src/theme/tokens";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { getDataService } from "../../../src/lib/dataService";
 import { formatPrice } from "../../../src/lib/format";
-import { notifyAlert } from "../../../src/lib/dialogs";
+import { notifyAlert, confirmAndRun } from "../../../src/lib/dialogs";
 import type { Deal, Listing, PropertyVerification, PropertyDocument } from "../../../src/lib/types";
 import { useT } from "../../../src/lib/i18n";
 import { useIsArabic } from "../../../src/lib/language";
@@ -88,7 +88,11 @@ export default function VerifyPropertyScreen() {
       .finally(() => setLoading(false));
   }, [dealId]);
 
-  const decide = async (status: "verified" | "rejected") => {
+  const decide = (status: "verified" | "rejected") => {
+    const label = status === "verified" ? t("lawyerverify.approveButton") : t("lawyerverify.rejectButton");
+    confirmAndRun(label, label, label, () => void doDecide(status));
+  };
+  const doDecide = async (status: "verified" | "rejected") => {
     if (!listing) return;
     // لا إعادة كتابة لقرار "verified" سابق — إعادة المراجعة مشروعة بعد الرفض فقط
     // (نفس قيد fn_guard_property_verification: already_verified).
@@ -150,6 +154,7 @@ export default function VerifyPropertyScreen() {
     return (
       <View style={styles.centered}>
         <Text style={styles.emptyText}>{t("lawyerverify.dealNotFound")}</Text>
+        <PrimaryButton label={t("common.back")} onPress={() => router.back()} />
       </View>
     );
   }
@@ -160,7 +165,7 @@ export default function VerifyPropertyScreen() {
       <Text style={styles.listingTitle}>{listing.title}</Text>
       <Text style={styles.price}>{formatPrice(listing.price, listing.currency)}</Text>
       <Text style={styles.meta}>
-        {listing.city} — {listing.district} · {listing.areaSqm} م²
+        {listing.city} — {listing.district} · {listing.areaSqm} {isArabic ? "م²" : "m²"}
       </Text>
 
 {docsError ? (
@@ -209,6 +214,8 @@ export default function VerifyPropertyScreen() {
         style={styles.textArea}
         textAlign={isArabic ? "right" : "left"}
         multiline
+        maxLength={1000}
+        editable={existing?.status !== "verified" && !submitting}
         numberOfLines={4}
       />
 
@@ -245,7 +252,7 @@ export default function VerifyPropertyScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
   content: { padding: spacing.containerMargin, gap: spacing.sm },
   title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   listingTitle: { fontSize: typography.bodyLg.fontSize, fontWeight: "600", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
@@ -279,7 +286,7 @@ function createStyles(isArabic: boolean) {
     padding: spacing.sm,
   },
   deedRowName: { flex: 1, fontSize: typography.bodyMd.fontSize, color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-  deedViewBtn: { backgroundColor: colors.secondaryContainer, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  deedViewBtn: { backgroundColor: colors.secondaryContainer, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 6, minHeight: 44, justifyContent: "center" },
   deedViewBtnText: { color: colors.secondary, fontWeight: "600", fontSize: 13 },
   });
 }

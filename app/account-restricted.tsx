@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Pressable, SafeAreaView, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -6,6 +6,7 @@ import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { getDataService } from "../src/lib/dataService";
 import { getCurrentSession, signOut } from "../src/lib/authService";
 import { useT } from "../src/lib/i18n";
+import { useIsArabic } from "../src/lib/language";
 
 /**
  * شاشة "حسابك مقيد" — يُحتجز فيها حساب محظور أو معلّق من بوابة app/_layout.tsx
@@ -17,6 +18,9 @@ import { useT } from "../src/lib/i18n";
 export default function AccountRestrictedScreen() {
   const router = useRouter();
   const t = useT();
+  const isArabic = useIsArabic();
+  const styles = useMemo(() => createStyles(isArabic), [isArabic]);
+  const [signingOut, setSigningOut] = useState(false);
   const [status, setStatus] = useState<"suspended" | "banned" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -25,12 +29,19 @@ export default function AccountRestrictedScreen() {
     getCurrentSession()
       .then(async (session) => {
         const userId = session?.user?.id;
-        if (!userId) return;
+        if (!userId) {
+          // زائر وصل للمسار مباشرة — لا نعرض له «حسابك معلّق» كذبًا.
+          router.replace("/onboarding");
+          return;
+        }
         const profile = await getDataService().getProfile(userId);
         if (!profile) return;
         if (profile.moderationStatus === "banned" || profile.moderationStatus === "suspended") {
           setStatus(profile.moderationStatus);
           setNote(profile.moderationNote ?? null);
+        } else {
+          // قراءة ناجحة تثبت أن الحساب غير مقيد — لا نحتجزه هنا.
+          router.replace("/(tabs)");
         }
       })
       // فشّل مغلقًا لا مفتوحًا: كان الخطأ يُبتلع فتبقى status=null، أي لا
@@ -38,9 +49,11 @@ export default function AccountRestrictedScreen() {
       // كـ"غير مقيد". أي فشل في قراءة moderationStatus يُعامل كـ"مقيَّد".
       .catch(() => setStatus("suspended"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [router]);
 
   const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
     try {
       await signOut();
     } catch {
@@ -63,7 +76,7 @@ export default function AccountRestrictedScreen() {
     <SafeAreaView style={styles.screen}>
       <View style={styles.card}>
         <View style={[styles.iconWrap, { backgroundColor: colors.errorContainer }]}>
-          <Ionicons name="shield-checkmark" size={34} color={colors.onErrorContainer} />
+          <Ionicons name={isBanned ? "ban-outline" : "pause-circle-outline"} size={34} color={colors.onErrorContainer} />
         </View>
         <Text style={styles.title}>{isBanned ? t("accountrestricted.bannedTitle") : t("accountrestricted.suspendedTitle")}</Text>
         <Text style={styles.body}>
@@ -75,15 +88,27 @@ export default function AccountRestrictedScreen() {
             <Text style={styles.noteText}>{note}</Text>
           </View>
         ) : null}
-        <Pressable style={styles.button} onPress={handleSignOut}>
-          <Text style={styles.buttonText}>{t("drawer.signOut")}</Text>
+        <Pressable
+          style={[styles.button, signingOut && styles.buttonDisabled]}
+          onPress={handleSignOut}
+          disabled={signingOut}
+          accessibilityRole="button"
+          accessibilityLabel={t("drawer.signOut")}
+          accessibilityState={{ disabled: signingOut, busy: signingOut }}
+        >
+          {signingOut ? (
+            <ActivityIndicator color={colors.onPrimary} />
+          ) : (
+            <Text style={styles.buttonText}>{t("drawer.signOut")}</Text>
+          )}
         </Pressable>
       </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(isArabic: boolean) {
+  return StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
@@ -136,12 +161,17 @@ const styles = StyleSheet.create({
     ...typography.labelSm,
     color: colors.onSurfaceVariant,
     marginBottom: spacing.xs,
+    textAlign: isArabic ? "right" : "left",
   },
   noteText: {
     ...typography.bodyMd,
     color: colors.onSurface,
+    textAlign: isArabic ? "right" : "left",
+    lineHeight: 22,
   },
   button: {
+    minHeight: 52,
+    justifyContent: "center",
     alignSelf: "stretch",
     backgroundColor: colors.primary,
     borderRadius: radius.DEFAULT,
@@ -154,4 +184,6 @@ const styles = StyleSheet.create({
     ...typography.bodyLg,
     fontWeight: "600",
   },
-});
+  buttonDisabled: { opacity: 0.6 },
+  });
+}

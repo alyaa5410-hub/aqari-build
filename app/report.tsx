@@ -63,8 +63,11 @@ export default function ReportScreen() {
         <Text style={styles.subtitle}>
           {t("report.subtitle")}
         </Text>
+        {!hasSubject ? <Text style={styles.subtitle}>{t("report.noSubject")}</Text> : null}
         <TextInput
           style={styles.input}
+          maxLength={1000}
+          accessibilityLabel={t("report.title")}
           placeholder={t("report.placeholder")}
           placeholderTextColor={colors.outline}
           value={reason}
@@ -74,7 +77,8 @@ export default function ReportScreen() {
         />
       </ScrollView>
       <View style={styles.footer}>
-        <Pressable style={styles.button} onPress={submit} disabled={submitting}>
+        <Text style={styles.counter}>{reason.trim().length}/1000</Text>
+        <Pressable style={[styles.button, (submitting || !hasSubject) && styles.buttonDisabled]} onPress={submit} disabled={submitting || !hasSubject} accessibilityRole="button" accessibilityState={{ disabled: submitting || !hasSubject, busy: submitting }}>
           <Text style={styles.buttonText}>{submitting ? t("report.sending") : t("report.submit")}</Text>
         </Pressable>
       </View>
@@ -99,7 +103,10 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainerLowest,
     textAlign: isArabic ? "right" : "left",
+    textAlignVertical: "top",
   },
+  counter: { color: colors.onSurfaceVariant, fontSize: 12, textAlign: isArabic ? "left" : "right" },
+  buttonDisabled: { opacity: 0.5 },
   footer: { padding: spacing.containerMargin, borderTopWidth: 1, borderTopColor: colors.surfaceContainerHighest },
   button: {
     backgroundColor: colors.secondary,

@@ -14,7 +14,7 @@ import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { PrimaryButton } from "../src/components/PrimaryButton";
 import { Chip } from "../src/components/Chip";
 import { getDataService } from "../src/lib/dataService";
-import { notifyAlert } from "../src/lib/dialogs";
+import { confirmAndRun } from "../src/lib/dialogs";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
 import { humanErrorMessage } from "../src/components/humanError";
@@ -51,6 +51,9 @@ export default function SupportScreen() {
   const [replyText, setReplyText] = useState("");
   const [replying, setReplying] = useState(false);
   const [closing, setClosing] = useState(false);
+  // رسائل داخل الشاشة بدل حوار منبثق: الحوار كان يعيد تركيب الشاشة على
+  // الويب فيضيع فتح المحادثة وحالة النموذج.
+  const [statusMsg, setStatusMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,8 +74,9 @@ export default function SupportScreen() {
   }, [load]);
 
   const create = async () => {
+    if (creating) return;
     if (!subject.trim() || !body.trim()) {
-      notifyAlert(t("support.title"), t("support.required"));
+      setStatusMsg({ kind: "error", text: t("support.required") });
       return;
     }
     setCreating(true);
@@ -81,11 +85,12 @@ export default function SupportScreen() {
       setSubject("");
       setBody("");
       setCategory("general");
-      notifyAlert(t("support.title"), t("support.created"));
       await load();
-      openThread(ticket);
+      // افتح المحادثة أولًا ثم أكّد — كان التنبيه يسبق الفتح فلا تُفتح.
+      await openThread(ticket);
+      setStatusMsg({ kind: "success", text: t("support.created") });
     } catch (e) {
-      notifyAlert(t("support.title"), humanErrorMessage(e, t, t("support.createFail")));
+      setStatusMsg({ kind: "error", text: humanErrorMessage(e, t, t("support.createFail")) });
     } finally {
       setCreating(false);
     }
@@ -101,14 +106,14 @@ export default function SupportScreen() {
       setOpenTicket(thread.ticket);
       setReplies(thread.replies);
     } catch (e) {
-      notifyAlert(t("support.title"), humanErrorMessage(e, t, t("support.loadFail")));
+      setStatusMsg({ kind: "error", text: humanErrorMessage(e, t, t("support.loadFail")) });
     } finally {
       setThreadLoading(false);
     }
   };
 
   const sendReply = async () => {
-    if (!openTicket || !replyText.trim()) return;
+    if (!openTicket || !replyText.trim() || replying) return;
     setReplying(true);
     try {
       const reply = await svc.replySupportTicket(openTicket.id, replyText);
@@ -117,13 +122,26 @@ export default function SupportScreen() {
       setOpenTicket({ ...openTicket, status: "open" });
       load();
     } catch (e) {
-      notifyAlert(t("support.title"), humanErrorMessage(e, t, t("support.replyFail")));
+      setStatusMsg({ kind: "error", text: humanErrorMessage(e, t, t("support.replyFail")) });
     } finally {
       setReplying(false);
     }
   };
 
-  const close = async () => {
+  const close = () => {
+    if (!openTicket || closing) return;
+    // الإغلاق لا رجعة فيه من الواجهة — أكّد قبل التنفيذ.
+    confirmAndRun(
+      t("support.closeTicket"),
+      isArabic
+        ? "ستُغلق هذه التذكرة ولن تستطيع الرد عليها بعد ذلك. يمكنك فتح تذكرة جديدة عند الحاجة."
+        : "This ticket will be closed and you will not be able to reply to it. You can open a new ticket if needed.",
+      t("support.closeTicket"),
+      () => { void doClose(); }
+    );
+  };
+
+  const doClose = async () => {
     if (!openTicket) return;
     setClosing(true);
     try {
@@ -131,7 +149,7 @@ export default function SupportScreen() {
       setOpenTicket(closed);
       load();
     } catch (e) {
-      notifyAlert(t("support.title"), humanErrorMessage(e, t, t("support.closeFail")));
+      setStatusMsg({ kind: "error", text: humanErrorMessage(e, t, t("support.closeFail")) });
     } finally {
       setClosing(false);
     }
@@ -139,7 +157,7 @@ export default function SupportScreen() {
 
   const fmtDate = (iso: string) => {
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(isArabic ? "ar-SD" : "en-US");
+    return Number.isNaN(d.getTime()) ? "" : `\u2066${d.toLocaleDateString(isArabic ? "ar-SD" : "en-US")}\u2069`;
   };
 
   const TicketMeta = ({ ticket }: { ticket: SupportTicket }) => (
@@ -151,10 +169,21 @@ export default function SupportScreen() {
     </View>
   );
 
+  const StatusBanner = statusMsg ? (
+    <View style={[styles.statusBanner, statusMsg.kind === "error" ? styles.statusError : styles.statusSuccess]} accessibilityLiveRegion="polite">
+      <Ionicons name={statusMsg.kind === "error" ? "alert-circle-outline" : "checkmark-circle-outline"} size={16} color={statusMsg.kind === "error" ? colors.error : colors.success} />
+      <Text style={[styles.statusText, { color: statusMsg.kind === "error" ? colors.error : colors.success }]}>{statusMsg.text}</Text>
+      <Pressable onPress={() => setStatusMsg(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel={isArabic ? "إغلاق الرسالة" : "Dismiss"}>
+        <Ionicons name="close" size={16} color={colors.onSurfaceVariant} />
+      </Pressable>
+    </View>
+  ) : null;
+
   if (openTicket) {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Pressable style={styles.backRow} onPress={() => setOpenTicket(null)}>
+        {StatusBanner}
+        <Pressable style={styles.backRow} onPress={() => setOpenTicket(null)} accessibilityRole="button" accessibilityLabel={t("support.backToList")}>
           <Ionicons name={isArabic ? "arrow-forward" : "arrow-back"} size={18} color={colors.secondary} />
           <Text style={styles.backText}>{t("support.backToList")}</Text>
         </Pressable>
@@ -214,6 +243,7 @@ export default function SupportScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {StatusBanner}
       <Text style={styles.title}>{t("support.title")}</Text>
       <Text style={styles.subtitle}>{t("support.subtitle")}</Text>
 
@@ -267,7 +297,7 @@ export default function SupportScreen() {
         <Text style={styles.emptyText}>{t("support.empty")}</Text>
       ) : (
         tickets.map((ticket) => (
-          <Pressable key={ticket.id} style={styles.card} onPress={() => openThread(ticket)}>
+          <Pressable key={ticket.id} style={({ pressed }) => [styles.card, pressed && styles.cardPressed]} onPress={() => openThread(ticket)} accessibilityRole="button" accessibilityLabel={ticket.subject}>
             <View style={styles.ticketHeader}>
               <Text style={styles.ticketSubject} numberOfLines={2}>
                 {ticket.subject}
@@ -325,7 +355,12 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     metaText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align },
     bodyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurface, textAlign: align, marginTop: spacing.xs },
     emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: align },
-    backRow: { flexDirection: dir, alignItems: "center", gap: spacing.xs, marginBottom: spacing.md },
+    backRow: { flexDirection: dir, alignItems: "center", gap: spacing.xs, marginBottom: spacing.md, minHeight: 44 },
+    cardPressed: { opacity: 0.75 },
+    statusBanner: { flexDirection: dir, alignItems: "center", gap: spacing.sm, borderRadius: radius.md, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, marginBottom: spacing.md },
+    statusError: { backgroundColor: colors.errorContainer, borderColor: colors.error },
+    statusSuccess: { backgroundColor: "rgba(46,125,50,0.10)", borderColor: colors.success },
+    statusText: { flex: 1, fontSize: 13, lineHeight: 19, textAlign: align, fontWeight: "600" },
     backText: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.secondary },
     replyCard: {
       borderWidth: 1,

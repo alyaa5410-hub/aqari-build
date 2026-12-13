@@ -10,6 +10,7 @@ import { useT } from "../../../src/lib/i18n";
 import { useIsArabic } from "../../../src/lib/language";
 import type { DeedStatus, Listing, Profile, PropertyDocument, PropertyDocumentKind } from "../../../src/lib/types";
 import { humanErrorMessage } from "../../../src/components/humanError";
+import { DOCUMENT_PICKER_TYPES, MAX_DOCUMENT_BYTES } from "../../../src/lib/documentUpload";
 
 const DEED_CHOICES: { key: DeedStatus; labelKey: string }[] = [
   { key: "has_deed", labelKey: "addlisting.deedHasDeed" },
@@ -40,10 +41,16 @@ export default function ListingDocumentsScreen() {
   const [savingDeed, setSavingDeed] = useState(false);
   const [deedDraft, setDeedDraft] = useState<DeedStatus>("unknown");
   const [deedNumberDraft, setDeedNumberDraft] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(
     async (asRefresh = false) => {
-      if (!listingId) return;
+      if (!listingId) {
+        setLoading(false);
+        setLoadError(t("listingdoc.notFound"));
+        return;
+      }
+      setLoadError(null);
       if (asRefresh) setRefreshing(true);
       else setLoading(true);
       try {
@@ -53,8 +60,7 @@ export default function ListingDocumentsScreen() {
           svc.myViewableDocuments(),
         ]);
         if (!found) {
-          notifyAlert(t("profile.error"), t("listingdoc.notFound"));
-          router.back();
+          setLoadError(t("listingdoc.notFound"));
           return;
         }
         setListing(found);
@@ -63,7 +69,7 @@ export default function ListingDocumentsScreen() {
         setDeedDraft(found.deedStatus ?? "unknown");
         setDeedNumberDraft(found.deedNumber ?? "");
       } catch (e) {
-        notifyAlert(t("profile.error"), humanErrorMessage(e, t, t("listingdoc.loadFail")));
+        setLoadError(humanErrorMessage(e, t, t("listingdoc.loadFail")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -85,15 +91,26 @@ export default function ListingDocumentsScreen() {
 
   const pickAndUpload = async (kind: PropertyDocumentKind) => {
     if (!listingId) return;
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ["application/pdf", "image/*"],
+    let result;
+    try {
+      result = await DocumentPicker.getDocumentAsync({
+      // قائمة صريحة بلا image/* — تلك تشمل SVG الخطر (المرحلة 14).
+      type: DOCUMENT_PICKER_TYPES,
       copyToCacheDirectory: true,
-      multiple: false,
-    });
+        multiple: false,
+      });
+    } catch (e) {
+      notifyAlert(t("common.opFail", { action: t("listingdoc.uploadButton") }), humanErrorMessage(e, t, t("listingdoc.uploadFail")));
+      return;
+    }
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
+    if (asset.size != null && asset.size > MAX_DOCUMENT_BYTES) {
+      notifyAlert(t("common.opFail", { action: t("listingdoc.uploadButton") }), t("listingdoc.fileRejected"));
+      return;
+    }
     const lower = (asset.name ?? asset.uri).toLowerCase();
-    const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+    const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : lower.endsWith(".png") ? "image/png" : "image/jpeg");
     setUploading(true);
     try {
       const doc = await svc.uploadPropertyDocument({
@@ -140,7 +157,13 @@ export default function ListingDocumentsScreen() {
     return (
       <View style={styles.screen}>
         <Ionicons name="document-text-outline" size={32} color={colors.onSurfaceVariant} />
-        <Text style={styles.empty}>{t("listingdoc.notFound")}</Text>
+        <Text style={styles.empty}>{loadError ?? t("listingdoc.notFound")}</Text>
+        <Pressable style={styles.secondaryButton} onPress={() => load()} accessibilityRole="button">
+          <Text style={styles.secondaryButtonText}>{t("common.retry")}</Text>
+        </Pressable>
+        <Pressable style={styles.secondaryButton} onPress={() => router.back()} accessibilityRole="button">
+          <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -173,7 +196,7 @@ export default function ListingDocumentsScreen() {
               )}
             </Text>
           </View>
-          {listing.deedNumber ? (
+          {canManage && listing.deedNumber ? (
             <Text style={styles.hint}>
               {t("listingdoc.deedNumberLabel")}: {listing.deedNumber}
             </Text>
@@ -254,13 +277,21 @@ export default function ListingDocumentsScreen() {
               <Text style={styles.uploadBoxTitle}>{t("listingdoc.addDocsTitle")}</Text>
               <Text style={styles.hint}>{t("listingdoc.addDocsSubtitle")}</Text>
               <Text style={styles.hint}>{t("listingdoc.allowedFormats")}</Text>
-              {isOwn && (
-                <Pressable style={styles.primaryButton} onPress={() => pickAndUpload("title")} disabled={uploading}>
-                  <Text style={styles.primaryButtonText}>
-                    {uploading ? t("listingdoc.uploading") : t("listingdoc.uploadTitle")}
-                  </Text>
-                </Pressable>
-              )}
+              {isOwn &&
+                KIND_CHOICES.map((kind) => (
+                  <Pressable
+                    key={kind}
+                    style={[styles.primaryButton, uploading && styles.buttonDisabled]}
+                    onPress={() => pickAndUpload(kind)}
+                    disabled={uploading}
+                  >
+                    <Text style={styles.primaryButtonText}>
+                      {uploading
+                        ? t("listingdoc.uploading")
+                        : t(kind === "title" ? "listingdoc.uploadTitle" : "listingdoc.uploadAuthorization")}
+                    </Text>
+                  </Pressable>
+                ))}
             </View>
           )}
         </View>
@@ -271,7 +302,7 @@ export default function ListingDocumentsScreen() {
 
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.background, paddingTop: 56, paddingHorizontal: spacing.containerMargin, gap: spacing.lg },
+    screen: { flex: 1, backgroundColor: colors.background, paddingTop: spacing.md, paddingHorizontal: spacing.containerMargin, gap: spacing.lg },
     content: { gap: spacing.lg, paddingBottom: spacing.xl },
     header: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left" },
     subtitle: { color: colors.onSurfaceVariant, fontSize: typography.bodyMd.fontSize, textAlign: isArabic ? "right" : "left" },
@@ -319,6 +350,7 @@ function createStyles(isArabic: boolean) {
       alignItems: "center",
     },
     primaryButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
+    buttonDisabled: { opacity: 0.45 },
     secondaryButton: {
       borderWidth: 1,
       borderColor: colors.secondary,

@@ -6,7 +6,6 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
-  ActivityIndicator,
   Share,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -15,10 +14,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { PrimaryButton } from "../src/components/PrimaryButton";
 import { getDataService, OFFICE_TEAM_LIMIT } from "../src/lib/dataService";
-import { notifyAlert } from "../src/lib/dialogs";
+import { notifyAlert, confirmAndRun } from "../src/lib/dialogs";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
 import { humanErrorMessage } from "../src/components/humanError";
+import { ScreenState } from "../src/components/ui";
 import type {
   Office,
   OfficeAdvancedAnalytics,
@@ -82,6 +82,7 @@ export default function OfficeToolsScreen() {
   }, [load]);
 
   const run = async (key: string, action: () => Promise<void>) => {
+    if (busy) return;
     setBusy(key);
     try {
       await action();
@@ -92,31 +93,49 @@ export default function OfficeToolsScreen() {
     }
   };
 
-  const addMember = () =>
-    office &&
-    run("add", async () => {
-      const member = await svc.addOfficeTeamMember(office.id, email);
-      setTeam((prev) => [...prev, member]);
+  const addMember = () => {
+    if (!office) return;
+    const clean = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      notifyAlert(t("officeTools.title"), t("officeTools.emailInvalid"), "error");
+      return;
+    }
+    void run("add", async () => {
+      const member = await svc.addOfficeTeamMember(office.id, clean);
+      setTeam((prev) => (prev.some((m) => m.userId === member.userId) ? prev : [...prev, member]));
       setEmail("");
-      notifyAlert(t("officeTools.title"), t("officeTools.memberAdded"));
+      notifyAlert(t("officeTools.title"), t("officeTools.memberAdded"), "success");
     });
+  };
 
-  const removeMember = (member: OfficeTeamMember) =>
-    office &&
-    run(`remove:${member.userId}`, async () => {
+  const removeMember = (member: OfficeTeamMember) => {
+    if (!office) return;
+    confirmAndRun(
+      t("officeTools.removeConfirmTitle"),
+      t("officeTools.removeConfirmMsg", { name: member.fullName }),
+      t("officeTools.remove"),
+      () => void run(`remove:${member.userId}`, async () => {
       await svc.removeOfficeTeamMember(office.id, member.userId);
-      setTeam((prev) => prev.filter((m) => m.userId !== member.userId));
-      notifyAlert(t("officeTools.title"), t("officeTools.memberRemoved"));
-    });
+        setTeam((prev) => prev.filter((m) => m.userId !== member.userId));
+        notifyAlert(t("officeTools.title"), t("officeTools.memberRemoved"), "success");
+      })
+    );
+  };
 
-  const saveSlug = () =>
-    office &&
-    run("slug", async () => {
-      const saved = await svc.setOfficeSlug(office.id, slug);
+  const saveSlug = () => {
+    if (!office) return;
+    const clean = slug.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(clean)) {
+      notifyAlert(t("officeTools.title"), t("officeTools.slugInvalid"), "error");
+      return;
+    }
+    void run("slug", async () => {
+      const saved = await svc.setOfficeSlug(office.id, clean);
       setSlug(saved);
-      setOffice({ ...office, slug: saved });
-      notifyAlert(t("officeTools.title"), t("officeTools.slugSaved"));
+      setOffice((prev) => (prev ? { ...prev, slug: saved } : prev));
+      notifyAlert(t("officeTools.title"), t("officeTools.slugSaved"), "success");
     });
+  };
 
   const officeLink = office?.slug ? `aqari://office/${office.slug}` : null;
   const shareLink = async () => {
@@ -127,7 +146,7 @@ export default function OfficeToolsScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+        <ScreenState loading title={t("common.loading")} />
       </View>
     );
   }
@@ -135,8 +154,7 @@ export default function OfficeToolsScreen() {
   if (loadError) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.emptyText}>{loadError}</Text>
-        <PrimaryButton label={t("profile.tryAgain")} variant="outline" onPress={load} />
+        <ScreenState icon="cloud-offline-outline" title={loadError} actionLabel={t("profile.tryAgain")} onAction={load} />
       </View>
     );
   }
@@ -202,9 +220,11 @@ export default function OfficeToolsScreen() {
             </View>
             {member.role !== "owner" ? (
               <Pressable
-                style={styles.removeBtn}
+                style={[styles.removeBtn, busy != null && { opacity: 0.5 }]}
                 onPress={() => removeMember(member)}
-                disabled={busy === `remove:${member.userId}`}
+                disabled={busy != null}
+                accessibilityRole="button"
+                accessibilityLabel={`${t("officeTools.remove")}: ${member.fullName}`}
               >
                 <Text style={styles.removeText}>{t("officeTools.remove")}</Text>
               </Pressable>
@@ -218,6 +238,7 @@ export default function OfficeToolsScreen() {
           placeholder={t("officeTools.emailPlaceholder")}
           placeholderTextColor={colors.onSurfaceVariant}
           keyboardType="email-address"
+          textAlign="left"
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -225,7 +246,7 @@ export default function OfficeToolsScreen() {
           label={t("officeTools.addMember")}
           onPress={addMember}
           loading={busy === "add"}
-          disabled={!email.trim() || team.length >= OFFICE_TEAM_LIMIT}
+          disabled={!email.trim() || team.length >= OFFICE_TEAM_LIMIT || busy != null}
           style={{ marginTop: spacing.sm }}
         />
       </View>
@@ -234,7 +255,9 @@ export default function OfficeToolsScreen() {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>{t("officeTools.analyticsTitle")}</Text>
         <Text style={styles.bodyText}>{t("officeTools.analyticsHint")}</Text>
-        {analytics ? (
+        {!analytics ? (
+          <Text style={styles.emptyText}>{t("officeTools.analyticsEmpty")}</Text>
+        ) : (
           <>
             <View style={styles.statGrid}>
               <Stat label={t("officeTools.totalViews")} value={String(analytics.totalViews)} />
@@ -272,7 +295,7 @@ export default function OfficeToolsScreen() {
               ))
             )}
           </>
-        ) : null}
+        )}
       </View>
 
       {/* ── الرابط المخصص ── */}
@@ -299,6 +322,7 @@ export default function OfficeToolsScreen() {
           onChangeText={(v) => setSlug(v.toLowerCase())}
           placeholder={t("officeTools.slugPlaceholder")}
           placeholderTextColor={colors.onSurfaceVariant}
+          textAlign="left"
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -306,7 +330,7 @@ export default function OfficeToolsScreen() {
           label={t("officeTools.slugSave")}
           onPress={saveSlug}
           loading={busy === "slug"}
-          disabled={!slug.trim()}
+          disabled={!slug.trim() || slug.trim().toLowerCase() === (office.slug ?? "") || busy != null}
           style={{ marginTop: spacing.sm }}
         />
       </View>
@@ -352,14 +376,13 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       paddingVertical: spacing.sm + 2,
       color: colors.onSurface,
       fontSize: typography.bodyMd.fontSize,
-      textAlign: "left",
-      backgroundColor: colors.surfaceContainerLowest,
+      textAlign: align, backgroundColor: colors.surfaceContainerLowest,
       marginTop: spacing.sm,
     },
     memberRow: { flexDirection: dir, alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs },
     memberText: { flex: 1 },
     memberName: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: align },
-    removeBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6 },
+    removeBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
     removeText: { fontSize: 13, fontWeight: "700", color: colors.error },
     statGrid: { flexDirection: dir, flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
     statBox: {
@@ -372,7 +395,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       gap: 2,
     },
     statValue: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface },
-    statLabel: { fontSize: 12, color: colors.onSurfaceVariant },
+    statLabel: { fontSize: 13, color: colors.onSurfaceVariant },
     chart: {
       flexDirection: "row",
       alignItems: "flex-end",
