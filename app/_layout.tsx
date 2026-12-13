@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     zIndex: 1000,
     elevation: 12,
-    backgroundColor: "#020912",
+    backgroundColor: "#306799",
     alignItems: "center",
     justifyContent: "center",
   },

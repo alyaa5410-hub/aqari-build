@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "عقاري",
+    "name": "سوق العقار الموحد (عقاري)",
     "slug": "aqari",
     "owner": "adms96s-team",
     "scheme": "aqari",
@@ -22,7 +22,7 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#020912"
+        "backgroundColor": "#0d141c"
       }
     },
     "plugins": [
@@ -36,15 +36,15 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 220,
-          "resizeMode": "contain",
-          "backgroundColor": "#020912",
+          "image": "./assets/splash.jpg",
+          "imageWidth": 288,
+          "resizeMode": "cover",
+          "backgroundColor": "#306799",
           "android": {
             "image": "./assets/splash-icon.png",
             "imageWidth": 180,
             "resizeMode": "contain",
-            "backgroundColor": "#020912"
+            "backgroundColor": "#306799"
           }
         }
       ],
@@ -52,7 +52,7 @@
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
-          "color": "#020912",
+          "color": "#0d141c",
           "defaultChannel": "default"
         }
       ],
