@@ -1,0 +1,127 @@
+name: build-apk
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "ABIs to compile (default = real devices; use x86_64 for emulator)"
+        required: false
+        default: "arm64-v8a,armeabi-v7a"
+      artifact:
+        description: "Artifact name suffix (use -emulator for non-shippable builds)"
+        required: false
+        default: ""
+
+env:
+  EXPO_PUBLIC_SUPABASE_URL: https://vnexpnysjuxvxvnwwhfx.supabase.co
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZuZXhwbnlzanV4dnh2bnd3aGZ4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg1NDAwMDcsImV4cCI6MjEwNDExNjAwN30.DViTEWQX4_Wfx9tUioLc57Wvfo4_DRfk-cWiFrB46WU
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore binary assets (stored as base64 text)
+        run: |
+          for f in assets/*.b64; do base64 -d "$f" > "${f%.b64}"; done
+          ls -l assets
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Validate production Supabase configuration
+        shell: bash
+        run: |
+          test -n "$EXPO_PUBLIC_SUPABASE_URL" || { echo "::error::EXPO_PUBLIC_SUPABASE_URL is missing; refusing to build a mock-backed release APK."; exit 1; }
+          test -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" || { echo "::error::EXPO_PUBLIC_SUPABASE_ANON_KEY is missing; refusing to build a mock-backed release APK."; exit 1; }
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Ensure RN community CLI is present (needed by codegen at Gradle configure time)
+        run: node -e "require.resolve('@react-native-community/cli'); console.log('cli ok')"
+
+      - name: Generate native project (Expo prebuild)
+        run: npx expo prebuild --platform android --non-interactive
+
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build release APK (debug-signed by Expo template)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          # Serial CMake reduces peak memory: ninja compiling 2-4 ABIs in
+          # parallel exceeds the 7GB runner and the OS kills clang mid-link
+          # (runs 13/18/19 ended with no log = OOM kill). arm64+armv7
+          # cover all 2026 devices; x86/x86_64 are emulator-only.
+          #
+          # IMPORTANT: the shipped APK intentionally contains ONLY arm ABIs.
+          # An x86_64 AVD therefore CANNOT run it — Android picks the APK's
+          # native lib dir by the device ABI and finds no libreactnative.so
+          # (SoLoaderDSONotFoundError). To test on an emulator, dispatch with
+          # arch=x86_64. Do NOT put x86_64 into the default: it doubles build
+          # time and ships emulator-only native code to every real device.
+          ./gradlew assembleRelease --no-daemon -x lint \
+            -PreactNativeArchitectures=${{ inputs.arch || 'arm64-v8a,armeabi-v7a' }} \
+            "-Dorg.gradle.workers.max=2" \
+            -Pandroid.cmake.sharedLibsParallelism=1 \
+            --max-workers=2
+
+      - name: Prepare APK artifact
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          echo "built: $APK"
+          echo "ABIs actually packed:"
+          unzip -l "$APK" | awk -F/ '/^ *[0-9]+ .*lib\// {split($4,a,"/"); print "   " a[2]}' | sort -u
+          cp "$APK" "aqari-preview${{ inputs.artifact }}.apk"
+
+      - name: Upload APK (artifact, best-effort)
+        # حصة تخزين الـartifacts على حساب GitHub امتلأت ("Artifact storage
+        # quota has been hit") فأصبح رفع الـartifact يفشل البناء كله. نجعله
+        # محاولة غير حرجة، والتسليم الفعلي يتم عبر أصل الإصدار (Release)
+        # أدناه وهو لا يخضع لحصة الـartifacts.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aqari-preview-apk${{ inputs.artifact }}
+          path: "aqari-preview${{ inputs.artifact }}.apk"
+          retention-days: 14
+
+      - name: Publish APK as release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            "aqari-preview${{ inputs.artifact }}.apk" \
+            --title "Aqari APK ${GITHUB_RUN_NUMBER}" \
+            --notes "commit ${GITHUB_SHA}" \
+            --target "${GITHUB_SHA}" \
+            --latest=false 2>/dev/null || \
+          gh release upload "$TAG" \
+            "aqari-preview${{ inputs.artifact }}.apk" --clobber
+          echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
