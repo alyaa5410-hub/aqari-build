@@ -1,0 +1,259 @@
+name: qa-emulator
+
+# اختبار محاكي أندرويد لعقاري: بناء APK بمعمارية x86_64، تثبيته على محاكي،
+# فتح التطبيق والتقاط لقطات للشاشات العامة، ثم رفعها كأصول إصدار.
+#
+# عزل البيانات (مهم): لا حسابات إنتاجية ولا بيانات حقيقية إطلاقًا.
+#   1) شاشتا البداية/الدخول: Supabase وهمي غير صالح (example.invalid)
+#      حتى تظهر بوابة المصادقة دون لمس أي خادم حقيقي.
+#   2) الرئيسية/البحث/تفاصيل إعلان: وضع Mock الصريح
+#      (EXPO_PUBLIC_ALLOW_MOCK_DATA=true) بلا أي إعداد Supabase،
+#      والبيانات من src/lib/mockData.ts فقط.
+# وضع Mock لا يعمل في بناء Release (Fail-Closed في appConfig.ts)،
+# لذلك البناء Debug ويُخدَم JS من Metro على نفس الـrunner عبر adb reverse.
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: qa-emulator
+  cancel-in-progress: false
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+  CI: "1"
+
+jobs:
+  emulator-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore binary assets (stored as base64 text)
+        run: |
+          for f in assets/*.b64; do base64 -d "$f" > "${f%.b64}"; done
+          ls -l assets
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Ensure RN community CLI is present (needed by codegen at Gradle configure time)
+        run: node -e "require.resolve('@react-native-community/cli'); console.log('cli ok')"
+
+      - name: Generate native project (Expo prebuild)
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build emulator APK (x86_64, debug)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          # x86_64 فقط: معمارية المحاكي. نسخة الأجهزة الحقيقية (arm) في build-apk.yml.
+          ./gradlew assembleDebug --no-daemon -x lint \
+            -PreactNativeArchitectures=x86_64 \
+            "-Dorg.gradle.workers.max=2" \
+            -Pandroid.cmake.sharedLibsParallelism=1 \
+            --max-workers=2
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          echo "built: $APK"
+          unzip -l "$APK" | awk -F/ '/^ *[0-9]+ .*lib\// {split($4,a,"/"); print "   " a[2]}' | sort -u
+          cp "$APK" "$GITHUB_WORKSPACE/aqari-emulator.apk"
+
+      - name: Write emulator QA script
+        run: |
+          cat > qa-emulator.sh <<'EOS'
+          #!/usr/bin/env bash
+          # يعمل داخل خطوة المحاكي: تثبيت، تشغيل Metro ببيئتين معزولتين، لقطات.
+          set -u
+          PKG="com.aqari.app"
+          OUT="screenshots"
+          mkdir -p "$OUT"
+          METRO_PID=""
+
+          shot() {
+            # $1 = اسم اللقطة
+            sleep 2
+            adb exec-out screencap -p > "$OUT/$1.png" || true
+            adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/window_dump.xml "$OUT/$1.xml" >/dev/null 2>&1 || true
+            ls -l "$OUT/$1.png" || true
+          }
+
+          deeplink() {
+            adb shell am start -a android.intent.action.VIEW -d "'$1'" "$PKG" || true
+          }
+
+          start_metro() {
+            # $1 = اسم المرحلة، الباقي متغيرات بيئة بصيغة VAR=value
+            local name="$1"; shift
+            echo "== starting Metro ($name) =="
+            env "$@" CI=1 EXPO_NO_TELEMETRY=1 \
+              npx expo start --port 8081 --clear > "metro-$name.log" 2>&1 &
+            METRO_PID=$!
+            for i in $(seq 1 60); do
+              if curl -sf http://localhost:8081/status >/dev/null 2>&1; then
+                echo "Metro up ($name)"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "Metro did not come up ($name); last log lines:"
+            tail -50 "metro-$name.log" || true
+            return 1
+          }
+
+          stop_metro() {
+            if [ -n "$METRO_PID" ]; then
+              kill "$METRO_PID" 2>/dev/null || true
+              wait "$METRO_PID" 2>/dev/null || true
+              METRO_PID=""
+            fi
+            # أي عمليات Metro فرعية متبقية على المنفذ
+            pkill -f "expo start" 2>/dev/null || true
+            sleep 2
+          }
+
+          adb wait-for-device
+          adb shell settings put global window_animation_scale 0 || true
+          adb shell settings put global transition_animation_scale 0 || true
+          adb shell settings put global animator_duration_scale 0 || true
+
+          echo "== installing APK =="
+          adb install -r aqari-emulator.apk
+          adb reverse tcp:8081 tcp:8081 || true
+          adb logcat -c || true
+
+          # ── المرحلة 1: البداية/الدخول (Supabase وهمي، لا خادم حقيقي) ──
+          start_metro auth \
+            EXPO_PUBLIC_SUPABASE_URL=https://example.invalid \
+            EXPO_PUBLIC_SUPABASE_ANON_KEY=qa-dummy-anon-key \
+            EXPO_PUBLIC_ALLOW_MOCK_DATA=false
+          adb shell pm clear "$PKG" || true
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
+          sleep 45
+          shot 01-onboarding
+          deeplink "aqari://auth/sign-in"
+          sleep 8
+          shot 02-sign-in
+          stop_metro
+
+          # ── المرحلة 2: الرئيسية/البحث/تفاصيل إعلان (Mock فقط) ──
+          start_metro mock \
+            EXPO_PUBLIC_SUPABASE_URL= \
+            EXPO_PUBLIC_SUPABASE_ANON_KEY= \
+            EXPO_PUBLIC_ALLOW_MOCK_DATA=true
+          adb shell pm clear "$PKG" || true
+          adb reverse tcp:8081 tcp:8081 || true
+          deeplink "aqari://"
+          sleep 50
+          shot 03-home
+          adb shell input swipe 540 1800 540 700 400 || true
+          sleep 3
+          shot 04-home-scroll
+          deeplink "aqari://search"
+          sleep 10
+          shot 05-search
+          # l1 = أول إعلان في src/lib/mockData.ts
+          deeplink "aqari://listing/l1"
+          sleep 12
+          shot 06-listing-detail
+          adb shell input swipe 540 1800 540 700 400 || true
+          sleep 3
+          shot 07-listing-scroll
+
+          adb logcat -d > "$OUT/logcat.txt" || true
+          stop_metro
+          cp metro-auth.log metro-mock.log "$OUT/" 2>/dev/null || true
+          echo "== screenshots =="
+          ls -l "$OUT"
+          # نجاح جزئي مقبول: يكفي وجود لقطات للحكم البصري، والفشل يُقرأ من السجلات.
+          test "$(ls "$OUT"/*.png 2>/dev/null | wc -l)" -gt 0
+          EOS
+          chmod +x qa-emulator.sh
+          bash -n qa-emulator.sh && echo "script syntax ok"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run app on emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash qa-emulator.sh
+
+      - name: Package screenshots
+        if: always()
+        run: |
+          if [ -d screenshots ] && ls screenshots/*.png >/dev/null 2>&1; then
+            zip -r "aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip" screenshots
+            ls -l screenshots "aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip"
+          else
+            echo "no screenshots captured"
+          fi
+
+      - name: Upload screenshots artifact (best-effort)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aqari-qa-screenshots
+          path: |
+            screenshots/*.png
+            aqari-qa-screenshots-*.zip
+          retention-days: 14
+
+      - name: Publish screenshots as release assets
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! ls screenshots/*.png >/dev/null 2>&1; then
+            echo "no screenshots to publish"
+            exit 0
+          fi
+          TAG="qa-emulator-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            screenshots/*.png \
+            "aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip" \
+            --title "Aqari emulator QA ${GITHUB_RUN_NUMBER}" \
+            --notes "Emulator screenshots (mock data only, no production accounts). commit ${GITHUB_SHA}" \
+            --target "${GITHUB_SHA}" \
+            --latest=false 2>/dev/null || \
+          gh release upload "$TAG" \
+            screenshots/*.png \
+            "aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip" --clobber
+          echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
