@@ -1,0 +1,314 @@
+name: qa-deep
+
+# اختبار محاكي أندرويد لعقاري: بناء APK بمعمارية x86_64، تثبيته على محاكي،
+# فتح التطبيق والتقاط لقطات للشاشات العامة، ثم رفعها كأصول إصدار.
+#
+# عزل البيانات (مهم): لا حسابات إنتاجية ولا بيانات حقيقية إطلاقًا.
+#   1) شاشتا البداية/الدخول: Supabase وهمي غير صالح (example.invalid)
+#      حتى تظهر بوابة المصادقة دون لمس أي خادم حقيقي.
+#   2) الرئيسية/البحث/تفاصيل إعلان: وضع Mock الصريح
+#      (EXPO_PUBLIC_ALLOW_MOCK_DATA=true) بلا أي إعداد Supabase،
+#      والبيانات من src/lib/mockData.ts فقط.
+# وضع Mock لا يعمل في بناء Release (Fail-Closed في appConfig.ts)،
+# لذلك البناء Debug ويُخدَم JS من Metro على نفس الـrunner عبر adb reverse.
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: qa-deep
+  cancel-in-progress: false
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+  CI: "1"
+
+jobs:
+  emulator-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore binary assets (stored as base64 text)
+        run: |
+          for f in assets/*.b64; do base64 -d "$f" > "${f%.b64}"; done
+          ls -l assets
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Ensure RN community CLI is present (needed by codegen at Gradle configure time)
+        run: node -e "require.resolve('@react-native-community/cli'); console.log('cli ok')"
+
+      - name: Generate native project (Expo prebuild)
+        run: npx expo prebuild --platform android --non-interactive
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build emulator APK (x86_64, debug)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          # x86_64 فقط: معمارية المحاكي. نسخة الأجهزة الحقيقية (arm) في build-apk.yml.
+          ./gradlew assembleDebug --no-daemon -x lint \
+            -PreactNativeArchitectures=x86_64 \
+            "-Dorg.gradle.workers.max=2" \
+            -Pandroid.cmake.sharedLibsParallelism=1 \
+            --max-workers=2
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          echo "built: $APK"
+          unzip -l "$APK" | awk -F/ '/^ *[0-9]+ .*lib\// {split($4,a,"/"); print "   " a[2]}' | sort -u
+          cp "$APK" "$GITHUB_WORKSPACE/aqari-emulator.apk"
+
+      - name: Write emulator QA script
+        run: |
+          cat > qa-deep.sh <<'EOS'
+          #!/usr/bin/env bash
+          # اختبار عميق: نقرات adb حقيقية بإحداثيات من uiautomator، Mock فقط، لا إنتاج.
+          set -u
+          PKG="com.aqari.app"
+          OUT="screenshots"
+          mkdir -p "$OUT"
+          METRO_PID=""
+          STEP=0
+          : > "$OUT/errors.log"
+          : > "$OUT/steps.log"
+
+          log() { echo "[$(date +%T)] $*" | tee -a "$OUT/steps.log"; }
+          err() { echo "[$(date +%T)] ERROR: $*" | tee -a "$OUT/errors.log" >> "$OUT/steps.log"; }
+
+          # مساعد بايثون: يجد مركز عنصر بنص/وصف مطابق لنمط من ملف XML
+          cat > /tmp/find.py <<'PY'
+          import re,sys
+          xml=open(sys.argv[1],encoding='utf-8',errors='ignore').read()
+          pat=re.compile(sys.argv[2])
+          for m in re.finditer(r'<node[^>]*>',xml):
+              n=m.group(0)
+              t=re.search(r'text="([^"]*)"',n); d=re.search(r'content-desc="([^"]*)"',n)
+              b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
+              if not b: continue
+              label=(t.group(1) if t else '')+' '+(d.group(1) if d else '')
+              if pat.search(label):
+                  x=(int(b.group(1))+int(b.group(3)))//2; y=(int(b.group(2))+int(b.group(4)))//2
+                  print(x,y); sys.exit(0)
+          sys.exit(1)
+          PY
+
+          dump() {
+            adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/window_dump.xml /tmp/window_dump.xml >/dev/null 2>&1 || true
+          }
+
+          shot() {
+            STEP=$((STEP+1))
+            local name=$(printf "%02d-%s" "$STEP" "$1")
+            sleep 2
+            adb exec-out screencap -p > "$OUT/$name.png" || err "screencap failed $name"
+            dump; cp /tmp/window_dump.xml "$OUT/$name.xml" 2>/dev/null || true
+            # رصد انهيار/شاشة خطأ
+            if ! adb shell pidof "$PKG" >/dev/null 2>&1; then err "app process dead at $name"; fi
+            if grep -qiE "Something went wrong|حدث خطأ|RedBox|Unable to load" "$OUT/$name.xml" 2>/dev/null; then err "error screen text at $name"; fi
+            log "shot $name"
+          }
+
+          tap_text() {
+            # $1 نمط نص، $2 وصف الخطوة
+            dump
+            local xy
+            xy=$(python3 /tmp/find.py /tmp/window_dump.xml "$1" 2>/dev/null) || { err "tap target not found: $2 ($1)"; return 1; }
+            log "tap $2 at $xy"
+            adb shell input tap $xy || true
+            sleep 3
+          }
+
+          tap_xy() { adb shell input tap "$1" "$2" || true; sleep 3; }
+          back() { adb shell input keyevent 4 || true; sleep 2; }
+          swipe_up() { adb shell input swipe 540 1800 540 700 400 || true; sleep 2; }
+          type_text() { adb shell input text "$1" || true; sleep 1; }
+          deeplink() { adb shell am start -a android.intent.action.VIEW -d "'$1'" "$PKG" >/dev/null 2>&1 || true; sleep 6; }
+
+          start_metro() {
+            local name="$1"; shift
+            log "starting Metro ($name)"
+            env "$@" CI=1 EXPO_NO_TELEMETRY=1 npx expo start --port 8081 --clear > "metro-$name.log" 2>&1 &
+            METRO_PID=$!
+            for i in $(seq 1 60); do
+              curl -sf http://localhost:8081/status >/dev/null 2>&1 && { log "Metro up ($name)"; return 0; }
+              sleep 2
+            done
+            err "Metro did not come up ($name)"; tail -50 "metro-$name.log" || true; return 1
+          }
+          stop_metro() {
+            [ -n "$METRO_PID" ] && { kill "$METRO_PID" 2>/dev/null || true; wait "$METRO_PID" 2>/dev/null || true; METRO_PID=""; }
+            pkill -f "expo start" 2>/dev/null || true; sleep 2
+          }
+
+          adb wait-for-device
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global $s 0 || true
+          done
+          adb install -r aqari-emulator.apk
+          adb reverse tcp:8081 tcp:8081 || true
+          adb logcat -c || true
+
+          # ── مرحلة 1: مصادقة وهمية (example.invalid) — نماذج الدخول/التسجيل ──
+          start_metro auth EXPO_PUBLIC_SUPABASE_URL=https://example.invalid \
+            EXPO_PUBLIC_SUPABASE_ANON_KEY=qa-dummy-anon-key EXPO_PUBLIC_ALLOW_MOCK_DATA=false
+          adb shell pm clear "$PKG" || true
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+          sleep 45; shot onboarding
+          tap_text "تخطي|ابدأ|التالي|Skip|Start" onboarding-skip; shot after-onboarding
+          deeplink "aqari://auth/sign-in"; shot sign-in
+          tap_text "البريد|الإيميل|email|Email" signin-email-field && type_text "qa%40example.invalid"
+          tap_text "كلمة المرور|password|Password" signin-pass-field && type_text "QaTest1234"
+          shot sign-in-filled
+          tap_text "تسجيل الدخول|دخول|Sign in" signin-submit; sleep 6; shot sign-in-result
+          deeplink "aqari://auth/sign-up"; shot sign-up
+          tap_text "الاسم|name|Name" signup-name && type_text "QaTester"
+          tap_text "البريد|الإيميل|email|Email" signup-email && type_text "qa%40example.invalid"
+          swipe_up; shot sign-up-scroll
+          deeplink "aqari://auth/forgot-password"; shot forgot-password
+          stop_metro
+
+          # ── مرحلة 2: Mock — كل التبويبات والشاشات العامة ──
+          start_metro mock EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_ANON_KEY= \
+            EXPO_PUBLIC_ALLOW_MOCK_DATA=true
+          adb shell pm clear "$PKG" || true
+          adb reverse tcp:8081 tcp:8081 || true
+          deeplink "aqari://"; sleep 45; shot home
+          swipe_up; shot home-scroll1; swipe_up; shot home-scroll2
+          # تبويبات سفلية بالنص
+          tap_text "بحث|Search" tab-search; shot tab-search
+          tap_text "المفضلة|Favorites" tab-favorites; shot tab-favorites
+          tap_text "حسابي|الملف|Profile" tab-profile; shot tab-profile
+          tap_text "الرئيسية|Home" tab-home; shot tab-home-again
+          # بحث وفلاتر
+          deeplink "aqari://search"; shot search
+          tap_text "بحث|ابحث|Search" search-field && type_text "villa"
+          shot search-typed
+          tap_text "فلتر|تصفية|Filter" search-filters; shot search-filters-open
+          swipe_up; shot search-filters-scroll
+          back; shot search-after-filters
+          # تفاصيل إعلان وكل أزرارها الظاهرة
+          deeplink "aqari://listing/l1"; sleep 6; shot listing-l1
+          tap_text "المفضلة|قلب|favorite|Favorite" listing-favorite; shot listing-after-favorite
+          swipe_up; shot listing-scroll1; swipe_up; shot listing-scroll2; swipe_up; shot listing-scroll3
+          tap_text "محادثة|مراسلة|تواصل|Chat" listing-chat; shot listing-chat-result; back
+          tap_text "معاينة|حجز|Viewing" listing-viewing; shot listing-viewing-result; back
+          tap_text "عرض|Offer" listing-offer; shot listing-offer-result; back
+          deeplink "aqari://listing/l2"; shot listing-l2
+          # مفضلة بعد الإضافة
+          deeplink "aqari://favorites"; shot favorites-after
+          # طلب عقارك ونموذجه
+          deeplink "aqari://request-property"; shot request-property
+          swipe_up; shot request-scroll1; swipe_up; shot request-scroll2
+          tap_text "إرسال|طلب|Submit" request-submit; shot request-submit-result; back
+          # إضافة إعلان (نموذج)
+          deeplink "aqari://add-listing"; shot add-listing
+          swipe_up; shot add-listing-scroll; back
+          # الباقات، المكاتب، المحامون، الدليل، الإعدادات، الدعم، القانوني
+          for route in premium offices lawyers deal-guide settings support notifications deals my-listings browse-map legal/terms legal/privacy; do
+            deeplink "aqari://$route"; shot "route-$(echo $route | tr / -)"
+            swipe_up; shot "route-$(echo $route | tr / -)-scroll"
+            back
+          done
+          # شات Mock إن وجدت محادثة
+          deeplink "aqari://chat/mock"; shot chat-mock
+          tap_text "اكتب|رسالة|Message" chat-input && type_text "hello"
+          shot chat-typed
+
+          adb logcat -d > "$OUT/logcat.txt" || true
+          grep -E "FATAL EXCEPTION|AndroidRuntime.*FATAL|ReactNativeJS.*(Error|error)" "$OUT/logcat.txt" >> "$OUT/errors.log" || true
+          stop_metro
+          cp metro-auth.log metro-mock.log "$OUT/" 2>/dev/null || true
+          log "done: $(ls "$OUT"/*.png 2>/dev/null | wc -l) screenshots, $(wc -l < "$OUT/errors.log") error lines"
+          ls -l "$OUT"
+          test "$(ls "$OUT"/*.png 2>/dev/null | wc -l)" -gt 0
+          EOS
+          chmod +x qa-deep.sh
+          bash -n qa-deep.sh && echo "script syntax ok"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run app on emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash qa-deep.sh
+
+      - name: Package screenshots
+        if: always()
+        run: |
+          if [ -d screenshots ] && ls screenshots/*.png >/dev/null 2>&1; then
+            zip -r "aqari-qa-deep-${GITHUB_RUN_NUMBER}.zip" screenshots
+            ls -l screenshots "aqari-qa-deep-${GITHUB_RUN_NUMBER}.zip"
+          else
+            echo "no screenshots captured"
+          fi
+
+      - name: Upload screenshots artifact (best-effort)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aqari-qa-deep
+          path: |
+            screenshots/*.png
+            aqari-qa-deep-*.zip
+          retention-days: 14
+
+      - name: Publish screenshots as release assets
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! ls screenshots/*.png >/dev/null 2>&1; then
+            echo "no screenshots to publish"
+            exit 0
+          fi
+          TAG="qa-deep-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            screenshots/*.png \
+            "aqari-qa-deep-${GITHUB_RUN_NUMBER}.zip" \
+            --title "Aqari emulator deep QA ${GITHUB_RUN_NUMBER}" \
+            --notes "Emulator screenshots (mock data only, no production accounts). commit ${GITHUB_SHA}" \
+            --target "${GITHUB_SHA}" \
+            --latest=false 2>/dev/null || \
+          gh release upload "$TAG" \
+            screenshots/*.png \
+            "aqari-qa-deep-${GITHUB_RUN_NUMBER}.zip" --clobber
+          echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
