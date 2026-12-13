@@ -42,6 +42,10 @@ type LangListener = (lang: AppLanguage) => void;
 let langState: AppLanguage = "ar";
 const langListeners = new Set<LangListener>();
 
+export function getCurrentLanguage(): AppLanguage {
+  return langState;
+}
+
 export function setLanguageGlobally(lang: AppLanguage): void {
   langState = lang;
   setStoredLanguage(lang).catch(() => {});

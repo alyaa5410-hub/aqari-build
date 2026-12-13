@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, Text, StyleSheet, View } from "react-native";
 import { colors, radius, typography, spacing } from "../theme/tokens";
 import { formatApprovalBadge } from "../lib/approvalBadge";
+import { useIsArabic } from "../lib/language";
 
 interface Props {
   label: string;
@@ -19,19 +20,29 @@ interface Props {
 }
 
 export function Chip({ label, active, onPress, badge }: Props) {
+  const isArabic = useIsArabic();
   const badgeText = formatApprovalBadge(badge);
   return (
     <Pressable
       onPress={onPress}
-      style={[
+      disabled={!onPress}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={badgeText !== null ? `${label} (${badgeText})` : label}
+      accessibilityState={{ selected: Boolean(active), disabled: !onPress }}
+      style={({ pressed }) => [
         styles.chip,
+        pressed && { opacity: 0.75 },
+        { flexDirection: isArabic ? "row-reverse" : "row" },
         {
           backgroundColor: active ? colors.secondaryContainer : colors.surfaceContainerLow,
           borderColor: active ? colors.secondary : colors.outlineVariant,
         },
       ]}
     >
-      <Text style={[styles.label, { color: active ? colors.onSecondaryContainer : colors.onSurfaceVariant }]}>
+      <Text
+        numberOfLines={1}
+        style={[styles.label, { color: active ? colors.onSecondaryContainer : colors.onSurfaceVariant }]}
+      >
         {label}
       </Text>
       {badgeText !== null ? (
@@ -45,31 +56,32 @@ export function Chip({ label, active, onPress, badge }: Props) {
 
 const styles = StyleSheet.create({
   chip: {
+    maxWidth: "100%",
+    minHeight: 44,
+    justifyContent: "center",
+    gap: spacing.xs,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.full,
     borderWidth: 1,
-    // صفّ واحد: العنوان ثم الشارة. بدون row تنزل الشارة سطراً وتكسر ارتفاع
-    // كل الشرائط في صفّ التبويبات.
-    flexDirection: "row",
     alignItems: "center",
   },
   label: {
+    flexShrink: 1,
     fontSize: typography.labelSm.fontSize,
     fontWeight: "600",
   },
   badge: {
-    minWidth: 18,
-    height: 18,
+    minWidth: 20,
+    height: 20,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
-    marginLeft: spacing.xs,
   },
   badgeText: {
     color: colors.onError,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
   },
 });

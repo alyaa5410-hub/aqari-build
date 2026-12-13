@@ -85,10 +85,8 @@ export function getDisclosurePolicy(stage: DealStage): DisclosurePolicy {
 
   return {
     canSeeFullOwnerName: atLeast("offer_accepted"),
-    // الموقع الدقيق ظاهر من البداية — قرار صاحب المنتج: لا يُربط العرض بدفع
-    // العربون. (الدالة تبقى ذات معنى للاستخدامات المستقبلية إن أُعيد فرض
-    // قيد الكشف لاحقًا.)
-    canSeeExactLocation: true,
+    // الموقع الدقيق بعد حجز المعاينة فقط (قرار احمد 2026-12-13).
+    canSeeExactLocation: atLeast("viewing_requested"),
     canOpenChat: atLeast("interested"),
     canSubmitOffer: atLeast("viewing_requested"),
     canPayDeposit: atLeast("offer_accepted"),

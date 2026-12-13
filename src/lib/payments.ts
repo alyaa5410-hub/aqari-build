@@ -108,6 +108,7 @@ export type PaymentTransactionStatus =
   | "released"
   | "rejected"
   | "expired"
+  | "cancelled"
   | "refund_pending"
   | "refunded"
   | "forfeit_pending"
@@ -167,6 +168,7 @@ export function paymentDisplayState(
     case "rejected":
       return "rejected";
     case "expired":
+    case "cancelled":
       return "expired";
     case "refund_pending":
       return "refund_pending";

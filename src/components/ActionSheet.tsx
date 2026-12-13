@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, radius, typography } from "../theme/tokens";
 import { useT } from "../lib/i18n";
 import { useIsArabic } from "../lib/language";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
  * قائمة إجراءات منزلقة من الأسفل — بُنيت لدعم زر "⋮" (ثلاث نقاط) على بطاقة
@@ -31,7 +32,8 @@ export default function ActionSheet({
 }) {
   const t = useT();
   const isArabic = useIsArabic();
-  const styles = useMemo(() => createStyles(isArabic), [isArabic]);
+  const insets = useSafeAreaInsets();
+  const styles = useMemo(() => createStyles(isArabic, insets.bottom), [isArabic, insets.bottom]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -41,6 +43,8 @@ export default function ActionSheet({
           {options.map((opt) => (
             <Pressable
               key={opt.key}
+              accessibilityRole="button"
+              accessibilityLabel={opt.label}
               style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
               onPress={() => {
                 onClose();
@@ -48,10 +52,10 @@ export default function ActionSheet({
               }}
             >
               <Ionicons name={opt.icon} size={20} color={opt.destructive ? colors.error : colors.onSurface} />
-              <Text style={[styles.rowLabel, opt.destructive && { color: colors.error }]}>{opt.label}</Text>
+              <Text style={[styles.rowLabel, opt.destructive && { color: colors.error }]} numberOfLines={2}>{opt.label}</Text>
             </Pressable>
           ))}
-          <Pressable style={[styles.row, styles.cancelRow]} onPress={onClose}>
+          <Pressable style={[styles.row, styles.cancelRow]} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("mylistings.cancel")}>
             <Text style={styles.cancelLabel}>{t("mylistings.cancel")}</Text>
           </Pressable>
         </Pressable>
@@ -60,7 +64,7 @@ export default function ActionSheet({
   );
 }
 
-function createStyles(isArabic: boolean) {
+function createStyles(isArabic: boolean, bottomInset: number) {
   return StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" },
   sheet: {
@@ -68,7 +72,7 @@ function createStyles(isArabic: boolean) {
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
+    paddingBottom: Math.max(spacing.xl, bottomInset + spacing.md),
     paddingHorizontal: spacing.lg,
   },
   title: {
@@ -82,11 +86,12 @@ function createStyles(isArabic: boolean) {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: spacing.sm,
+    minHeight: 52,
     paddingVertical: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.outlineVariant,
   },
-  rowLabel: { fontSize: 15, color: colors.onSurface, fontWeight: "600" },
+  rowLabel: { flex: 1, fontSize: 15, color: colors.onSurface, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
   cancelRow: { justifyContent: "center", marginTop: spacing.xs },
   cancelLabel: { fontSize: 15, color: colors.onSurfaceVariant, fontWeight: "700" },
   });

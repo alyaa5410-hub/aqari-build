@@ -40,9 +40,10 @@ export function SupportPriorityBadge({ priority }: { priority: SupportTicketPrio
       : priority === "priority"
         ? styles.priorityText
         : styles.standardText;
+  const labelKey = SUPPORT_PRIORITY_LABEL_KEY[priority] ?? SUPPORT_PRIORITY_LABEL_KEY.standard;
   return (
-    <View style={[styles.badge, style]}>
-      <Text style={[styles.badgeText, textStyle]}>{t(SUPPORT_PRIORITY_LABEL_KEY[priority])}</Text>
+    <View style={[styles.badge, style]} accessibilityLabel={t(labelKey)}>
+      <Text style={[styles.badgeText, textStyle]}>{t(labelKey)}</Text>
     </View>
   );
 }
@@ -54,7 +55,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     borderWidth: 1,
   },
-  badgeText: { fontSize: 11, fontWeight: "700" },
+  badgeText: { fontSize: 12, fontWeight: "700", textAlign: "center" },
   dedicated: { backgroundColor: colors.secondary, borderColor: colors.secondary },
   dedicatedText: { color: colors.onSecondary },
   priority: { backgroundColor: colors.secondaryContainer, borderColor: colors.secondary },

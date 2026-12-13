@@ -1,5 +1,7 @@
 import { CURRENCY_FULL_NAME } from "./format";
 import type { ContractIdentity, ContractSignature, Deal, IdentityType, Listing, Profile } from "./types";
+import { rentSecurityAmount } from "./rentTerms";
+import { sha256Hex } from "./payments";
 
 export interface ContractBuildInput {
   deal: Deal;
@@ -48,9 +50,9 @@ export function contractFamily(propertyType: string): ContractFamily {
   return "residential"; // villa, apartment, building (وأي نوع غير معروف)
 }
 
-export function roleLabel(role: ContractSignature["role"]): string {
-  if (role === "seller") return "الطرف الأول (البائع)";
-  if (role === "buyer") return "الطرف الثاني (المشتري)";
+export function roleLabel(role: ContractSignature["role"], isRent = false): string {
+  if (role === "seller") return isRent ? "الطرف الأول (المؤجِّر)" : "الطرف الأول (البائع)";
+  if (role === "buyer") return isRent ? "الطرف الثاني (المستأجر)" : "الطرف الثاني (المشتري)";
   return "الموثِّق القانوني (المحامي المُعيَّن)";
 }
 
@@ -121,7 +123,7 @@ function witnessIdentity(w: ContractWitnessLine): string {
 function propertyDescription(listing: Listing, family: ContractFamily): string {
   const base = `${listing.title} — ${listing.city}/${listing.district} — مساحة ${listing.areaSqm} م²`;
   if (family === "agri") {
-    return `${base}، وهي أرض/مزرعة تُقدَّر مساحتها بالمتر المربع وتُباع/تُؤجَر بحدودها المبيّنة عند المعاينة، مع ما عليها من حقوق ري/صرف ومرور متصلة بها.`;
+    return `${base}، وهي أرض/مزرعة تُقدَّر مساحتها بالمتر المربع وبحدودها المبيّنة عند المعاينة، مع ما عليها من حقوق ري/صرف ومرور متصلة بها.`;
   }
   if (family === "commercial") {
     return `${base}، وهي وحدة/محل تجاري، ويشمل ما عليها من تجهيزات وتركيبات ثابتة تُبَيَّن تفصيلًا بمحضر التسليم الملحق.`;
@@ -157,6 +159,53 @@ function buildClauses(input: ContractBuildInput, family: ContractFamily): string
   ]
     .filter(Boolean)
     .join(" ");
+
+  if (!isSale) {
+    // عقد إيجار حقيقي (مرحلة 13): مؤجِّر/مستأجر، أجرة شهرية، مدة بتواريخ
+    // متفق عليها، تأمين بمبلغه، إشعار، صيانة وردّ العين — لا بنود بيع.
+    const monthly = deal.offerAmount ?? listing.price;
+    const security = rentSecurityAmount(monthly, deal.depositMonths);
+    const leaseStart = deal.leaseStart ? formatContractDate(deal.leaseStart) : "—";
+    const leaseEnd = deal.leaseEnd ? formatContractDate(deal.leaseEnd) : "—";
+    const rentFeeLines = [
+      input.commissionPercent != null ? `عمولة المنصة: ${input.commissionPercent}% من أجرة الشهر الأول، تُخصم عند توزيع الضمان.` : null,
+      input.lawyerFeePercent != null ? `أتعاب المحامي الموثّق: ${input.lawyerFeePercent}% من أجرة الشهر الأول، تُخصم من صافي مستحق المؤجِّر عند التوزيع.` : null,
+    ].filter(Boolean).join(" ");
+    return [
+      "",
+      `حُرِّر هذا العقد في يوم ${formatContractDate(generatedAt)} بين كلٍّ من:`,
+      ``,
+      `أولًا — الطرف الأول (المؤجِّر): ${seller}${partyIdentity(input, "seller")} — الجنسية: سوداني.`,
+      `ثانيًا — الطرف الثاني (المستأجر): ${buyer}${partyIdentity(input, "buyer")} — الجنسية: سوداني.`,
+      ``,
+      `وبعد أن أقر الطرفان بأهليتهما المعتبرة للتعاقد والتصرف شرعًا وقانونًا، وعدم خضوعهما لأي حجر أو منع من التصرف، اتفقا على ما يلي من شروط وبنود:`,
+      ``,
+      `البند الأول (التمهيد): يمتلك الطرف الأول العقار محل هذا العقد ويحوزه حيازة هادئة، وقد عاينه الطرف الثاني معاينة تامة نافيةٍ للجهالة، ويُعد هذا التمهيد جزءًا لا يتجزأ من العقد.`,
+      ``,
+      `البند الثاني (العين المؤجَّرة — الصفة التفصيلية): ${propertyDescription(listing, family)}.`,
+      ``,
+      `البند الثالث (الأجرة والمدة): أجرة شهرية قدرها ${monthly.toLocaleString("en-US")} ${currency}، ومدة الإيجار ${deal.rentMonths ?? "—"} شهرًا تبدأ في ${leaseStart} وتنتهي في ${leaseEnd}. يدفع المستأجر أجرة الشهر الأول إلى الحساب البنكي المعتمد للمنصة بعد اعتماد مستندات الملكية، ولا تُحوّل المنصة أي مبلغ للمؤجِّر أو المحامي إلا بعد اكتمال توقيعات العقد المطلوبة ووصول التأمين وأجرة الشهر الأول كاملين إلى حساب المنصة والتحقق منهما. وتُدفع أجرة الأشهر التالية شهريًا في موعدها المتفق عليه بين الطرفين. ولا يُجدَّد الإيجار إلا باتفاق جديد مكتوب.`,
+      rentFeeLines ? `— ${rentFeeLines}` : "",
+      ``,
+      `البند الرابع (التأمين): يدفع المستأجر تأمينًا قدره ${security.toLocaleString("en-US")} ${currency} (${deal.depositMonths ?? 0} شهر من الأجرة) إلى حساب المنصة، ويُحوَّل كاملًا إلى المؤجِّر عند توزيع الضمان بعد توقيع العقد ليحتفظ به ضمانًا لالتزامات المستأجر، ويُردّ إلى المستأجر عند نهاية المدة وتسليم العين خالية من الشواغل وبحالتها، بعد خصم ما يثبت من أجرة متأخرة أو تلفيات تتجاوز الاستعمال المعتاد.`,
+      ``,
+      `البند الخامس (التسليم والردّ): يلتزم المؤجِّر بتسليم العين المؤجَّرة للمستأجر خالية من الشواغل عند بدء المدة، ويُحرَّر بذلك محضر وضْع يدٍ يوقّعه الطرفان والشاهدان. ويلتزم المستأجر بردّ العين عند نهاية المدة بالحالة التي استلمها عليها عدا الهالك بالاستعمال المعتاد.`,
+      ``,
+      `البند السادس (الاستعمال والصيانة): يلتزم المستأجر بالمحافظة على العين المؤجَّرة، وعدم تغيير استعمالها أو تأجيرها من الباطن أو إدخال تعديلات جوهرية دون إذن كتابي من المؤجِّر، وبإجراء الصيانة الدورية المعتادة؛ ويلتزم المؤجِّر بالإصلاحات الجوهرية التي لا يد للمستأجر فيها.`,
+      ``,
+      `البند السابع (الإشعار والإخلاء): لا يُنهي أيٌّ من الطرفين هذا العقد قبل نهاية مدته إلا بإشعار كتابي قبل ${deal.noticeDays ?? 30} يومًا على الأقل، ودون إخلال بحق الطرف الآخر في الأجرة المستحقة والتعويض عن الضرر الثابت.`,
+      ``,
+      `البند الثامن (ضمان الملكية): يقرّ المؤجِّر بأن العين المؤجَّرة خالية من أي رهن أو حجز أو نزاعٍ قضائي يمنع الانتفاع بها، ويضمن عدم التعرض للمستأجر طوال مدة الإيجار، فإذا ظهر مستحق أو تعرّض منع الانتفاع التزم المؤجِّر بردّ التأمين والأجرة المدفوعة عن مدة الحرمان مع التعويض.`,
+      ``,
+      `البند التاسع (الشهود): لا يصح إبرام هذا العقد إلا بشاهدين حاضرَين لِاجتماع التحقق عبر الفيديو الذي يرتيبه مشغّل المنصة قبل التوقيع، وأثبتا هويتهما ببطاقة قومية أو جواز سفر، ويشهدان بمعاينة الأطراف وتمام إرادتهم.`,
+      ``,
+      `البند العاشر (الموثِّق القانوني): يقوم ${notary} بتوثيق صحة التعامل، والإشراف على سالمة المستندات، وتوثيق حضور الأطراف والشهود اجتماعَ التحقق المذكور.`,
+      ``,
+      `البند الحادي عشر (الأحكام العامة): لا يصح تعديل أي بند من هذا العقد إلا بموافقة الطرفين والموثِّق، وتُحال النزاعات الناشئة عنه إلى المحاكم المختصة في جمهورية السودان وفق أحكام قانون المعاملات المدنية لسنة 1984م، وهذا العقد سند تعاقدي خاص بين الطرفين ولا يُغني بذاته عن أي إجراء رسمي تقتضيه الجهات المختصة.`,
+      ``,
+      `توقيعات الأطراف والشهود (بالتوقيع الإلكتروني):`,
+    ];
+  }
 
   const common = [
     "",
@@ -197,13 +246,8 @@ function buildClauses(input: ContractBuildInput, family: ContractFamily): string
     ];
   }
 
-  return [
-    ...common,
-    `البند الثالث (أجرة العقار والمدة): تأجيرُ العقار المذكور نظير أجرة العقار المتفق عليها وقدرها ${amount} ${currency}، ${feeLines ? `وذلك مع: ${feeLines}. ` : ""}وتبدأ المدة من تاريخ وضْع اليد وتنتهي بالمدة المتفق عليها بين الطرفين، ويجوز تجديد الإيجار باتفاق جديد.`,
-    ``,
-    `بند (صيانة واستعمال): يلتزم المستأجر بالمحافظة على العين المؤجَّرة وعدم تغيير استعمالها أو إدخال تعديلات جوهرية دون إذن كتابي من المؤجِّر، والالتزام بردّ العين عند نهاية المدة بالحالة التي استلمها عليها عدا الهالك بالاستعمال المعتاد.`,
-    ...commonTail,
-  ];
+  // الإيجار عولج بفرع مستقل أعلى الدالة؛ ما يصل هنا بيع فقط.
+  return [...common, ...commonTail];
 }
 
 /** الترويسة (البسملة + العنوان + المرجع + التاريخ) — مشتركة بين النص والـ HTML. */
@@ -230,10 +274,13 @@ function contractTail(input: ContractBuildInput): string[] {
   const notary = input.lawyerLabel ?? "المحامي الموثّق";
   const amount = (deal.offerAmount ?? listing.price).toLocaleString("en-US");
   const currency = CURRENCY_FULL_NAME[listing.currency];
+  const isRent = listing.purpose !== "sale";
   return [
     `أطراف هذا العقد: ${seller} و${buyer}، والموثِّق: ${notary}.`,
     `صدر هذا العقد في ${formatContractDate(input.generatedAt)}، ويحمل تاريخ التوقيع أعلاه اعتمادًا صحيحًا لدى المنصة.`,
-    `العقار المبيَّن أعلاه — ${listing.title} — قيمته ${amount} ${currency}.`,
+    isRent
+      ? `العقار المبيَّن أعلاه — ${listing.title} — أجرته الشهرية ${amount} ${currency}.`
+      : `العقار المبيَّن أعلاه — ${listing.title} — قيمته ${amount} ${currency}.`,
     `تنبيه: هذا العقد سند تعاقدي خاص موثَّق عبر منصّة عقاري، ولا يُعد بذاته صكًّا أو إجراءَ نقلِ ملكية رسمي؛ وتبقى الإجراءات الرسمية لدى الجهات المختصة مسؤولية الأطراف.`,
   ];
 }
@@ -248,7 +295,7 @@ function signatureTextLines(input: ContractBuildInput): string[] {
     .filter((s) => s.role !== "lawyer")
     .map((s) => {
       const identity = s.role === "seller" ? partyIdentity(input, "seller") : partyIdentity(input, "buyer");
-      return `- ${roleLabel(s.role)}: ${s.signerLabel}${identity} (بيان: ${signatureMethodLabel(s.signatureType)}) بتاريخ ${formatContractDate(s.createdAt)}`;
+      return `- ${roleLabel(s.role, input.listing.purpose !== "sale")}: ${s.signerLabel}${identity} (بيان: ${signatureMethodLabel(s.signatureType)}) بتاريخ ${formatContractDate(s.createdAt)}`;
     });
 
   const witnessLines = (input.witnesses ?? [])
@@ -275,6 +322,31 @@ export function buildContractText(input: ContractBuildInput): string {
       ? "في انتظار اكتمال توقيعات الأطراف والشهود."
       : signatureTextLines(input).join("\n");
   return [...contractHeader(input), ...clauses, "", sigBlock, "", ...contractTail(input)].join("\n");
+}
+
+/**
+ * النص القانوني المجمّد للعقد (مرحلة 15): نفس النص الكامل المعروض قبل
+ * التوقيع، لكن بلا عناصر تتغيّر بتقدّم التوقيع/الصرف (تواقيع، حالة توقيع
+ * الشهود، حالة الضمان) وبتاريخ الإصدار المجمّد خادميًا. بصمته هي ما يقرّ
+ * كل موقّع بقراءته خادميًا قبل أن يُقبل توقيعه — فلا يوقّع أحد نسخة
+ * مختلفة عن التي قرأها، ولا تُعاد توليد نسخة بتاريخ جديد كل عرض.
+ */
+export function contractCanonicalText(input: ContractBuildInput): string {
+  return buildContractText({
+    ...input,
+    deal: { ...input.deal, escrowStatus: "hold" },
+    signatures: [],
+    witnesses: (input.witnesses ?? []).map((w) => ({ ...w, signed: false, signatureUrl: null })),
+  });
+}
+
+export function contractTextHash(input: ContractBuildInput): string {
+  const text = contractCanonicalText(input);
+  const bytes =
+    typeof TextEncoder !== "undefined"
+      ? new TextEncoder().encode(text)
+      : Uint8Array.from(unescape(encodeURIComponent(text)), (c) => c.charCodeAt(0));
+  return sha256Hex(bytes);
 }
 
 function safeSvgPath(path: string | null | undefined): string {
@@ -346,11 +418,11 @@ export function buildContractSignatureBoxes(input: ContractBuildInput): Contract
     const name =
       sig?.signerLabel ??
       (role === "seller" ? input.sellerLegalName ?? input.seller?.fullName : input.buyerLegalName ?? input.buyer?.fullName) ??
-      (role === "seller" ? "البائع" : "المشتري");
+      (input.listing.purpose !== "sale" ? (role === "seller" ? "المؤجِّر" : "المستأجر") : role === "seller" ? "البائع" : "المشتري");
     const kind: ContractSignatureBoxKind = !sig ? "pending" : sig.signatureType === "drawing" ? "svg" : "typed";
     boxes.push({
       key: role,
-      title: roleLabel(role),
+      title: roleLabel(role, input.listing.purpose !== "sale"),
       name,
       idLine: number ? `${idTypeLabel(idn?.idType)} رقم: ${number}` : null,
       kind,

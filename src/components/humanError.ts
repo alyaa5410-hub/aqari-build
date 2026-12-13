@@ -37,8 +37,12 @@ const PATTERNS: { test: RegExp; key: string }[] = [
   { test: /missing_|_required|not_ready|stage|قبل|يشترط|لا يمكن.*قبل/i, key: "uxerr.notReady" },
   // حدّ استخدام / كثير من المحاولات
   { test: /rate limit|too many|429|quota/i, key: "uxerr.rateLimit" },
+  // ملف مستند مرفوض (نوع/بصمة/حجم — المرحلة 14)
+  { test: /doc_file_|doc_already_uploaded/i, key: "listingdoc.fileRejected" },
   // ملف/صورة
   { test: /payload too large|file too large|mime|invalid file|413/i, key: "uxerr.file" },
+  // تحقق من مدخلات الخادم (بريد/هاتف/صيغة) — لا تُعرض صياغته الإنجليزية.
+  { test: /invalid (email|phone|input|format)|validation|check constraint|23514|22p02/i, key: "uxerr.invalidInput" },
 ];
 
 function rawMessage(error: unknown): string {
@@ -67,7 +71,9 @@ export function humanErrorMessage(error: unknown, t: Translate, fallback?: strin
 
   // رسالة عربية من منطق التطبيق: مفهومة أصلًا — اعرضها بلا بادئة الرمز.
   // (تُفحص قبل الأنماط حتى لا تُستبدل رسالة دقيقة برسالة عامة.)
-  if (ARABIC.test(body) && body.length >= 8) return body;
+  // لكن عربية مخلوطة برمز آلي/SQL (snake_case أو PGRST…) لا تُعرض خامًا.
+  const looksTechnical = /[a-z]+_[a-z_]+|pgrst\d+|sql|postgres|rls/i.test(body);
+  if (ARABIC.test(body) && body.length >= 8 && !looksTechnical) return body;
 
   for (const { test, key } of PATTERNS) {
     if (test.test(raw)) return t(key);

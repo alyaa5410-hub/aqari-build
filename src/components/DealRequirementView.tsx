@@ -191,7 +191,7 @@ export function DealRequirementView({ requirements, role, outOfLineKeys = [], de
       ) : null}
 
       {renderGroup(t("dealreq.groupMine"), mine, mine.length === 0 && done.length > 0 ? t("dealreq.allDone") : undefined)}
-      {renderGroup(t("dealreq.groupWaiting"), waiting, waiting.length === 0 ? t("dealreq.noActionForYou") : undefined)}
+      {renderGroup(t("dealreq.groupWaiting"), waiting)}
       {renderGroup(t("dealreq.groupDone"), done)}
 
       <Text style={styles.lastUpdate}>
@@ -263,9 +263,9 @@ function createStyles(isArabic: boolean) {
     },
     chipTime: { borderColor: colors.primary },
     chipLate: { borderColor: colors.error, backgroundColor: colors.errorContainer },
-    chipText: { fontSize: 11, fontWeight: "700", color: colors.primary },
+    chipText: { fontSize: 12, fontWeight: "700", color: colors.primary },
     chipTextLate: { color: colors.onErrorContainer },
-    lateText: { fontSize: 11, fontWeight: "700", color: colors.error },
+    lateText: { fontSize: 12, fontWeight: "700", color: colors.error },
     metaLine: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     ownerLine: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
     waitLine: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
@@ -273,15 +273,15 @@ function createStyles(isArabic: boolean) {
       flexDirection: isArabic ? "row-reverse" : "row",
       alignItems: "center",
       gap: 4,
-      alignSelf: "flex-start",
+      alignSelf: isArabic ? "flex-end" : "flex-start",
       backgroundColor: colors.errorContainer,
       borderRadius: radius.full,
       paddingHorizontal: 8,
       paddingVertical: 3,
       marginTop: 2,
     },
-    blockPillText: { fontSize: 11, fontWeight: "700", color: colors.onErrorContainer },
+    blockPillText: { fontSize: 12, fontWeight: "700", color: colors.onErrorContainer },
     hintLine: { fontSize: 12, color: colors.onSurfaceVariant, fontStyle: "italic", textAlign: isArabic ? "right" : "left" },
-    lastUpdate: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
+    lastUpdate: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   });
 }

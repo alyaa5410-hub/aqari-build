@@ -69,7 +69,7 @@ export function DealTimeline({ items, actors, role }: Props) {
 
   const fmt = (at: string): string => {
     const d = new Date(at);
-    if (Number.isNaN(d.getTime())) return at;
+    if (Number.isNaN(d.getTime())) return "—";
     return d.toLocaleString(isArabic ? "ar" : "en", { dateStyle: "medium", timeStyle: "short" });
   };
 
@@ -78,14 +78,14 @@ export function DealTimeline({ items, actors, role }: Props) {
       {ordered.length === 0 ? (
         <Text style={styles.empty}>{t("timeline.empty")}</Text>
       ) : (
-        shown.map((it) => {
+        shown.map((it, idx) => {
           const who = actorLabel(it.actorId);
           const late = lateLine(it);
           return (
             <View key={it.id} style={styles.row}>
               <View style={styles.dotCol}>
                 <View style={[styles.dot, it.lateOwner ? styles.dotLate : null]} />
-                <View style={styles.line} />
+                {idx < shown.length - 1 ? <View style={styles.line} /> : null}
               </View>
               <View style={styles.body}>
                 <Text style={styles.title}>{t(it.titleKey)}</Text>
@@ -107,7 +107,7 @@ export function DealTimeline({ items, actors, role }: Props) {
       )}
 
       {ordered.length > COLLAPSED ? (
-        <Pressable style={styles.more} onPress={() => setExpanded((v) => !v)}>
+        <Pressable style={styles.more} onPress={() => setExpanded((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded }}>
           <Text style={styles.moreText}>{expanded ? t("timeline.showLess") : t("timeline.showMore")}</Text>
           <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color={colors.secondary} />
         </Pressable>
@@ -129,12 +129,12 @@ function createStyles(isArabic: boolean) {
     title: { fontSize: 13, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     desc: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 18, textAlign: isArabic ? "right" : "left" },
     metaRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: 4, flexWrap: "wrap" },
-    meta: { fontSize: 11, color: colors.onSurfaceVariant },
+    meta: { fontSize: 12, color: colors.onSurfaceVariant },
     latePill: {
       flexDirection: isArabic ? "row-reverse" : "row",
       alignItems: "center",
       gap: 4,
-      alignSelf: "flex-start",
+      alignSelf: isArabic ? "flex-end" : "flex-start",
       backgroundColor: colors.surfaceContainerHigh,
       borderRadius: radius.full,
       paddingHorizontal: 8,
@@ -142,7 +142,7 @@ function createStyles(isArabic: boolean) {
       marginTop: 2,
     },
     latePillMine: { backgroundColor: colors.errorContainer },
-    lateText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
+    lateText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
     lateTextOther: { color: colors.onSurfaceVariant },
     more: {
       flexDirection: isArabic ? "row-reverse" : "row",

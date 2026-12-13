@@ -126,8 +126,12 @@ export function requirementActionCtaKey(
       return "followup.ctaVerifyTitle";
     case "pay_deposit":
       return "followup.ctaPayDeposit";
-    case "seller_receipt":
-      return "followup.ctaSellerReceipt";
+    case "pay_balance":
+      return "followup.ctaPayBalance";
+    case "payout":
+      return "followup.ctaPayout";
+    case "payout_receipt_ack":
+      return "followup.ctaPayoutAck";
     case "generate_contract":
       return "followup.ctaGenerateContract";
     case "meeting_prepare":
@@ -212,10 +216,14 @@ export function requirementActionTarget(key: string, ids: ActionTargetIds): stri
         return `/lawyer/verify/${dealId}`;
       }
       return null;
-    // دفع/تحويل العربون واستلام البائع — شاشة المدفوعات.
+    // دفع العربون/باقي الثمن وإقرار استلام الصرف — شاشة المدفوعات.
     case "pay_deposit":
-    case "seller_receipt":
+    case "pay_balance":
+    case "payout_receipt_ack":
       return `/deal/payments/${dealId}`;
+    // صرف المنصة — قسم المالية في الإدارة.
+    case "payout":
+      return role === "staff" || role === "admin" ? "/admin?section=financial" : `/deal/payments/${dealId}`;
     // توليد العقد النهائي: الزر الحقيقي في الشات (لا توجد شاشة توليد مستقلة).
     case "generate_contract":
       return chat;
@@ -276,7 +284,7 @@ export interface DealFollowup {
   blockers: DealRequirement[];
   /** أنواع المستندات المطلوبة للخطوة النشطة (للعرض). */
   requiredDocKinds: string[];
-  /** هل تتطلّب الخطوة النشطة توقيعًا؟ (استلام البائع / توقيع العقد) */
+  /** هل تتطلّب الخطوة النشطة توقيعًا؟ (توقيع العقد) */
   needsSignature: boolean;
   /** مفتاح حالة العرض: action = دورك، waiting = بانتظار الطرف الآخر، done = لا شيء. */
   phase: "action" | "waiting" | "done";
@@ -325,7 +333,7 @@ export function followupForDeal(
   const ownerRole: OwnerRole | null = active.owner === "any" ? null : active.owner;
   const blockers = reqs.filter((r) => r.status !== "done" && r.blocksNext);
   const requiredDocKinds = active.docKind ? [active.docKind] : [];
-  const needsSignature = active.key === "sign_contract" || active.key === "seller_receipt";
+  const needsSignature = active.key === "sign_contract";
   const plan = requirementActionPlan(active.key, { ...ids, titleDocId: opts.titleDocId ?? ids.titleDocId });
 
   return {

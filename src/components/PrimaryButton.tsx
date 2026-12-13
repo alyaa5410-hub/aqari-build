@@ -42,6 +42,7 @@ export function PrimaryButton({ label, onPress, variant = "primary", disabled, l
 
 const styles = StyleSheet.create({
   base: {
+    minHeight: 52,
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: radius.md,
@@ -50,6 +51,7 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: typography.bodyLg.fontSize,
+    lineHeight: 26,
     fontWeight: "700",
     textAlign: "center",
   },

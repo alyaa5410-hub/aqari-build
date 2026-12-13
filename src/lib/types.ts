@@ -28,9 +28,14 @@ export interface Listing {
   propertyType: PropertyType;
   city: string;
   district: string;
-  /** الموقع الدقيق (خط الطول/العرض) — يُعرض للمشترين مباشرة في الإعلان (لا
-   *  يُربط بدفع العربون — قرار صاحب المنتج؛ انظر gating.canSeeExactLocation). */
+  /** الموقع الدقيق — قرار احمد 2026-12-13: لا يظهر إلا بعد حجز المعاينة
+   *  داخل التطبيق (للمالك/الإدارة دائمًا). خادميًا لا يُقرأ من الجدول
+   *  إطلاقًا؛ يصل فقط عبر fn_listing_exact_location لمن يستحقه، فغيابه
+   *  هنا يعني «غير مستحَق بعد» لا «غير موجود». */
   exactLocation?: { lat: number; lng: number } | null;
+  /** منطقة تقريبية (مركز خلية ~2.2كم مشتقة خادميًا) — تُعرض قبل المعاينة
+   *  مع الحي/المدينة بدل الموقع الدقيق. */
+  approxLocation?: { lat: number; lng: number } | null;
   bedrooms: number;
   bathrooms: number;
   areaSqm: number;
@@ -239,6 +244,8 @@ export interface ContractSignature {
   signatureType: ContractSignatureType;
   signatureData: string;
   signerLabel: string;
+  /** بصمة SHA-256 لنص العقد الكامل الذي أقرّ الموقّع بقراءته قبل التوقيع. */
+  contractHash?: string | null;
   createdAt: string;
 }
 
@@ -513,6 +520,9 @@ export interface Deal {
   meetingHeld?: boolean;
   meetingHeldAt?: string | null;
   meetingHeldBy?: string | null;
+  /** تاريخ إصدار العقد المجمّد خادميًا عند بلوغ contract_generated — لا
+   *  يتغيّر بعدها، فنسخة العقد وبصمتها ثابتتان لكل الموقّعين. */
+  contractGeneratedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -905,6 +915,7 @@ export type FinancialTxnStatus =
   | "released"
   | "rejected"
   | "expired"
+  | "cancelled"
   | "refund_pending"
   | "refunded"
   | "forfeit_pending"

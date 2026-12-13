@@ -16,7 +16,8 @@ function parsePathBounds(d: string) {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
-  return { minX, minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+  const pad = Math.max(4, (maxY - minY) * 0.1);
+  return { minX: minX - pad, minY: minY - pad, w: Math.max(1, maxX - minX) + pad * 2, h: Math.max(1, maxY - minY) + pad * 2 };
 }
 
 /**

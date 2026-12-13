@@ -14,7 +14,7 @@ export function OfflineBanner() {
   const isArabic = useIsArabic();
   if (online) return null;
   return (
-    <View style={[styles.banner, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
+    <View style={[styles.banner, { flexDirection: isArabic ? "row-reverse" : "row" }]} accessibilityLiveRegion="polite">
       <Ionicons name="cloud-offline-outline" size={15} color={colors.onErrorContainer} />
       <Text style={[styles.text, { textAlign: isArabic ? "right" : "left" }]}>{t("offline.banner")}</Text>
     </View>
@@ -35,7 +35,7 @@ export function CachedDataNotice({ savedAt }: { savedAt: number }) {
           ? t("offline.minutesAgo", { n: age.minutes })
           : t("offline.justNow");
   return (
-    <View style={[styles.cached, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
+    <View style={[styles.cached, { flexDirection: isArabic ? "row-reverse" : "row" }]} accessibilityLiveRegion="polite">
       <Ionicons name="time-outline" size={14} color={colors.onSecondaryContainer} />
       <Text style={[styles.cachedText, { textAlign: isArabic ? "right" : "left" }]}>
         {t("offline.cachedData", { when })}

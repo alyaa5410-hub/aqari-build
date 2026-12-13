@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, radius, typography, fontFamily } from "../theme/tokens";
-import { registerDialogBridge, type DialogVariant } from "../lib/dialogs";
+import { registerDialogBridge, unregisterDialogBridge, type DialogVariant } from "../lib/dialogs";
 import { useT } from "../lib/i18n";
 import { useIsArabic } from "../lib/language";
 
@@ -40,8 +40,9 @@ type Request = NotifyRequest | ConfirmRequest;
 /** استنتاج نوع التنبيه من عنوان الرسالة إن لم يُمرَّر صراحةً. */
 function inferVariant(title: string): DialogVariant {
   const s = title.trim();
-  if (s.startsWith("تم") || s.startsWith("Done")) return "success";
-  if (s.startsWith("تعذّر") || s.startsWith("Failed") || s.startsWith("خطأ") || s.startsWith("Error")) {
+  // حدود كلمة: «تمديد/تمويل» ليست نجاحًا، و«تعذر» بلا شدّة خطأ أيضًا.
+  if (/^(تم|نجح)(\s|:|!|$)/.test(s) || /^done\b/i.test(s)) return "success";
+  if (/^(تعذّر|تعذر|فشل|خطأ|لا يمكن|غير متاح)(\s|:|!|$)/.test(s) || /^(failed|error)\b/i.test(s)) {
     return "error";
   }
   return "info";
@@ -68,10 +69,17 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
   const [visible, setVisible] = useState(false);
   const queueRef = useRef<Request[]>([]);
   const anim = useRef(new Animated.Value(0)).current;
+  // حارسا الطابور والإغلاق: بدونهما رسالة ثانية أثناء العرض تستبدل الحالية
+  // (يضيع تأكيد معلّق)، ونقرتان سريعتان على التأكيد تنفّذان onConfirm مرتين.
+  const busyRef = useRef(false);
+  const dismissingRef = useRef(false);
 
   const showNext = useCallback(() => {
+    if (busyRef.current) return;
     const next = queueRef.current.shift();
     if (!next) return;
+    busyRef.current = true;
+    dismissingRef.current = false;
     setCurrent(next);
     setVisible(true);
     anim.setValue(0);
@@ -80,9 +88,12 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
 
   const dismiss = useCallback(
     (onClosed?: () => void) => {
+      if (dismissingRef.current) return;
+      dismissingRef.current = true;
       Animated.timing(anim, { toValue: 0, duration: 130, useNativeDriver: true }).start(() => {
         setVisible(false);
         setCurrent(null);
+        busyRef.current = false;
         onClosed?.();
         showNext();
       });
@@ -113,7 +124,9 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    registerDialogBridge({ notify, confirm });
+    const b = { notify, confirm };
+    registerDialogBridge(b);
+    return () => unregisterDialogBridge(b);
   }, [notify, confirm]);
 
   const closeAsCancel = useCallback(() => {
@@ -140,7 +153,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
         <Animated.View
           style={[styles.backdrop, { opacity: anim.interpolate({ inputRange: [0, 1], outputRange: [0, 0.9] }) }]}
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeAsCancel} accessibilityLabel="close" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeAsCancel} accessibilityRole="button" accessibilityLabel={t("dialog.cancel")} />
           <Animated.View
             style={[
               styles.card,
@@ -159,12 +172,18 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
             </View>
 
             <Text style={styles.title}>{current.title}</Text>
-            {Boolean(current.message) && <Text style={styles.message}>{current.message}</Text>}
+            {Boolean(current.message) && (
+              <ScrollView style={styles.messageScroll} showsVerticalScrollIndicator={false}>
+                <Text style={styles.message}>{current.message}</Text>
+              </ScrollView>
+            )}
 
             {current.kind === "notify" ? (
               <Pressable
-                style={({ pressed }) => [styles.button, styles.buttonPrimary, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.button, styles.buttonPrimary, styles.buttonFull, pressed && styles.pressed]}
                 onPress={() => dismiss()}
+                accessibilityRole="button"
+                accessibilityLabel={t("dialog.ok")}
               >
                 <Text style={styles.buttonPrimaryText}>{t("dialog.ok")}</Text>
               </Pressable>
@@ -173,6 +192,8 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
                 <Pressable
                   style={({ pressed }) => [styles.button, styles.buttonCancel, pressed && styles.pressed]}
                   onPress={() => dismiss()}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("dialog.cancel")}
                 >
                   <Text style={styles.buttonCancelText}>{t("dialog.cancel")}</Text>
                 </Pressable>
@@ -183,6 +204,8 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
                     pressed && styles.pressed,
                   ]}
                   onPress={() => dismiss(current.onConfirm)}
+                  accessibilityRole="button"
+                  accessibilityLabel={current.confirmLabel}
                 >
                   <Text
                     style={current.destructive ? styles.buttonDestructiveText : styles.buttonPrimaryText}
@@ -239,14 +262,13 @@ function createStyles(isArabic: boolean) {
       textAlign: "center",
       marginBottom: spacing.xs,
     },
+    messageScroll: { alignSelf: "stretch", maxHeight: 260, marginBottom: spacing.md },
     message: {
       fontFamily: fontFamily.regular,
       fontSize: typography.bodyLg.fontSize,
       lineHeight: typography.bodyLg.lineHeight,
       color: colors.onSurfaceVariant,
       textAlign: isArabic ? "right" : "left",
-      alignSelf: "stretch",
-      marginBottom: spacing.md,
     },
     actionsRow: {
       flexDirection: ltr ? "row" : "row-reverse",
@@ -256,6 +278,7 @@ function createStyles(isArabic: boolean) {
     },
     button: {
       flex: 1,
+      minHeight: 48,
       paddingVertical: 13,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,
@@ -263,6 +286,7 @@ function createStyles(isArabic: boolean) {
       justifyContent: "center",
     },
     buttonPrimary: { backgroundColor: colors.primary },
+    buttonFull: { alignSelf: "stretch", marginTop: spacing.sm },
     buttonPrimaryText: {
       fontFamily: fontFamily.semibold,
       fontSize: typography.bodyLg.fontSize,

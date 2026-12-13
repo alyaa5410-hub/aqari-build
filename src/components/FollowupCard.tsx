@@ -149,7 +149,8 @@ export function FollowupCard() {
   return (
     <>
       <View style={styles.card}>
-        <Pressable style={styles.header} onPress={() => goToGuide()}>
+        <View style={styles.header}>
+          <Pressable style={styles.headerMain} onPress={() => goToGuide()} accessibilityRole="button" accessibilityLabel={`${title} — ${sub}`}>
           <View style={styles.iconWrap}>
             <Ionicons name="git-branch-outline" size={20} color={colors.onSecondary} />
           </View>
@@ -160,21 +161,17 @@ export function FollowupCard() {
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{n}</Text>
           </View>
-          <TouchableOpacity
+          </Pressable>
+          <Pressable
             style={styles.chevronBtn}
-            onPress={(e) => {
-              e.stopPropagation();
-              setDropdownVisible(true);
-            }}
-            hitSlop={10}
+            onPress={() => setDropdownVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            accessibilityState={{ expanded: dropdownVisible }}
           >
-            <Ionicons
-              name="chevron-down"
-              size={16}
-              color={colors.secondary}
-            />
-          </TouchableOpacity>
-        </Pressable>
+            <Ionicons name="chevron-down" size={20} color={colors.secondary} />
+          </Pressable>
+        </View>
         {overallProgress ? (
           <View style={styles.progressWrap}>
             <DealProgressBar progress={overallProgress} compact />
@@ -188,11 +185,17 @@ export function FollowupCard() {
         animationType="fade"
         onRequestClose={() => setDropdownVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setDropdownVisible(false)}>
-          <Pressable style={styles.dropdown} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDropdownVisible(false)} accessibilityRole="button" accessibilityLabel={t("drawer.close")} />
+          <View style={styles.dropdown}>
             <View style={styles.dropdownHeader}>
               <Text style={styles.dropdownTitle}>{t("followup.homeCardTitle")}</Text>
-              <Text style={styles.dropdownCount}>{n}</Text>
+              <View style={styles.dropdownHeaderSide}>
+                <Text style={styles.dropdownCount}>{n}</Text>
+                <Pressable style={styles.dropdownClose} onPress={() => setDropdownVisible(false)} accessibilityRole="button" accessibilityLabel={t("drawer.close")}>
+                  <Ionicons name="close" size={20} color={colors.onSurfaceVariant} />
+                </Pressable>
+              </View>
             </View>
             <FlatList
               data={cards}
@@ -203,6 +206,8 @@ export function FollowupCard() {
                   <TouchableOpacity
                     style={styles.dropdownItem}
                     onPress={() => goToGuide(item.deal.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${getDealLabel(item)} — ${getStepDesc(item)}`}
                   >
                     <View style={styles.dropdownItemHeader}>
                       <Text style={styles.dropdownItemTitle} numberOfLines={1}>{getDealLabel(item)}</Text>
@@ -217,8 +222,8 @@ export function FollowupCard() {
               }}
               ItemSeparatorComponent={() => <View style={styles.separator} />}
             />
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </>
   );
@@ -237,7 +242,14 @@ function createStyles(isArabic: boolean) {
     header: {
       flexDirection: isArabic ? "row-reverse" : "row",
       alignItems: "center",
+      gap: spacing.xs,
+    },
+    headerMain: {
+      flex: 1,
+      flexDirection: isArabic ? "row-reverse" : "row",
+      alignItems: "center",
       gap: spacing.sm,
+      minHeight: 48,
     },
     iconWrap: {
       width: 40,
@@ -249,7 +261,7 @@ function createStyles(isArabic: boolean) {
     },
     body: { flex: 1, gap: 2 },
     title: { fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    sub: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    sub: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     badge: {
       minWidth: 22,
       height: 22,
@@ -259,10 +271,10 @@ function createStyles(isArabic: boolean) {
       justifyContent: "center",
       backgroundColor: colors.secondaryContainer,
     },
-    badgeText: { fontSize: 11, fontWeight: "800", color: colors.onSecondaryContainer },
+    badgeText: { fontSize: 12, fontWeight: "800", color: colors.onSecondaryContainer },
     chevronBtn: {
-      paddingHorizontal: 6,
-      paddingVertical: 4,
+      width: 44,
+      height: 44,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -291,6 +303,8 @@ function createStyles(isArabic: boolean) {
       backgroundColor: colors.surfaceContainerHigh,
     },
     dropdownTitle: { fontSize: 13, fontWeight: "800", color: colors.onSurface },
+    dropdownHeaderSide: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs },
+    dropdownClose: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     dropdownCount: {
       minWidth: 22,
       height: 22,
@@ -299,7 +313,7 @@ function createStyles(isArabic: boolean) {
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.secondaryContainer,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: "800",
       color: colors.onSecondaryContainer,
       overflow: "hidden",
@@ -316,8 +330,8 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     dropdownItemTitle: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    dropdownItemPercent: { fontSize: 11, fontWeight: "800", color: colors.secondary },
-    dropdownItemStep: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    dropdownItemPercent: { fontSize: 12, fontWeight: "800", color: colors.secondary },
+    dropdownItemStep: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     dropdownProgressWrap: { paddingTop: 2 },
     separator: { height: 1, backgroundColor: colors.outlineVariant, marginHorizontal: spacing.md },
   });

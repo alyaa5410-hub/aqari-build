@@ -23,6 +23,7 @@
  * الصفقة المكتملة ماليًا (disbursed) = 100% بغضّ النظر عن أي بيانات قديمة متبقية.
  */
 
+import { rentSecurityAmount } from "./rentTerms";
 import { stageIndex } from "./gating";
 import type {
   ContractSignature,
@@ -43,7 +44,6 @@ export const PROGRESS_MILESTONE_KEYS = [
   "lawyer",
   "title",
   "deposit",
-  "sellerReceipt",
   "contract",
   "meeting",
   "witnesses",
@@ -106,7 +106,6 @@ const MILESTONE_LABELS: Record<ProgressMilestoneKey, string> = {
   lawyer: "progress.m.lawyer",
   title: "progress.m.title",
   deposit: "progress.m.deposit",
-  sellerReceipt: "progress.m.sellerReceipt",
   contract: "progress.m.contract",
   meeting: "progress.m.meeting",
   witnesses: "progress.m.witnesses",
@@ -138,21 +137,24 @@ export function computeDealProgress(input: DealProgressInput): DealProgress {
     !cancelled && stageIndex(deal.stage) >= stageIndex(stage);
 
   const depositTxn = depositTxnOf(txns);
-  const depositVerified = Boolean(
-    depositTxn &&
-      (depositTxn.status === "verified" ||
-        depositTxn.status === "approved_for_release" ||
-        depositTxn.status === "released")
-  );
+  const verifiedSum = (kind: string) =>
+    txns
+      .filter((t) => t.kind === kind && t.direction === "in" && !(t as any).isVoid && (t.status === "verified" || t.status === "approved_for_release" || t.status === "released"))
+      .reduce((sum, t) => sum + (t.amount ?? 0), 0);
+  const depositVerified =
+    deal.dealType === "rent"
+      ? (deal.depositMonths ?? 0) > 0
+        ? verifiedSum("rent_security_deposit") >= rentSecurityAmount(deal.offerAmount ?? 0, deal.depositMonths)
+        : verifiedSum("rent_advance") >= (deal.offerAmount ?? 0) && (deal.offerAmount ?? 0) > 0
+      : Boolean(
+          depositTxn &&
+            (depositTxn.status === "verified" ||
+              depositTxn.status === "approved_for_release" ||
+              depositTxn.status === "released")
+        );
   const titleVerified =
     verification?.status === "verified" ||
     docs.some((d: any) => d?.kind === "title" && d?.status === "verified");
-  const sellerReceiptDone = Boolean(
-    depositTxn &&
-      depositTxn.sellerReceiptPath &&
-      depositTxn.sellerAckAt &&
-      (depositTxn.sellerAckSignature ?? "").trim()
-  );
   const meetingRequired = deal.meetingRequired !== false;
   const meetingHeld = Boolean(deal.meetingHeld) || Boolean(deal.meetingLink);
   const witnessesPresent = witnesses.filter((w) => w.presentAtMeeting).length >= 2;
@@ -185,8 +187,6 @@ export function computeDealProgress(input: DealProgressInput): DealProgress {
     // الصك شرط لفتح الدفع (fn_guard_deal_deed)، فبلوغ deposit_paid دليل اعتماده.
     title: { applicable: true, done: titleVerified || atLeast("deposit_paid") },
     deposit: { applicable: true, done: depositVerified || atLeast("deposit_paid") },
-    // إقرار البائع شرط لتوليد العقد، فبلوغ contract_generated دليل إتمامه.
-    sellerReceipt: { applicable: true, done: sellerReceiptDone || atLeast("contract_generated") },
     contract: { applicable: true, done: atLeast("contract_generated") || Boolean(deal.contractDocumentRef) },
     meeting: { applicable: meetingRequired, done: !meetingRequired || meetingHeld },
     witnesses: { applicable: true, done: witnessesPresent },
