@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../src/components/ui";
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator, TextInput, Image } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -226,7 +225,7 @@ export default function LawyersScreen() {
               </Text>
               {!isApprovedLawyer && <Text style={styles.joinHint}>{t("lawyers.registerCtaHint")}</Text>}
             </View>
-            <ForwardChevron size={18} color={colors.secondary} />
+            <Ionicons name="chevron-back" size={18} color={colors.secondary} />
           </Pressable>
         </View>
       }
@@ -327,7 +326,7 @@ export default function LawyersScreen() {
                 )}
                 <Text style={styles.statsText}> · {t("lawyers.dealsDone", { count: completedCount })}</Text>
               </View>
-              <ForwardChevron size={16} color={colors.onSurfaceVariant} />
+              <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
             </View>
           </Pressable>
         );
@@ -357,8 +356,6 @@ function createStyles(isArabic: boolean) {
   searchInput: { flex: 1, fontSize: typography.bodyMd.fontSize, color: colors.onSurface },
   chipsRow: { flexDirection: isArabic ? "row-reverse" : "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {
-    minHeight: 44,
-    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     borderRadius: radius.full,
@@ -424,7 +421,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   premiumBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -434,7 +431,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
+  premiumBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onPrimary },
   desc: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   cityRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4 },
   cityText: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant, flex: 1 },
@@ -444,7 +441,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  pricePillText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  pricePillText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   statsRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between" },
   statsGroup: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   stars: { flexDirection: "row" },

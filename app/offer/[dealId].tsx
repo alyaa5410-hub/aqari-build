@@ -237,17 +237,6 @@ export default function OfferScreen() {
           </View>
         ) : null}
 
-        {(() => {
-          const numeric = Number(normalizeDigits(amount).replace(/[^\d.]/g, ""));
-          return numeric > 0 && listing.price > 0 ? (
-            <Text style={styles.vsAsking}>
-              {t("ux.offerVsAsking", { amount: formatPrice(numeric, listing.currency), percent: Math.round((numeric / listing.price) * 100) })}
-            </Text>
-          ) : (
-            <Text style={styles.vsAsking}>{t("ux.offerDraftSaved")}</Text>
-          );
-        })()}
-
         <View style={styles.noticeBox}>
           <Text style={styles.noticeText}>{t("offer.noticeText")}</Text>
         </View>
@@ -266,7 +255,7 @@ function createStyles(isArabic: boolean) {
     centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg },
     errorText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
     retryButton: {
-      minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
+      paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,
       backgroundColor: colors.primary,

@@ -352,7 +352,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     ticketHeader: { flexDirection: dir, alignItems: "center", gap: spacing.sm },
     ticketSubject: { flex: 1, fontSize: typography.bodyLg.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: align },
     metaRow: { flexDirection: dir, alignItems: "center", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.xs },
-    metaText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align },
+    metaText: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: align },
     bodyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurface, textAlign: align, marginTop: spacing.xs },
     emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: align },
     backRow: { flexDirection: dir, alignItems: "center", gap: spacing.xs, marginBottom: spacing.md, minHeight: 44 },
@@ -360,7 +360,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     statusBanner: { flexDirection: dir, alignItems: "center", gap: spacing.sm, borderRadius: radius.md, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, marginBottom: spacing.md },
     statusError: { backgroundColor: colors.errorContainer, borderColor: colors.error },
     statusSuccess: { backgroundColor: "rgba(46,125,50,0.10)", borderColor: colors.success },
-    statusText: { flex: 1, fontSize: 13, lineHeight: 19, textAlign: align, fontWeight: "600" },
+    statusText: { flex: 1, fontSize: 12, lineHeight: 18, textAlign: align, fontWeight: "600" },
     backText: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.secondary },
     replyCard: {
       borderWidth: 1,

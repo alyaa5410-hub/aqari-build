@@ -6,7 +6,6 @@ import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { getDataService } from "../src/lib/dataService";
 import { currencyFullName } from "../src/lib/format";
 import { useT } from "../src/lib/i18n";
-import { SkeletonList } from "../src/components/ui";
 import { useAppLanguage, useIsArabic } from "../src/lib/language";
 import type { Deal, Listing } from "../src/lib/types";
 import { subscribeToUserDeals } from "../src/lib/realtime";
@@ -111,7 +110,7 @@ export default function DealsScreen() {
         contentContainerStyle={styles.list}
       >
         {loading ? (
-          <SkeletonList rows={2} />
+          <Text style={styles.empty}>{t("deals.loading")}</Text>
         ) : loadError && deals.length === 0 ? (
           <View style={styles.errorBox}>
             <Ionicons name="cloud-offline-outline" size={28} color={colors.onSurfaceVariant} />
@@ -130,14 +129,7 @@ export default function DealsScreen() {
             </View>
           ) : null}
           {deals.length === 0 ? (
-          <View style={styles.errorBox}>
-            <Ionicons name="briefcase-outline" size={40} color={colors.outlineVariant} />
-            <Text style={styles.emptyTitle}>{t("deals.empty")}</Text>
-            <Text style={styles.emptyHint}>{t("ux.dealsEmptyHint")}</Text>
-            <Pressable style={styles.retryButton} onPress={() => router.push("/(tabs)")}>
-              <Text style={styles.retryButtonText}>{t("ux.browseProperties")}</Text>
-            </Pressable>
-          </View>
+          <Text style={styles.empty}>{t("deals.empty")}</Text>
         ) : (
           deals.map(({ deal, listing }) => (
             <Pressable key={deal.id} style={styles.card} onPress={() => router.push(`/deal/${deal.id}`)} accessibilityRole="button" accessibilityLabel={listing?.title || t("deals.propertyFallback")}>
@@ -187,20 +179,20 @@ function createStyles(isArabic: boolean) {
     gap: spacing.xs,
   },
   cardTop: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
-  listingTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", color: colors.onSurface, flex: 1, textAlign: isArabic ? "right" : "left" },
+  listingTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", color: colors.onSurface, flex: 1 },
   badge: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: spacing.sm, paddingVertical: 4 },
   badgeHold: { backgroundColor: colors.secondary },
   badgeDone: { backgroundColor: colors.primary },
-  badgeText: { color: colors.onSecondary, fontSize: 12, fontWeight: "700" },
+  badgeText: { color: colors.onSecondary, fontSize: 11, fontWeight: "700" },
   stage: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   closedPill: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4, alignSelf: isArabic ? "flex-end" : "flex-start", backgroundColor: colors.surfaceContainerHighest, borderRadius: radius.full, paddingHorizontal: spacing.sm, paddingVertical: 4 },
-  closedPillText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  closedPillText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   amount: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   errorBox: { alignItems: "center", gap: spacing.sm, marginTop: 32 },
   emptyTitle: { color: colors.onSurface, fontWeight: "700", fontSize: typography.bodyLg.fontSize, textAlign: "center" },
   emptyHint: { color: colors.onSurfaceVariant, fontSize: 13, textAlign: "center", lineHeight: 20, paddingHorizontal: spacing.md },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", backgroundColor: colors.secondary,
+    backgroundColor: colors.secondary,
     borderRadius: radius.full,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,

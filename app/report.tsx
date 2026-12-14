@@ -77,7 +77,6 @@ export default function ReportScreen() {
         />
       </ScrollView>
       <View style={styles.footer}>
-        <Text style={styles.counter}>{reason.trim().length}/1000</Text>
         <Pressable style={[styles.button, (submitting || !hasSubject) && styles.buttonDisabled]} onPress={submit} disabled={submitting || !hasSubject} accessibilityRole="button" accessibilityState={{ disabled: submitting || !hasSubject, busy: submitting }}>
           <Text style={styles.buttonText}>{submitting ? t("report.sending") : t("report.submit")}</Text>
         </Pressable>
@@ -103,9 +102,8 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainerLowest,
     textAlign: isArabic ? "right" : "left",
-    textAlignVertical: "top",
   },
-  counter: { color: colors.onSurfaceVariant, fontSize: 12, textAlign: isArabic ? "left" : "right" },
+  counter: { color: colors.onSurfaceVariant, fontSize: 11, textAlign: isArabic ? "left" : "right" },
   buttonDisabled: { opacity: 0.5 },
   footer: { padding: spacing.containerMargin, borderTopWidth: 1, borderTopColor: colors.surfaceContainerHighest },
   button: {

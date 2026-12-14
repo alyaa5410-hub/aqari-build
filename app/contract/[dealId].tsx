@@ -402,8 +402,8 @@ export default function ContractScreen() {
   const Row = ({ label, value }: { label: string; value: string }) => {
     return (
       <View style={styles.row}>
-        <Text style={styles.rowLabel}>{label}</Text>
         <Text style={styles.rowValue}>{value}</Text>
+        <Text style={styles.rowLabel}>{label}</Text>
       </View>
     );
   };
@@ -484,7 +484,7 @@ export default function ContractScreen() {
                 })()}
               </View>
               {sig?.signatureType === "drawing" && sig.signatureData.trim().length > 2 ? (
-                <View style={{ width: 84 }}>
+                <View style={styles.miniSig}>
                   <SignaturePreview signature={sig.signatureData} height={40} />
                 </View>
               ) : null}
@@ -720,7 +720,7 @@ function createStyles(isArabic: boolean) {
   cardTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   row: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
   rowLabel: { fontSize: 13, color: colors.onSurfaceVariant },
-  rowValue: { flex: 1, textAlign: isArabic ? "left" : "right", fontWeight: "600", color: colors.onSurface, fontSize: 13, paddingRight: spacing.sm },
+  rowValue: { flex: 1, textAlign: isArabic ? "right" : "left", fontWeight: "600", color: colors.onSurface, fontSize: 13, paddingRight: spacing.sm },
   seatRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs },
   seatLabel: { fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   seatDone: { fontSize: 12, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
@@ -734,7 +734,7 @@ function createStyles(isArabic: boolean) {
     padding: spacing.md,
   },
   meetingGateText: { flex: 1, color: colors.onSurfaceVariant, fontSize: 13, textAlign: isArabic ? "right" : "left", lineHeight: 20 },
-  seatIdentity: { fontSize: 12, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
+  seatIdentity: { fontSize: 11, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   seatIdentityWarn: { color: colors.onSurfaceVariant },
   idPreviews: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   idPreview: {

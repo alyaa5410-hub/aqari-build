@@ -252,7 +252,7 @@ export default function VerifyPropertyScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
   content: { padding: spacing.containerMargin, gap: spacing.sm },
   title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   listingTitle: { fontSize: typography.bodyLg.fontSize, fontWeight: "600", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
@@ -286,7 +286,7 @@ function createStyles(isArabic: boolean) {
     padding: spacing.sm,
   },
   deedRowName: { flex: 1, fontSize: typography.bodyMd.fontSize, color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-  deedViewBtn: { backgroundColor: colors.secondaryContainer, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 6, minHeight: 44, justifyContent: "center" },
+  deedViewBtn: { backgroundColor: colors.secondaryContainer, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 6 },
   deedViewBtnText: { color: colors.secondary, fontWeight: "600", fontSize: 13 },
   });
 }

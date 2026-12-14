@@ -58,7 +58,7 @@ export default function ForgotPasswordScreen() {
       <View style={styles.center}>
         <Ionicons name="mail-unread-outline" size={40} color={colors.secondary} />
         <Text style={styles.titleSuccess}>{t("forgot.sentTitle")}</Text>
-        <Text style={styles.leadCenter}>{t("forgot.sentLead", { email: email.trim() })}</Text>
+        <Text style={styles.lead}>{t("forgot.sentLead", { email: email.trim() })}</Text>
         <Text style={styles.hint}>{t("forgot.hint")}</Text>
         <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/sign-in")} accessibilityRole="button" accessibilityLabel={t("forgot.backToSignIn")}>
           <Text style={styles.primaryButtonText}>{t("forgot.backToSignIn")}</Text>
@@ -146,9 +146,6 @@ function createStyles(isArabic: boolean) {
   error: { color: colors.error, fontSize: 13, textAlign: isArabic ? "right" : "left" },
   hint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: "center" },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
-    alignSelf: "stretch",
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

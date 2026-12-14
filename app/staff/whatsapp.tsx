@@ -9,7 +9,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, FlatList, Pressable, RefreshControl, Linking } from "react-native";
+import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, Linking } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, radius, typography } from "../../src/theme/tokens";
@@ -117,7 +117,7 @@ export default function StaffWhatsAppScreen() {
   if (authorized === null || (authorized && loading)) {
     return (
       <View style={styles.centered}>
-        <ScreenState loading title={t("common.loading")} />
+        <ActivityIndicator color={colors.primary} />
       </View>
     );
   }
@@ -150,7 +150,7 @@ export default function StaffWhatsAppScreen() {
       <FlatList
         data={rows}
         keyExtractor={(r) => r.lead.id}
-        contentContainerStyle={{ padding: spacing.containerMargin, paddingBottom: spacing.xl, gap: spacing.sm }}
+        contentContainerStyle={{ padding: spacing.containerMargin, gap: spacing.sm }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />
         }
@@ -257,7 +257,6 @@ export default function StaffWhatsAppScreen() {
 }
 
 function createStyles(isArabic: boolean) {
-  const dir = isArabic ? "row-reverse" : "row";
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
@@ -266,7 +265,7 @@ function createStyles(isArabic: boolean) {
       marginTop: spacing.md,
       fontSize: 12,
       color: colors.onSurfaceVariant,
-      textAlign: isArabic ? "right" : "left",
+      textAlign: "center",
       lineHeight: 18,
     },
     card: {
@@ -275,9 +274,9 @@ function createStyles(isArabic: boolean) {
       padding: spacing.md,
       gap: 6,
     },
-    cardTop: { flexDirection: dir, alignItems: "center", justifyContent: "space-between" },
+    cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     channelBadge: {
-      flexDirection: dir,
+      flexDirection: "row",
       alignItems: "center",
       gap: 5,
       backgroundColor: colors.primaryContainer,
@@ -287,24 +286,23 @@ function createStyles(isArabic: boolean) {
     },
     channelBadgeStaff: { backgroundColor: colors.secondaryContainer },
     channelText: { fontSize: 12, fontWeight: "700", color: colors.primary },
-    time: { fontSize: 12, color: colors.onSurfaceVariant },
+    time: { fontSize: 11, color: colors.onSurfaceVariant },
     listingTitle: { fontSize: typography.bodyLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    metaRow: { flexDirection: dir, alignItems: "center", gap: 6 },
+    metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     metaText: { flex: 1, fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     openButton: {
-      flexDirection: dir,
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
       marginTop: 4,
       backgroundColor: colors.primary,
       borderRadius: radius.md,
-      minHeight: 48,
       paddingVertical: 10,
     },
     openButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: 14 },
     callButton: {
-      flexDirection: dir,
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
@@ -312,7 +310,6 @@ function createStyles(isArabic: boolean) {
       borderWidth: 1,
       borderColor: colors.primary,
       borderRadius: radius.md,
-      minHeight: 48,
       paddingVertical: 10,
     },
     callButtonText: { color: colors.primary, fontWeight: "700", fontSize: 14 },

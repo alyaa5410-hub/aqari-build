@@ -381,7 +381,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
   },
-  meetBadgeText: { color: colors.onSecondaryContainer, fontSize: 12, fontWeight: "700" },
+  meetBadgeText: { color: colors.onSecondaryContainer, fontSize: 11, fontWeight: "700" },
   input: {
     borderWidth: 1,
     borderColor: colors.surfaceContainerHighest,

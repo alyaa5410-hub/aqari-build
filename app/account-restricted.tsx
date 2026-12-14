@@ -76,7 +76,7 @@ export default function AccountRestrictedScreen() {
     <SafeAreaView style={styles.screen}>
       <View style={styles.card}>
         <View style={[styles.iconWrap, { backgroundColor: colors.errorContainer }]}>
-          <Ionicons name={isBanned ? "ban-outline" : "pause-circle-outline"} size={34} color={colors.onErrorContainer} />
+          <Ionicons name="shield-checkmark" size={34} color={colors.onErrorContainer} />
         </View>
         <Text style={styles.title}>{isBanned ? t("accountrestricted.bannedTitle") : t("accountrestricted.suspendedTitle")}</Text>
         <Text style={styles.body}>
@@ -161,17 +161,12 @@ function createStyles(isArabic: boolean) {
     ...typography.labelSm,
     color: colors.onSurfaceVariant,
     marginBottom: spacing.xs,
-    textAlign: isArabic ? "right" : "left",
   },
   noteText: {
     ...typography.bodyMd,
     color: colors.onSurface,
-    textAlign: isArabic ? "right" : "left",
-    lineHeight: 22,
   },
   button: {
-    minHeight: 52,
-    justifyContent: "center",
     alignSelf: "stretch",
     backgroundColor: colors.primary,
     borderRadius: radius.DEFAULT,

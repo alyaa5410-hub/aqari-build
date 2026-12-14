@@ -602,6 +602,47 @@ export default function DealPaymentsScreen() {
           </View>
         ) : null}
 
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{t("pays.disputeCardTitle")}</Text>
+          {!disputed && (isBuyer || isSeller || isOperator) && (
+            <>
+              <TextInput
+                style={styles.input}
+                placeholder={t("pays.disputeReasonPlaceholder")}
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={disputeReason}
+                onChangeText={setDisputeReason}
+                multiline
+              />
+              <Pressable style={[styles.rejectButton, busy != null && styles.disabled]} onPress={raiseDispute} disabled={busy != null}>
+                <Text style={styles.rejectButtonText}>{busy === "raiseDispute" ? "…" : t("pays.disputeRaiseButton")}</Text>
+              </Pressable>
+            </>
+          )}
+          {disputed && (
+            <>
+              <Text style={styles.disputedText}>{t("pays.disputedNotice")}</Text>
+              {deal?.disputeReason ? <Text style={styles.hint}>{deal.disputeReason}</Text> : null}
+              {isOperator && (
+                <>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={t("pays.disputeResolutionPlaceholder")}
+                    placeholderTextColor={colors.onSurfaceVariant}
+                    value={disputeResolution}
+                    onChangeText={setDisputeResolution}
+                    multiline
+                  />
+                  <Pressable style={[styles.primaryButton, busy != null && styles.disabled]} onPress={resolveDispute} disabled={busy != null}>
+                    <Text style={styles.primaryButtonText}>{busy === "resolveDispute" ? "…" : t("pays.disputeResolveButton")}</Text>
+                  </Pressable>
+                </>
+              )}
+            </>
+          )}
+          {!disputed && !isBuyer && !isSeller && !isOperator && <Text style={styles.hint}>{t("pays.disputeInfo")}</Text>}
+        </View>
+
         {canConfirmDeposit && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{t("pays.confirmDepositTitle")}</Text>
@@ -1173,51 +1214,9 @@ export default function DealPaymentsScreen() {
           </Pressable>
         ) : (
           <Pressable style={styles.secondaryButton} onPress={() => router.back()}>
-            <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
+            <Text style={styles.secondaryButtonText}>{t("deal.cancel")} ←</Text>
           </Pressable>
         )}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{t("pays.disputeCardTitle")}</Text>
-          {!disputed && (isBuyer || isSeller || isOperator) && (
-            <>
-              <TextInput
-                style={styles.input}
-                placeholder={t("pays.disputeReasonPlaceholder")}
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={disputeReason}
-                onChangeText={setDisputeReason}
-                multiline
-              />
-              <Pressable style={[styles.rejectButton, busy != null && styles.disabled]} onPress={raiseDispute} disabled={busy != null}>
-                <Text style={styles.rejectButtonText}>{busy === "raiseDispute" ? "…" : t("pays.disputeRaiseButton")}</Text>
-              </Pressable>
-            </>
-          )}
-          {disputed && (
-            <>
-              <Text style={styles.disputedText}>{t("pays.disputedNotice")}</Text>
-              {deal?.disputeReason ? <Text style={styles.hint}>{deal.disputeReason}</Text> : null}
-              {isOperator && (
-                <>
-                  <TextInput
-                    style={styles.input}
-                    placeholder={t("pays.disputeResolutionPlaceholder")}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                    value={disputeResolution}
-                    onChangeText={setDisputeResolution}
-                    multiline
-                  />
-                  <Pressable style={[styles.primaryButton, busy != null && styles.disabled]} onPress={resolveDispute} disabled={busy != null}>
-                    <Text style={styles.primaryButtonText}>{busy === "resolveDispute" ? "…" : t("pays.disputeResolveButton")}</Text>
-                  </Pressable>
-                </>
-              )}
-            </>
-          )}
-          {!disputed && !isBuyer && !isSeller && !isOperator && <Text style={styles.hint}>{t("pays.disputeInfo")}</Text>}
-        </View>
-
-
       </ScrollView>
 
       <Modal visible={openProof != null} transparent animationType="fade" onRequestClose={() => setOpenProof(null)}>
@@ -1404,7 +1403,7 @@ function createStyles(isArabic: boolean) {
     txnTitle: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     badge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
     badgeVoid: { backgroundColor: colors.errorContainer },
-    badgeText: { fontSize: 12, fontWeight: "700", color: colors.onErrorContainer },
+    badgeText: { fontSize: 11, fontWeight: "700", color: colors.onErrorContainer },
     ledgerRow: { borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHighest, paddingVertical: spacing.xs, gap: 2 },
     disabled: { opacity: 0.5 },
     modalWrap: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", padding: spacing.lg },

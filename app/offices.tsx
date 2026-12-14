@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../src/components/ui";
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -80,7 +79,7 @@ export default function OfficesScreen() {
                 icon="business-outline"
               />
               <View style={{ flex: 1 }}>
-                <Text style={styles.name} numberOfLines={2}>
+                <Text style={styles.name} numberOfLines={1}>
                   {office.name}
                 </Text>
                 {office.directorName ? (
@@ -90,7 +89,7 @@ export default function OfficesScreen() {
                 ) : null}
               </View>
               {premiumActive && (
-                <View style={[styles.badge, styles.badgeShrink, lifetime && styles.badgeLifetime]}>
+                <View style={[styles.badge, lifetime && styles.badgeLifetime]}>
                   <Ionicons
                     name="checkmark-circle"
                     size={13}
@@ -137,7 +136,7 @@ export default function OfficesScreen() {
                 )}
                 <Text style={styles.statsText}> · {t("offices.reviewCount", { count: reviewCount })}</Text>
               </View>
-              <ForwardChevron size={16} color={colors.onSurfaceVariant} />
+              <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
             </View>
           </Pressable>
         );
@@ -173,7 +172,7 @@ function createStyles(isArabic: boolean) {
     paddingVertical: 4,
   },
   badgeLifetime: { backgroundColor: colors.secondary },
-  badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   badgeTextLifetime: { color: colors.onSecondary ?? "#fff" },
   description: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   cityRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4 },
@@ -185,6 +184,5 @@ function createStyles(isArabic: boolean) {
   emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
   retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.primary },
   retryButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
-  badgeShrink: { flexShrink: 1 },
   });
 }

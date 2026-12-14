@@ -116,7 +116,7 @@ function createStyles(isArabic: boolean) {
   screen: { flex: 1, backgroundColor: colors.background, paddingTop: 56 },
   header: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", paddingHorizontal: spacing.containerMargin },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
-  emptyText: { color: colors.onSurface, fontWeight: "700", fontSize: typography.bodyLg.fontSize },
+  emptyText: { color: colors.onSurfaceVariant, fontSize: typography.bodyMd.fontSize },
   emptyHint: { color: colors.onSurfaceVariant, fontSize: 13, textAlign: "center", paddingHorizontal: spacing.xl, lineHeight: 20 },
   emptyButton: { minHeight: 48, justifyContent: "center", backgroundColor: colors.primary, borderRadius: radius.full, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, marginTop: spacing.sm },
   emptyButtonText: { color: colors.onPrimary, fontWeight: "700" },

@@ -149,8 +149,8 @@ function createStyles(isArabic: boolean) {
       borderBottomColor: colors.outlineVariant,
     },
     headerBtn: {
-      width: 44,
-      height: 44,
+      width: 40,
+      height: 40,
       borderRadius: radius.full,
       backgroundColor: colors.surfaceContainer,
       alignItems: "center",

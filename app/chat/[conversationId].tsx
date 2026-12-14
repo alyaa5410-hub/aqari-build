@@ -15,7 +15,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { ChatBubble } from "../../src/components/ChatBubble";
 import { StageProgress } from "../../src/components/StageProgress";
-import { DealFlowGuide } from "../../src/components/DealFlowGuide";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { getDataService, CircumventionBlockedError, InvalidStageTransitionError } from "../../src/lib/dataService";
 import { getDisclosurePolicy } from "../../src/lib/gating";
@@ -457,14 +456,6 @@ export default function ChatScreen() {
     >
       <View style={styles.stageWrap}>
         <StageProgress stage={deal?.stage ?? "interested"} />
-        {deal && (isBuyer || isSeller) ? (
-          <DealFlowGuide
-            deal={deal}
-            role={isBuyer ? "buyer" : "seller"}
-            variant="banner"
-            titleVerified={verification?.status === "verified"}
-          />
-        ) : null}
       </View>
 
       <View style={styles.privacyBanner}>
@@ -675,7 +666,7 @@ export default function ChatScreen() {
           accessibilityLabel={t("chat.send")}
           accessibilityState={{ disabled: sending, busy: sending }}
         >
-          <Ionicons name="send" size={20} color={colors.onPrimary} style={isArabic ? { transform: [{ scaleX: -1 }] } : undefined} />
+          <Ionicons name="send" size={18} color={colors.onPrimary} />
         </Pressable>
         <TextInput
           value={draft}
@@ -696,7 +687,7 @@ export default function ChatScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  stageWrap: { paddingHorizontal: spacing.containerMargin, paddingTop: spacing.sm, gap: spacing.sm },
+  stageWrap: { paddingHorizontal: spacing.containerMargin, paddingTop: spacing.sm },
   privacyBanner: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -707,11 +698,11 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.secondaryContainer,
     borderRadius: radius.DEFAULT,
   },
-  privacyBannerText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
+  privacyBannerText: { flex: 1, fontSize: 11, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
   pendingRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 8, alignSelf: isArabic ? "flex-end" : "flex-start" },
-  pendingText: { fontSize: 12, color: colors.onSurfaceVariant },
-  retryText: { fontSize: 12, fontWeight: "700", color: colors.primary },
+  pendingText: { fontSize: 11, color: colors.onSurfaceVariant },
+  retryText: { fontSize: 11, fontWeight: "700", color: colors.primary },
   actionsRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm, gap: spacing.xs },
   statusRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm },
   statusText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 18 },
@@ -726,9 +717,8 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.errorContainer,
     borderRadius: radius.DEFAULT,
   },
-  blockedText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
+  blockedText: { flex: 1, fontSize: 12, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
   reportLink: {
-    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
@@ -736,7 +726,7 @@ function createStyles(isArabic: boolean) {
     marginHorizontal: spacing.containerMargin,
     marginBottom: spacing.sm,
   },
-  reportLinkText: { fontSize: 13, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
+  reportLinkText: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
   inputRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "flex-end",
@@ -747,7 +737,6 @@ function createStyles(isArabic: boolean) {
   },
   input: {
     flex: 1,
-    minHeight: 48,
     maxHeight: 100,
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: radius.lg,
@@ -757,9 +746,9 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
   },
   sendButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",

@@ -757,6 +757,24 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
     });
   };
 
+  const confirmMarkListingSold = (listingId: string) => {
+    const note = (listingCloseNotes[listingId] ?? "").trim() || t("admin.markSoldDefaultNote");
+    const action = t("admin.markSoldButton");
+    confirmAndRun(action, t("admin.markSoldMsg"), action, async () => {
+      setBusyId(`sold:${listingId}`);
+      try {
+        const updated = await svc.markListingSold(listingId, note);
+        setListings((prev) => prev.map((l) => (l.id === listingId ? updated : l)));
+        setListingCloseNotes((prev) => ({ ...prev, [listingId]: "" }));
+        notifyAlert(t("common.opDone", { action }), t("admin.markSoldSuccess"));
+      } catch (e) {
+        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.markSoldFail")));
+      } finally {
+        setBusyId(null);
+      }
+    });
+  };
+
   const confirmRestoreListing = (listingId: string) => {
     const action = t("admin.restoreListingButton");
     confirmAndRun(t("admin.restoreListing"), t("admin.restoreListingMsg"), action, async () => {
@@ -1152,7 +1170,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
     return (
       <View style={styles.centered}>
         <ActivityIndicator color={colors.primary} />
-        <Text style={styles.emptyText}>{t("common.loading")}</Text>
       </View>
     );
   }
@@ -1188,22 +1205,27 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
   return (
     <View style={styles.screen}>
       {profile?.isAdmin ? (
-      <View style={[styles.segmentRow, { paddingTop: spacing.sm }]}>
-        <Chip label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
-        <Chip label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
-        <Chip label={t("admin.tabSupport")} active={section === "support"} onPress={() => setSection("support")} badge={supportQueue.length} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.segmentRow}
+        style={[styles.segmentScroll, { paddingTop: insets.top + spacing.sm }]}
+      >
         <Chip label={t("admin.tabFlags")} active={section === "flags"} onPress={() => setSection("flags")} badge={counts.openFlags} />
         <Chip label={t("admin.tabReported")} active={section === "reported"} onPress={() => setSection("reported")} />
-        <Chip label={t("drawer.requestProperty")} active={section === "requests"} onPress={() => setSection("requests")} badge={propertyRequests.length} />
-        <Chip label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
-        <Chip label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
-        <Chip label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
         <Chip label={t("admin.tabUsers")} active={section === "users"} onPress={() => setSection("users")} />
         <Chip label={t("admin.tabOffices")} active={section === "offices"} onPress={() => setSection("offices")} />
         <Chip label={t("admin.tabListings")} active={section === "listings"} onPress={() => setSection("listings")} />
+        <Chip label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
+        <Chip label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
+        <Chip label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
+        <Chip label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
+        <Chip label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
         <Chip label={t("admin.tabStaff")} active={section === "staff"} onPress={() => setSection("staff")} />
         <Chip label={t("admin.tabMeetings")} active={section === "meetings"} onPress={() => setSection("meetings")} />
-      </View>
+        <Chip label={t("admin.tabSupport")} active={section === "support"} onPress={() => setSection("support")} badge={supportQueue.length} />
+        <Chip label={t("drawer.requestProperty")} active={section === "requests"} onPress={() => setSection("requests")} badge={propertyRequests.length} />
+      </ScrollView>
       ) : null}
 
       {section === "flags" ? (
@@ -2357,6 +2379,18 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       >
                         <Text style={styles.rejectBtnText}>{t("admin.closeListingButton")}</Text>
                       </Pressable>
+                      {/* وسم «مباع عبر المنصة» للإعلان المحجوز بعقد بعد صرف موثّق
+                          (الخادم يرفض إن لم يوجد صرف) — كان fn_mark_listing_sold
+                          بلا أي زر، فيبقى المباع محجوزًا للأبد. */}
+                      {item.status === "under_offer" && (
+                        <Pressable
+                          style={[styles.decideBtn, styles.approveBtn]}
+                          onPress={() => confirmMarkListingSold(item.id)}
+                          disabled={busyId === `sold:${item.id}`}
+                        >
+                          <Text style={styles.decideBtnText}>{t("admin.markSoldButton")}</Text>
+                        </Pressable>
+                      )}
                     </View>
                   </>
                 )}
@@ -2941,7 +2975,7 @@ function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, backgroundColor: colors.background, padding: spacing.lg },
-  segmentRow: { flexDirection: isArabic ? "row-reverse" : "row", flexWrap: "wrap", gap: spacing.sm, paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm },
+  segmentRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, padding: spacing.containerMargin, paddingBottom: 0 },
   segmentScroll: { flexGrow: 0, flexShrink: 0 },
   content: { padding: spacing.containerMargin, paddingBottom: spacing.containerMargin + 80, gap: spacing.sm },
   card: {
@@ -3020,14 +3054,14 @@ function createStyles(isArabic: boolean) {
   title: { flex: 1, fontSize: typography.bodyLg.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   meta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   featuredBadge: { backgroundColor: colors.secondaryContainer, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
-  featuredBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  featuredBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   actionsRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs, flexWrap: "wrap" },
-  unfeatureBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  unfeatureBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6 },
   unfeatureBtnText: { fontSize: 12, color: colors.error, fontWeight: "600" },
-  flagConfirmBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  flagConfirmBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6 },
   flagConfirmBtnText: { fontSize: 12, color: colors.secondary, fontWeight: "700" },
   flagBadgeDone: { backgroundColor: colors.surfaceContainerHigh },
-  flagBadgeDoneText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  flagBadgeDoneText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   flagBadgeReviewing: { backgroundColor: colors.primaryContainer },
   searchInput: {
     borderWidth: 1,
@@ -3042,7 +3076,7 @@ function createStyles(isArabic: boolean) {
   },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
@@ -3061,7 +3095,7 @@ function createStyles(isArabic: boolean) {
     fontSize: 13,
     textAlign: isArabic ? "right" : "left",
   },
-  decideBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full },
+  decideBtn: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full },
   approveBtn: { backgroundColor: colors.secondary },
   rejectBtn: { backgroundColor: colors.errorContainer },
   decideBtnText: { fontSize: 13, fontWeight: "700", color: colors.onSecondary },
@@ -3082,7 +3116,7 @@ function createStyles(isArabic: boolean) {
   txnMeta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   sellerAckBox: { borderWidth: 1, borderColor: colors.outlineVariant, borderRadius: radius.md, padding: spacing.sm, marginTop: spacing.xs, gap: spacing.xs },
   txnStatusBox: { backgroundColor: colors.surfaceContainerHigh, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
-  txnStatus: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  txnStatus: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   input: {
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -3109,8 +3143,6 @@ function createStyles(isArabic: boolean) {
     borderWidth: 1,
     borderColor: colors.error,
     borderRadius: radius.full,
-    minHeight: 44,
-    justifyContent: "center",
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
   },

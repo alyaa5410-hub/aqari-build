@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../src/components/ui";
 import {
   View,
   Text,
@@ -121,13 +120,14 @@ export default function NotificationsScreen() {
 
   return (
     <View style={styles.screen}>
-      {unreadCount > 0 ? (
-        <View style={styles.topBar}>
-          <Pressable onPress={markAll} disabled={markingAll} style={[styles.markAllButton, markingAll && styles.markAllDisabled]} accessibilityRole="button" accessibilityLabel={t("notifications.markAll")} accessibilityState={{ disabled: markingAll, busy: markingAll }}>
+      <View style={styles.topBar}>
+        <Text style={styles.header}>{t("notifications.header")}</Text>
+        {unreadCount > 0 ? (
+          <Pressable onPress={markAll} disabled={markingAll} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("notifications.markAll")} accessibilityState={{ disabled: markingAll, busy: markingAll }}>
             {markingAll ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.markAll}>{t("notifications.markAll")}</Text>}
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       <FlatList
         data={items}
@@ -137,7 +137,7 @@ export default function NotificationsScreen() {
           const display = formatServerNotification(item, t);
           return (
             <Pressable
-              style={({ pressed }) => [styles.row, !item.isRead && styles.rowUnread, pressed && styles.rowPressed]}
+              style={[styles.row, !item.isRead && styles.rowUnread]}
               onPress={() => openItem(item)}
               accessibilityRole="button"
               accessibilityLabel={display.body ? `${display.title}. ${display.body}` : display.title}
@@ -156,7 +156,7 @@ export default function NotificationsScreen() {
                 {display.body ? <Text style={styles.bodyText} numberOfLines={3}>{display.body}</Text> : null}
               </View>
               {item.link && ["/chat/","/deal/","/listing/","/office/","/lawyer/","/notifications","/deals","/my-listings","/premium","/admin","/request-property","/(tabs)/profile","/profile","/contract/","/review/","/settings"].some((p) => item.link!.startsWith(p)) ? (
-                <ForwardChevron size={18} color={colors.onSurfaceVariant} />
+                <Ionicons name="chevron-back" size={18} color={colors.onSurfaceVariant} />
               ) : null}
             </Pressable>
           );
@@ -178,32 +178,31 @@ function createStyles(isArabic: boolean) {
   screen: { flex: 1, backgroundColor: colors.background },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg, backgroundColor: colors.background },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
   },
   retryButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   topBar: {
-    flexDirection: isArabic ? "row-reverse" : "row",
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-start",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.containerMargin,
-    paddingTop: spacing.sm,
+    paddingTop: 56,
+    paddingBottom: spacing.sm,
   },
-  markAllButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
-  markAllDisabled: { opacity: 0.6 },
-  markAll: { fontSize: 14, fontWeight: "700", color: colors.primary },
+  header: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface },
+  markAll: { fontSize: 13, fontWeight: "700", color: colors.primary },
   row: {
-    flexDirection: isArabic ? "row-reverse" : "row",
+    flexDirection: "row",
     alignItems: "flex-start",
     gap: spacing.sm,
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: radius.DEFAULT,
     padding: spacing.sm,
   },
-  rowUnread: { backgroundColor: colors.secondaryContainer },
-  rowPressed: { opacity: 0.75 },
+  rowUnread: { backgroundColor: colors.primaryContainer },
   iconWrap: {
     width: 38,
     height: 38,
@@ -212,15 +211,15 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     justifyContent: "center",
   },
-  iconWrapUnread: { backgroundColor: colors.surfaceContainerLowest },
+  iconWrapUnread: { backgroundColor: colors.background },
   body: { flex: 1, gap: 2 },
   titleRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "flex-start", gap: spacing.xs },
   title: { flex: 1, fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   unreadDot: { color: colors.error, fontSize: 12 },
-  time: { fontSize: 12, color: colors.onSurfaceVariant },
+  time: { fontSize: 11, color: colors.onSurfaceVariant },
   bodyText: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 19 },
   emptyWrap: { alignItems: "center", gap: spacing.sm, marginTop: spacing.xl * 2 },
-  emptyText: { fontSize: 16, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
+  emptyText: { fontSize: 16, fontWeight: "700", color: colors.onSurface },
   emptyHint: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center" },
   });
 }

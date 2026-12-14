@@ -116,8 +116,6 @@ const styles = StyleSheet.create({
   title: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
   foot: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center", lineHeight: 20 },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

@@ -469,7 +469,7 @@ function createStyles(isArabic: boolean) {
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingVertical: 2,
     color: "#fff",
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: "700",
     textAlign: "center",
   },

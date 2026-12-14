@@ -185,7 +185,7 @@ export default function RequestPropertyScreen() {
           value={minBudget}
           onChangeText={setMinBudget}
           keyboardType="numeric"
-          style={[styles.input, styles.budgetInput]}
+          style={[styles.input, { flex: 1 }]}
           textAlign={isArabic ? "right" : "left"}
           placeholder={t("requestproperty.budgetFrom")}
           placeholderTextColor={colors.onSurfaceVariant}
@@ -194,18 +194,18 @@ export default function RequestPropertyScreen() {
           value={maxBudget}
           onChangeText={setMaxBudget}
           keyboardType="numeric"
-          style={[styles.input, styles.budgetInput]}
+          style={[styles.input, { flex: 1 }]}
           textAlign={isArabic ? "right" : "left"}
           placeholder={t("requestproperty.budgetTo")}
           placeholderTextColor={colors.onSurfaceVariant}
         />
+        <View style={styles.chipsRow}>
+          {CURRENCIES.map((c) => (
+            <Chip key={c} label={CURRENCY_LABEL[c]} active={currency === c} onPress={() => setCurrency(c)} />
+          ))}
+        </View>
+        <Text style={styles.helperHint}>{t("requestproperty.priceNote")}</Text>
       </View>
-      <View style={styles.chipsRow}>
-        {CURRENCIES.map((c) => (
-          <Chip key={c} label={CURRENCY_LABEL[c]} active={currency === c} onPress={() => setCurrency(c)} />
-        ))}
-      </View>
-      <Text style={styles.helperHint}>{t("requestproperty.priceNote")}</Text>
 
       <View style={styles.row}>
         <View style={{ flex: 1 }}>
@@ -295,7 +295,6 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
   },
   row: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, alignItems: "center" },
-  budgetInput: { flex: 1, flexBasis: 0, minWidth: 0, width: "100%" },
   chipsRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.xs, flexWrap: "wrap" },
   helperHint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 18, marginTop: spacing.xs },
   chipsWrap: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.xs, flexWrap: "wrap" },
@@ -312,8 +311,8 @@ function createStyles(isArabic: boolean) {
   statusBadge: { borderRadius: radius.full, paddingHorizontal: 8, paddingVertical: 2 },
   statusOpen: { backgroundColor: colors.secondaryContainer },
   statusClosed: { backgroundColor: colors.surfaceContainerHigh },
-  statusBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
-  closeLink: { fontSize: 13, color: colors.error, textAlign: isArabic ? "right" : "left", fontWeight: "600", paddingVertical: 8 },
+  statusBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
+  closeLink: { fontSize: 12, color: colors.error, textAlign: isArabic ? "right" : "left", fontWeight: "600" },
   matchLink: { fontSize: 13, color: colors.secondary, textAlign: isArabic ? "right" : "left", fontWeight: "600", paddingVertical: 8 },
   });
 }

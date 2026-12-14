@@ -158,7 +158,7 @@ export default function MyListingsScreen() {
   const shareListing = async (item: Listing) => {
     try {
       await Share.share({
-        message: `${item.title} — ${formatPrice(item.price, item.currency)} · ${item.city}/${item.district}\nعقاري Aqari\naqari://listing/${item.id}`,
+        message: `${item.title} — ${formatPrice(item.price, item.currency)}\naqari://listing/${item.id}`,
       });
     } catch {
       // المستخدم أغلق ورقة المشاركة — ليس خطأً يستحق تنبيهًا.
@@ -298,7 +298,6 @@ export default function MyListingsScreen() {
         <View style={styles.emptyBox}>
           <Ionicons name="home-outline" size={32} color={colors.onSurfaceVariant} />
           <Text style={styles.emptyText}>{t("mylistings.empty")}</Text>
-          <PrimaryButton label={t("drawer.addListing")} onPress={() => router.push("/add-listing")} />
         </View>
       }
       renderItem={({ item }) => {
@@ -385,12 +384,12 @@ function createStyles(isArabic: boolean) {
   price: { fontSize: 14, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   meta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   badge: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.full },
-  badgeText: { fontSize: 12, fontWeight: "700" },
+  badgeText: { fontSize: 11, fontWeight: "700" },
   republishRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs },
   emptyBox: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xl },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.md,
+    marginTop: spacing.md,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
@@ -419,6 +418,6 @@ function createStyles(isArabic: boolean) {
   topRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm },
   topRowTitle: { flex: 1, fontSize: 12, color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   topRowCount: { fontSize: 12, fontWeight: "600", color: colors.secondary },
-  statsNote: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 16, marginTop: spacing.xs, textAlign: isArabic ? "right" : "left" },
+  statsNote: { fontSize: 11, color: colors.onSurfaceVariant, lineHeight: 16, marginTop: spacing.xs, textAlign: isArabic ? "right" : "left" },
   });
 }

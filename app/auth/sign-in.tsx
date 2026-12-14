@@ -20,7 +20,6 @@ import { signInWithEmail, signInWithOAuth, type OAuthProvider } from "../../src/
 import { useAppLanguage, useIsArabic } from "../../src/lib/language";
 import { useT } from "../../src/lib/i18n";
 import { humanErrorMessage } from "../../src/components/humanError";
-import { StatusBar } from "expo-status-bar";
 
 /**
  * شاشة تسجيل الدخول — تطابق تصميم stitch_ (2).zip (code.html / screen.png):
@@ -132,7 +131,6 @@ export default function SignInScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="light" />
       <Image source={VILLA_IMAGE_URI} style={styles.imgFill} resizeMode="cover" />
       {/* سكرم متدرّج لضمان مقروئية النص فوق الصورة (كما في التصميم) */}
       <LinearGradient
@@ -182,7 +180,10 @@ export default function SignInScreen() {
 
           {/* الترحيب */}
           <View style={styles.welcome}>
-            <Text style={styles.welcomeTitle}>{t("signin.welcomeTitle")}</Text>
+            <Text style={styles.welcomeTitle}>
+              {t("signin.welcomePrefix")}
+              <Text style={styles.welcomeAccent}>{t("signin.brand")}</Text>
+            </Text>
             <Text style={styles.welcomeSubtitle}>{t("signin.welcomeSubtitle")}</Text>
           </View>
 
@@ -200,7 +201,6 @@ export default function SignInScreen() {
             </View>
           )}
           <View style={styles.card}>
-            <Text style={styles.fieldLabel}>{t("signin.identifierLabel")}</Text>
             <View style={styles.inputWrap}>
               <TextInput
                 value={identifier}
@@ -222,7 +222,6 @@ export default function SignInScreen() {
               </View>
             </View>
 
-            <Text style={styles.fieldLabel}>{t("signin.passwordLabel")}</Text>
             <View style={styles.inputWrap}>
               <TextInput
                 value={password}
@@ -239,7 +238,7 @@ export default function SignInScreen() {
                 onSubmitEditing={submit}
                 editable={!submitting && !oauthLoading}
               />
-              <Pressable style={styles.eyeButton} onPress={() => setPasswordVisible((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t(passwordVisible ? "signin.hidePassword" : "signin.showPassword")} accessibilityState={{ selected: passwordVisible }}>
+              <Pressable style={styles.inputIcon} onPress={() => setPasswordVisible((v) => !v)} hitSlop={10} accessibilityRole="button" accessibilityLabel={t(passwordVisible ? "signin.hidePassword" : "signin.showPassword")} accessibilityState={{ selected: passwordVisible }}>
                 <Ionicons
                   name={passwordVisible ? "eye-off-outline" : "eye-outline"}
                   size={17}
@@ -249,7 +248,7 @@ export default function SignInScreen() {
             </View>
 
             <View style={[styles.optionsRow, isEn && styles.rowLTR]}>
-              <Pressable style={[styles.rememberRow, isEn && styles.rowLTR]} onPress={() => setRememberMe((v) => !v)} accessibilityRole="checkbox" accessibilityLabel={t("signin.rememberMe")} accessibilityState={{ checked: rememberMe }}>
+              <Pressable style={[styles.rememberRow, isEn && styles.rowLTR]} onPress={() => setRememberMe((v) => !v)} hitSlop={8} accessibilityRole="checkbox" accessibilityLabel={t("signin.rememberMe")} accessibilityState={{ checked: rememberMe }}>
                 <Ionicons
                   name={rememberMe ? "checkbox" : "square-outline"}
                   size={16}
@@ -257,7 +256,7 @@ export default function SignInScreen() {
                 />
                 <Text style={styles.rememberText}>{t("signin.rememberMe")}</Text>
               </Pressable>
-              <Pressable style={styles.forgotButton} disabled={submitting || !!oauthLoading} onPress={() => router.push({ pathname: "/auth/forgot-password", params: identifier.includes("@") ? { email: identifier.trim() } : {} })} accessibilityRole="button" accessibilityLabel={t("signin.forgotPassword")}>
+              <Pressable hitSlop={8} disabled={submitting || !!oauthLoading} onPress={() => router.push({ pathname: "/auth/forgot-password", params: identifier.includes("@") ? { email: identifier.trim() } : {} })} accessibilityRole="button" accessibilityLabel={t("signin.forgotPassword")}>
                 <Text style={styles.forgotText}>{t("signin.forgotPassword")}</Text>
               </Pressable>
             </View>
@@ -268,7 +267,7 @@ export default function SignInScreen() {
               accessibilityRole="button"
               accessibilityLabel={t("signin.signIn")}
               accessibilityState={{ disabled: submitting || !!oauthLoading, busy: submitting }}
-              style={({ pressed }) => [pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }, (submitting || !!oauthLoading) && { opacity: 0.7 }]}>
+              style={({ pressed }) => pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }}>
               <LinearGradient
                 colors={[brand.gold, brand.goldBright, brand.gold]}
                 start={isEn ? { x: 0, y: 0 } : { x: 1, y: 0 }}
@@ -286,25 +285,26 @@ export default function SignInScreen() {
               </LinearGradient>
             </Pressable>
 
-            <View style={[styles.dividerRow, isEn && styles.rowLTR]}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>{t("signin.orVia")}</Text>
-              <View style={styles.dividerLine} />
-            </View>
+            {/* تسجيل عبر جوجل — مستطيل شفاف بعرض كامل أسفل زر الدخول داخل البطاقة */}
             <Pressable
-              style={({ pressed }) => [styles.googleFab, isEn && styles.rowLTR, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.googleFab, pressed && { opacity: 0.6 }]}
               onPress={() => continueWithOAuth("google")}
               disabled={!!oauthLoading || submitting}
               accessibilityRole="button"
               accessibilityLabel={t("signin.continueWithGoogle")}
               accessibilityState={{ disabled: !!oauthLoading || submitting, busy: !!oauthLoading }}
             >
-              {oauthLoading ? <ActivityIndicator color={brand.white90} /> : <><GoogleIcon /><Text style={styles.googleText}>{t("signin.continueWithGoogle")}</Text></>}
-            </Pressable>
-            <Pressable style={({ pressed }) => [styles.createAccountButton, pressed && { opacity: 0.7 }]} disabled={submitting || !!oauthLoading} onPress={() => router.push("/auth/sign-up")} accessibilityRole="button" accessibilityLabel={t("signin.createAccount")}>
-              <Text style={styles.footerText}>{t("signin.noAccount")}<Text style={styles.footerLink}>{t("signin.createAccount")}</Text></Text>
+              <GoogleIcon />
             </Pressable>
           </View>
+
+          {/* تسجيل حساب جديد */}
+          <Text style={styles.footerText}>
+            {t("signin.noAccount")}
+            <Text style={styles.footerLink} onPress={() => { if (!submitting && !oauthLoading) router.push("/auth/sign-up"); }}>
+              {t("signin.createAccount")}
+            </Text>
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -325,9 +325,9 @@ function createStyles(isArabic: boolean) {
   rowLTR: { flexDirection: "row" },
   content: {
     flexGrow: 1,
-    justifyContent: "flex-start",
+    justifyContent: "space-between",
     paddingHorizontal: 24,
-    gap: 20,
+    gap: 28,
   },
   topBar: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -335,9 +335,9 @@ function createStyles(isArabic: boolean) {
     justifyContent: "space-between",
   },
   circleButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: brand.black30,
     borderWidth: 1,
     borderColor: brand.white15,
@@ -360,16 +360,14 @@ function createStyles(isArabic: boolean) {
     height: 15,
   },
   brandName: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
     letterSpacing: 2,
     color: brand.goldBright,
   },
-  brandDivider: { fontSize: 12, color: brand.white80 },
-  brandAr: { fontSize: 13, fontWeight: "600", color: brand.white80 },
+  brandDivider: { fontSize: 11, color: brand.white80 },
+  brandAr: { fontSize: 11, fontWeight: "600", color: brand.white80 },
   langPill: {
-    minHeight: 44,
-    justifyContent: "center",
     backgroundColor: brand.black30,
     borderWidth: 1,
     borderColor: brand.white15,
@@ -377,20 +375,19 @@ function createStyles(isArabic: boolean) {
     paddingVertical: 6,
     borderRadius: 999,
   },
-  langText: { fontSize: 13, fontWeight: "600", color: brand.white80 },
+  langText: { fontSize: 11, fontWeight: "600", color: brand.white80 },
   welcome: { alignItems: "center", gap: 8, paddingHorizontal: 8 },
   welcomeTitle: {
-    fontSize: 28,
-    lineHeight: 38,
+    fontSize: 26,
     fontWeight: "700",
     color: "#fff",
     textAlign: "center",
   },
   welcomeAccent: { fontWeight: "800", color: brand.goldBright },
   welcomeSubtitle: {
-    fontSize: 14,
-    color: brand.white90,
-    lineHeight: 22,
+    fontSize: 12,
+    color: brand.white80,
+    lineHeight: 20,
     textAlign: "center",
     maxWidth: 300,
   },
@@ -426,17 +423,16 @@ function createStyles(isArabic: boolean) {
     elevation: 8,
   },
   inputWrap: { flexDirection: "row", alignItems: "center" },
-  fieldLabel: { fontSize: 14, fontWeight: "700", color: brand.white90, textAlign: isArabic ? "right" : "left" },
   input: {
     flex: 1,
-    height: 52,
+    height: 44,
     backgroundColor: brand.inputBg,
     borderWidth: 1,
     borderColor: brand.white15,
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingLeft: 40,
-    fontSize: 15,
+    fontSize: 12,
     fontWeight: "500",
     color: "#fff",
     textAlignVertical: "center",
@@ -446,18 +442,16 @@ function createStyles(isArabic: boolean) {
     left: 12,
     zIndex: 1,
   },
-  eyeButton: { position: "absolute", left: 0, zIndex: 1, width: 44, height: 52, alignItems: "center", justifyContent: "center" },
   optionsRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  rememberRow: { minHeight: 44, flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, paddingHorizontal: 4 },
-  forgotButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
-  rememberText: { fontSize: 13, color: brand.white80 },
-  forgotText: { fontSize: 13, color: brand.goldBright, fontWeight: "700" },
+  rememberRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6 },
+  rememberText: { fontSize: 11, color: brand.textMuted },
+  forgotText: { fontSize: 11, color: brand.goldBright, fontWeight: "600" },
   loginButton: {
-    height: 52,
+    height: 44,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
@@ -470,26 +464,20 @@ function createStyles(isArabic: boolean) {
     shadowOffset: { width: 0, height: 0 },
     elevation: 8,
   },
-  loginText: { fontSize: 16, fontWeight: "700", color: brand.bgMain },
-  dividerRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 10, marginTop: 4 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: brand.white15 },
-  dividerText: { fontSize: 13, color: brand.white80 },
-  googleText: { fontSize: 15, fontWeight: "600", color: brand.white90 },
-  createAccountButton: { minHeight: 48, alignItems: "center", justifyContent: "center" },
+  loginText: { fontSize: 12, fontWeight: "700", color: brand.bgMain },
   googleFab: {
     alignSelf: "stretch",
-    height: 52,
-    flexDirection: isArabic ? "row-reverse" : "row",
-    gap: 10,
+    height: 48,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: 10,
     borderWidth: 1,
     borderColor: brand.white15,
     backgroundColor: "transparent",
   },
   footerText: {
-    fontSize: 14,
+    fontSize: 12,
     color: brand.white80,
     textAlign: "center",
   },

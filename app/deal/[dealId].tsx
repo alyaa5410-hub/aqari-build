@@ -687,35 +687,6 @@ export default function DealDetailScreen() {
       >
         <Text style={styles.header}>{listing?.title || t("deal.detailTitle")}</Text>
 
-        {/* دليل الصفقات الحي — المطلوب من المستخدم الآن حسب دوره الفعلي في هذه الصفقة. */}
-        {guideRole && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>{t("dealguide.title")}</Text>
-            <DealFlowGuide deal={deal} role={guideRole} variant="compact" titleVerified={hasVerifiedTitle} depositHeld={buyerDepositHeld} onOpenFull={() => router.push("/deal-guide")} />
-          </View>
-        )}
-
-        {/* متابعة وتنفيذ (AQ-028): الخطوة القادمة + زر إجراء مباشر + تذكير الطرف الآخر. */}
-        {guideRole && (
-          <View style={styles.card}>
-            <FollowupPanel
-              deal={deal}
-              role={guideRole}
-              requirements={requirements}
-              progress={progress}
-              listingId={deal.listingId}
-              titleDocId={titleDoc?.id ?? null}
-              assignedLawyerId={lawyer?.lawyerId ?? null}
-              assignmentStatus={lawyer?.status ?? null}
-              conversationId={conversationId}
-              currentUserId={svc.currentUserId}
-              staffServices={staffServices}
-              refreshRequirements={() => load(true)}
-            />
-          </View>
-        )}
-
-
         {listing && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{t("deal.propertyTitle")}</Text>
@@ -788,6 +759,34 @@ export default function DealDetailScreen() {
             </View>
           )}
         </View>
+
+        {/* دليل الصفقات الحي — المطلوب من المستخدم الآن حسب دوره الفعلي في هذه الصفقة. */}
+        {guideRole && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{t("dealguide.title")}</Text>
+            <DealFlowGuide deal={deal} role={guideRole} variant="compact" titleVerified={hasVerifiedTitle} depositHeld={buyerDepositHeld} onOpenFull={() => router.push("/deal-guide")} />
+          </View>
+        )}
+
+        {/* متابعة وتنفيذ (AQ-028): الخطوة القادمة + زر إجراء مباشر + تذكير الطرف الآخر. */}
+        {guideRole && (
+          <View style={styles.card}>
+            <FollowupPanel
+              deal={deal}
+              role={guideRole}
+              requirements={requirements}
+              progress={progress}
+              listingId={deal.listingId}
+              titleDocId={titleDoc?.id ?? null}
+              assignedLawyerId={lawyer?.lawyerId ?? null}
+              assignmentStatus={lawyer?.status ?? null}
+              conversationId={conversationId}
+              currentUserId={svc.currentUserId}
+              staffServices={staffServices}
+              refreshRequirements={() => load(true)}
+            />
+          </View>
+        )}
 
         {/* طبقة المتطلبات: مَن يفعل ماذا، وما يمنع انتقال الصفقة — مبنية على منطق الخادم والمهل الحقيقية. */}
         {guideRole && (
@@ -1269,7 +1268,7 @@ function createStyles(isArabic: boolean) {
   amount: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   escrowStatus: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   moneyRow: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
-  offerActions: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, marginTop: spacing.sm },
+  offerActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   moneyLabel: { fontSize: 13, color: colors.onSurfaceVariant },
   moneyValue: { fontSize: 14, fontWeight: "600", color: colors.onSurface, textAlign: "left" },
   moneyHighlight: { color: colors.secondary, fontWeight: "800" },
@@ -1286,7 +1285,7 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
   },
   secondaryButtonText: { color: colors.secondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
-  witTypeRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm },
+  witTypeRow: { flexDirection: "row", gap: spacing.sm },
   witTypePill: {
     flex: 1,
     borderWidth: 1,

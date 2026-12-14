@@ -302,7 +302,7 @@ export default function ListingDocumentsScreen() {
 
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.background, paddingTop: spacing.md, paddingHorizontal: spacing.containerMargin, gap: spacing.lg },
+    screen: { flex: 1, backgroundColor: colors.background, paddingTop: 56, paddingHorizontal: spacing.containerMargin, gap: spacing.lg },
     content: { gap: spacing.lg, paddingBottom: spacing.xl },
     header: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left" },
     subtitle: { color: colors.onSurfaceVariant, fontSize: typography.bodyMd.fontSize, textAlign: isArabic ? "right" : "left" },

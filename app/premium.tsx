@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, Linking, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Pressable, Linking, TextInput } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -436,7 +436,6 @@ export default function PremiumScreen() {
           keyboardType="decimal-pad"
           value={paymentAmount}
           onChangeText={setPaymentAmount}
-          textAlign="left"
           placeholder="0"
           placeholderTextColor={colors.onSurfaceVariant}
         />
@@ -447,8 +446,8 @@ export default function PremiumScreen() {
         {paymentProof ? (
           <View style={styles.proofRow}>
             <Ionicons name="document-attach-outline" size={16} color={colors.secondary} />
-            <Text style={[styles.proofName, { textAlign: isArabic ? "right" : "left" }]} numberOfLines={1}>{t("premium.payAttached", { name: paymentProof.name })}</Text>
-            <Pressable onPress={() => setPaymentProof(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("premium.payAttachRemove")} style={{ minHeight: 44, justifyContent: "center" }}>
+            <Text style={styles.proofName} numberOfLines={1}>{t("premium.payAttached", { name: paymentProof.name })}</Text>
+            <Pressable onPress={() => setPaymentProof(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("premium.payAttachRemove")}>
               <Text style={styles.proofRemove}>{t("premium.payAttachRemove")}</Text>
             </Pressable>
           </View>
@@ -496,7 +495,14 @@ export default function PremiumScreen() {
     const isFree = plan.id === "free";
     const selectDisabled = plan.id === "lawyer" && (lawyerAccredPending || !lawyerAccredited);
     return (
-      <View style={[styles.planCard, isSelected && !isFree && styles.planCardActive]}>
+      <Pressable
+        style={[styles.planCard, isSelected && !isFree && styles.planCardActive]}
+        onPress={() => {
+          if (isFree || selectDisabled) return;
+          setSelectedPlan(plan.id);
+          setFlash(null);
+        }}
+      >
         {/* شريط لون الباقة: تمييز بصري بلا ادعاء «الأكثر شيوعًا» (لا بيانات تدعمه). */}
         <View style={[styles.accentBar, { backgroundColor: plan.accent }]} />
 
@@ -559,7 +565,7 @@ export default function PremiumScreen() {
         </View>
 
         {/* المدة المختارة التي يمنحها مدير المنصة عند الاعتماد — الحقائق لا الوعود. */}
-        {!isFree && isSelected ? <Text style={styles.grantedText}>{t("premium.grantedForDays", { days: selectedDurationDays })}</Text> : null}
+        {!isFree ? <Text style={styles.grantedText}>{t("premium.grantedForDays", { days: selectedDurationDays })}</Text> : null}
 
         {/* حد الإعلانات الفعلي حين تخصّه الباقة (المجاني من freeLimits، والمميز/المؤسسي غير محدود). */}
         {plan.id !== "lawyer" ? (
@@ -631,7 +637,7 @@ export default function PremiumScreen() {
             </Text>
           </Pressable>
         )}
-      </View>
+      </Pressable>
     );
   };
 
@@ -660,7 +666,8 @@ export default function PremiumScreen() {
     return (
       <View style={styles.compareCard}>
         <Text style={styles.compareTitle}>{t("premium.compare")}</Text>
-        <View style={styles.compareBlock}>
+        <ScrollView horizontal nestedScrollEnabled bounces={false} showsHorizontalScrollIndicator>
+          <View style={styles.compareBlock}>
             <View style={[styles.compareRow, styles.compareHeadRow]}>
               <Text style={[styles.compareCell, styles.compareCellFeature, styles.compareHeadCell]}>
                 {t("premium.compareFeature")}
@@ -695,7 +702,8 @@ export default function PremiumScreen() {
                 </View>
               );
             })}
-        </View>
+          </View>
+        </ScrollView>
         <Text style={styles.compareNote}>{t("premium.compareInclusive")}</Text>
         <Text style={styles.compareNote}>{t("premium.soonHint")}</Text>
       </View>
@@ -806,12 +814,7 @@ export default function PremiumScreen() {
         <BenefitRow icon="infinite" text={t("premium.benefit3")} />
       </View>
 
-      {loading ? (
-        <View style={styles.activeCard}>
-          <ActivityIndicator color={colors.secondary} />
-          <Text style={styles.activeSub}>{t("common.loading")}</Text>
-        </View>
-      ) : isPremium ? (
+      {loading ? null : isPremium ? (
         <View style={styles.activeCard}>
           <Ionicons name="checkmark-circle" size={32} color={colors.success} />
           <Text style={styles.activeText}>{isLifetime ? t("premium.activeLifetime") : t("premium.activeNow")}</Text>
@@ -908,7 +911,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     // أسفل الشاشة: يُضاف inset شريط النظام حتى لا يُقتطع آخر عنصر ( safezone ).
     content: { padding: spacing.containerMargin, paddingBottom: bottomInset + spacing.lg },
     header: { alignItems: "center", marginTop: spacing.lg, marginBottom: spacing.lg, gap: spacing.sm },
-    title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
+    title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface },
     subtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
     benefitsCard: {
       backgroundColor: colors.secondaryContainer,
@@ -919,7 +922,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     },
     benefitsTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", color: colors.onSecondaryContainer, textAlign: align },
     benefitRow: { flexDirection: dir, alignItems: "center", gap: spacing.sm },
-    benefitText: { fontSize: typography.bodyMd.fontSize, color: colors.onSecondaryContainer, flex: 1, textAlign: align },
+    benefitText: { fontSize: typography.bodyMd.fontSize, color: colors.onSecondaryContainer, flex: 1 },
 
     entryCard: {
       backgroundColor: colors.surfaceContainerLowest,
@@ -968,8 +971,6 @@ function createStyles(isArabic: boolean, bottomInset: number) {
 
     durRow: { flexDirection: dir, flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
     durChip: {
-      minHeight: 44,
-      justifyContent: "center",
       borderWidth: 1,
       borderColor: colors.outlineVariant,
       borderRadius: radius.full,
@@ -1006,7 +1007,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       paddingHorizontal: 6,
       paddingVertical: 1,
     },
-    soonChipText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+    soonChipText: { fontSize: 10, fontWeight: "700", color: colors.onSurfaceVariant },
 
     freePill: {
       borderRadius: radius.full,
@@ -1025,7 +1026,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       marginTop: spacing.xs,
     },
     pendingBoxText: { fontSize: 13, color: colors.onSecondaryContainer, textAlign: align, flex: 1, lineHeight: 20 },
-    pendingBoxHint: { fontSize: 12, color: colors.onSecondaryContainer, textAlign: align, lineHeight: 17 },
+    pendingBoxHint: { fontSize: 11, color: colors.onSecondaryContainer, textAlign: align, lineHeight: 17 },
 
     payBox: {
       borderWidth: 1,
@@ -1057,7 +1058,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       color: colors.onSurface,
       backgroundColor: colors.surface,
     },
-    payAmountHint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align, lineHeight: 17 },
+    payAmountHint: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: align, lineHeight: 17 },
     payMethod: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align },
     proofRow: {
       flexDirection: dir,
@@ -1071,7 +1072,6 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     proofRemove: { fontSize: 12, color: colors.error, fontWeight: "600" },
 
     selectBtn: {
-      minHeight: 48,
       flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
@@ -1088,7 +1088,6 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     selectBtnTextActive: { color: colors.onSecondary },
 
     compareToggle: {
-      minHeight: 48,
       flexDirection: dir,
       alignItems: "center",
       justifyContent: "center",
@@ -1110,15 +1109,15 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     },
     compareTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: align, marginBottom: spacing.xs },
     compareRow: { flexDirection: dir, alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHigh, paddingVertical: 6 },
-    compareCell: { fontSize: 12, lineHeight: 17, textAlign: "center" },
+    compareCell: { fontSize: 11, textAlign: "center" },
     compareCellFeature: { flex: 1, textAlign: align, color: colors.onSurface, paddingRight: isArabic ? 0 : 4, paddingLeft: isArabic ? 4 : 0 },
-    compareCellPlan: { width: 58, color: colors.onSurfaceVariant, fontWeight: "700" },
+    compareCellPlan: { width: 54, color: colors.onSurfaceVariant, fontWeight: "700" },
     compareSoon: { color: colors.outline, fontWeight: "600" },
     compareExcluded: { color: colors.outline },
     compareHeadCell: { fontWeight: "700", color: colors.onSurface },
     compareHeadRow: { borderBottomWidth: 1, borderBottomColor: colors.outlineVariant },
-    compareBlock: { width: "100%" },
-    compareNote: { fontSize: 13, lineHeight: 19, color: colors.onSurfaceVariant, textAlign: "center", marginTop: spacing.sm },
+    compareBlock: { minWidth: 440 },
+    compareNote: { fontSize: 11, color: colors.outline, textAlign: "center", marginTop: spacing.sm },
 
     howCard: {
       borderRadius: radius.lg,

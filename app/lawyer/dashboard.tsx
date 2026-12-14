@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ForwardChevron, ScreenState } from "../../src/components/ui";
+import { ForwardChevron } from "../../src/components/ui";
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -115,7 +115,7 @@ export default function LawyerDashboardScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ScreenState loading title={t("common.loading")} />
+        <ActivityIndicator color={colors.primary} />
       </View>
     );
   }
@@ -123,7 +123,10 @@ export default function LawyerDashboardScreen() {
   if (loadError) {
     return (
       <View style={styles.centered}>
-        <ScreenState icon="cloud-offline-outline" title={loadError} actionLabel={t("profile.tryAgain")} onAction={load} />
+        <Text style={styles.emptyText}>{loadError}</Text>
+        <Pressable style={styles.retryButton} onPress={load}>
+          <Text style={styles.retryButtonText}>{t("profile.tryAgain")}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -131,7 +134,8 @@ export default function LawyerDashboardScreen() {
   if (rows.length === 0) {
     return (
       <View style={styles.centered}>
-        <ScreenState icon="briefcase-outline" title={t("lawyerdash.empty")} actionLabel={t("profile.tryAgain")} onAction={load} />
+        <Ionicons name="briefcase-outline" size={32} color={colors.onSurfaceVariant} />
+        <Text style={styles.emptyText}>{t("lawyerdash.empty")}</Text>
       </View>
     );
   }
@@ -267,7 +271,7 @@ function createStyles(isArabic: boolean) {
   stage: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   status: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   actions: { gap: spacing.xs },
-  respondButton: { borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs, minHeight: 44, justifyContent: "center" },
+  respondButton: { borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
   acceptButton: { backgroundColor: colors.secondary },
   rejectButton: { backgroundColor: colors.error ?? "#B3261E" },
   respondButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13, textAlign: "center" },
@@ -280,7 +284,7 @@ function createStyles(isArabic: boolean) {
   verifyButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: 13 },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.sm,
+    marginTop: spacing.sm,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,

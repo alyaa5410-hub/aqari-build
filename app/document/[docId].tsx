@@ -354,7 +354,8 @@ export default function SecureDocumentScreen() {
       ) : error ? (
         <View style={styles.centerWrap}>
           <Ionicons name="lock-closed-outline" size={36} color={colors.onSurfaceVariant} />
-          <Text style={styles.centerTitle}>{t(docErrorKey(error))}</Text>
+          <Text style={styles.centerTitle}>{t("docview.loadFail")}</Text>
+          <Text style={styles.centerHint}>{t(docErrorKey(error))}</Text>
           <Pressable style={styles.primaryButton} onPress={reopen}>
             <Text style={styles.primaryButtonText}>{t("docview.reopen")}</Text>
           </Pressable>
@@ -588,8 +589,8 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     backButton: {
-      width: 44,
-      height: 44,
+      width: 36,
+      height: 36,
       borderRadius: radius.md,
       alignItems: "center",
       justifyContent: "center",
@@ -604,14 +605,14 @@ function createStyles(isArabic: boolean) {
       color: colors.onSurface,
       textAlign: isArabic ? "right" : "left",
     },
-    headerSpacer: { width: 44 },
-    expiry: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    headerSpacer: { width: 36 },
+    expiry: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     expiryUrgent: { color: colors.error, fontWeight: "700" },
     centerWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, paddingBottom: 80 },
     centerTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
     centerHint: { color: colors.onSurfaceVariant, fontSize: 13, textAlign: "center", maxWidth: 320 },
     docMeta: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-    docName: { flex: 1, fontSize: 13, color: colors.onSurface, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
+    docName: { flex: 1, fontSize: 13, color: colors.onSurface, fontWeight: "600" },
     docKind: { fontSize: 12, color: colors.onSurfaceVariant },
     docArea: {
       flex: 1,
@@ -622,7 +623,7 @@ function createStyles(isArabic: boolean) {
       overflow: "hidden",
       position: "relative",
     },
-    docImage: { width: "100%", height: "100%" },
+    docImage: { width: "100%", height: "100%", position: "absolute" },
     zoomScroll: { flex: 1 },
     zoomRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
     zoomButton: {
@@ -635,7 +636,7 @@ function createStyles(isArabic: boolean) {
       justifyContent: "center",
       paddingHorizontal: spacing.sm,
     },
-    zoomLabel: { color: colors.secondary, fontWeight: "700", fontSize: 13 },
+    zoomLabel: { color: colors.secondary, fontWeight: "700", fontSize: 12 },
     blurOverlay: {
       position: "absolute",
       top: 0,
@@ -656,7 +657,7 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
     },
-    shieldText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+    shieldText: { color: "#fff", fontSize: 11, fontWeight: "700" },
     revealButton: {
       position: "absolute",
       alignSelf: "center",

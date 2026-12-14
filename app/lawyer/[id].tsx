@@ -363,7 +363,7 @@ function createStyles(isArabic: boolean) {
       paddingVertical: 3,
       borderRadius: radius.full,
     },
-    badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+    badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
     premiumBadge: {
       flexDirection: "row",
       alignItems: "center",
@@ -373,8 +373,8 @@ function createStyles(isArabic: boolean) {
       paddingVertical: 3,
       borderRadius: radius.full,
     },
-    premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
-    memberSince: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 4 },
+    premiumBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onPrimary },
+    memberSince: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 4 },
     manageBar: {
       flexDirection: isArabic ? "row-reverse" : "row",
       justifyContent: "center",
@@ -392,11 +392,11 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: radius.full,
-      minHeight: 44,
+      minHeight: 36,
     },
     manageText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
     statsBar: {
-      flexDirection: isArabic ? "row-reverse" : "row",
+      flexDirection: "row",
       backgroundColor: colors.surfaceContainerLowest,
       borderRadius: radius.lg,
       marginHorizontal: spacing.containerMargin,
@@ -408,7 +408,7 @@ function createStyles(isArabic: boolean) {
     },
     stat: { flex: 1, alignItems: "center" },
     statNum: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.onSurface },
-    statLabel: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
+    statLabel: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 2, textAlign: "center" },
     statDivider: { width: 1, height: 28, backgroundColor: colors.surfaceContainerHighest },
     aboutCard: {
       marginHorizontal: spacing.containerMargin,
@@ -467,7 +467,7 @@ function createStyles(isArabic: boolean) {
     emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
     loadErrorText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: 0 },
     retryButton: {
-      minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.md,
+      marginTop: spacing.md,
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,

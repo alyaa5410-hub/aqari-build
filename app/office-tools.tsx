@@ -365,7 +365,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     },
     cardTitle: { fontSize: typography.bodyLg.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: align },
     bodyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: align },
-    metaText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: align },
+    metaText: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: align },
     emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
     label: { fontSize: typography.labelSm.fontSize, fontWeight: "600", color: colors.onSurfaceVariant, textAlign: align, marginTop: spacing.md },
     input: {
@@ -383,7 +383,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     memberText: { flex: 1 },
     memberName: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: align },
     removeBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
-    removeText: { fontSize: 13, fontWeight: "700", color: colors.error },
+    removeText: { fontSize: 12, fontWeight: "700", color: colors.error },
     statGrid: { flexDirection: dir, flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.sm },
     statBox: {
       flexGrow: 1,
@@ -395,7 +395,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
       gap: 2,
     },
     statValue: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface },
-    statLabel: { fontSize: 13, color: colors.onSurfaceVariant },
+    statLabel: { fontSize: 11, color: colors.onSurfaceVariant },
     chart: {
       flexDirection: "row",
       alignItems: "flex-end",

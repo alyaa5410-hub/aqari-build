@@ -358,7 +358,6 @@ export default function AccountSetupScreen() {
             {existingBankLast4 ? (
               <Text style={styles.hint}>{t("accountsetup.bankExisting", { last4: existingBankLast4 })}</Text>
             ) : null}
-            <Text style={styles.label}>{t("pays.bankNameField")}</Text>
             <TextInput
               value={bankName}
               onChangeText={setBankName}
@@ -367,7 +366,6 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankNameField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankAccountField")}</Text>
             <TextInput
               value={bankAccount}
               onChangeText={setBankAccount}
@@ -377,7 +375,6 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankAccountField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankHolderField")}</Text>
             <TextInput
               value={bankHolder}
               onChangeText={setBankHolder}
@@ -386,7 +383,6 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankHolderField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankIbanField")}</Text>
             <TextInput
               value={bankIban}
               onChangeText={(v) => setBankIban(v.toUpperCase())}
@@ -570,7 +566,7 @@ function createStyles(isArabic: boolean) {
   },
   hint: {
     fontFamily: fontFamily.regular,
-    fontSize: 12,
+    fontSize: 11,
     color: colors.onSurfaceVariant,
     textAlign: isArabic ? "right" : "left",
   },
@@ -591,7 +587,6 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     gap: 10,
     flex: 1,
-    minHeight: 44,
   },
   switchLabel: {
     fontFamily: fontFamily.semibold,

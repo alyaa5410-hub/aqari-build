@@ -541,20 +541,12 @@ export default function AddListingScreen() {
     [styles]
   );
 
-  const requiredDone = [title.trim(), price.trim(), city.trim(), district.trim(), areaSqm.trim(), pickedImages.length > 0 ? "x" : "", agreedToExclusive ? "x" : ""].filter(Boolean).length;
-  const progressPercent = Math.round((requiredDone / 7) * 100);
-
   if (checkingAgreement) return (<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={colors.primary} /></View>);
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.progressBox}>
-          <Text style={styles.progressText}>{t("addlisting.progress", { percent: progressPercent })}</Text>
-          <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progressPercent}%` }]} /></View>
-        </View>
         {draftRestored ? <Text style={styles.helperText}>{t("addlisting.draftRestored")}</Text> : null}
-        <Text style={styles.sectionTitle}>{t("addlisting.stepBasics")}</Text>
         <Field label={t("addlisting.titleLabel")}>
           <TextInput value={title} onChangeText={setTitle} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.titlePlaceholder")} placeholderTextColor={colors.outline} />
         </Field>
@@ -607,8 +599,7 @@ export default function AddListingScreen() {
         </View>
 
         <View style={styles.divider} />
-        <Text style={styles.sectionTitle}>{t("addlisting.stepLocation")}</Text>
-        <Text style={styles.sectionSubtitle}>{t("addlisting.exactLocationTitle")}</Text>
+        <Text style={styles.sectionTitle}>{t("addlisting.exactLocationTitle")}</Text>
         <Text style={styles.sectionSubtitle}>
           {t("addlisting.exactLocationSubtitle")}
         </Text>
@@ -673,8 +664,7 @@ export default function AddListingScreen() {
           {t("addlisting.coordsHelper")}
         </Text>
         <View style={styles.divider} />
-        <Text style={styles.sectionTitle}>{t("addlisting.stepDetails")}</Text>
-         <View style={styles.row}>
+        <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <Field label={t("addlisting.bedroomsLabel")}>
               <TextInput value={bedrooms} onChangeText={setBedrooms} keyboardType="numeric" style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder="0" placeholderTextColor={colors.outline} />
@@ -759,7 +749,7 @@ export default function AddListingScreen() {
               size={16}
               color={valuation.flag === "normal" ? colors.success : colors.error}
             />
-            <Text style={styles.valuationText}>{isArabic ? valuation.message : t("addlisting.priceConfirmMsg")}</Text>
+            <Text style={styles.valuationText}>{valuation.message}</Text>
           </View>
         )}
         {valuation?.flag === "insufficient_data" && (
@@ -782,6 +772,9 @@ export default function AddListingScreen() {
         <Field label={t("addlisting.imagesLabel", { max: MAX_IMAGES })}>
           {pickedImages.length > 0 && (
             <View style={styles.photoGrid}>
+              <Text style={styles.helperText}>
+                {pickedImages.length + "/" + MAX_IMAGES + " صور"}
+              </Text>
               {pickedImages.map((uri, i) => {
                 const isMain = i === mainImageIndex;
                 return (
@@ -808,7 +801,7 @@ export default function AddListingScreen() {
             </Pressable>
           )}
           <Text style={styles.helperText}>
-            {t("addlisting.photosCount", { count: pickedImages.length, max: MAX_IMAGES })}
+            {pickedImages.length + "/" + MAX_IMAGES + " صور"}
           </Text>
           <Text style={styles.helperText}>
             {t("addlisting.imagesHelper")}
@@ -820,8 +813,7 @@ export default function AddListingScreen() {
 
         <View style={styles.divider} />
 
-        <Text style={styles.sectionTitle}>{t("addlisting.stepPublish")}</Text>
-        <Text style={styles.sectionSubtitle}>{t("addlisting.exclusiveTitle")}</Text>
+        <Text style={styles.sectionTitle}>{t("addlisting.exclusiveTitle")}</Text>
         <Text style={styles.sectionSubtitle}>
           {t("addlisting.exclusiveSubtitle")}
         </Text>
@@ -957,7 +949,7 @@ function createStyles(isArabic: boolean) {
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingVertical: 2,
     color: "#fff",
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: "700",
     textAlign: "center",
   },
@@ -1026,10 +1018,6 @@ function createStyles(isArabic: boolean) {
     borderRadius: radius.full,
   },
   mapPreviewBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
-progressBox: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.surfaceContainerHighest },
-progressText: { fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-progressTrack: { height: 8, borderRadius: radius.full, backgroundColor: colors.surfaceContainerHigh, overflow: "hidden", flexDirection: isArabic ? "row-reverse" : "row" },
-progressFill: { height: "100%", borderRadius: radius.full, backgroundColor: colors.secondary },
 sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
 sectionSubtitle: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 20 },
 commissionPreview: { fontSize: typography.bodyMd.fontSize, color: colors.secondary, fontWeight: "600", textAlign: isArabic ? "right" : "left" },

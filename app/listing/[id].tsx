@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../../src/components/ui";
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking, Share, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import { thumbnailUrlFor } from "../../src/lib/offlineCore";
@@ -219,8 +218,8 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   const Stat = ({ icon, label }: { icon: keyof typeof Ionicons.glyphMap; label: string }) => {
     return (
       <View style={styles.statItem}>
-        <Ionicons name={icon} size={20} color={colors.secondary} />
         <Text style={styles.statLabel}>{label}</Text>
+        <Ionicons name={icon} size={18} color={colors.outline} />
       </View>
     );
   };
@@ -228,7 +227,7 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   if (loading) {
     return (
       <View style={styles.loadCenter}>
-        <ScreenState loading title={t("common.loading")} />
+        <ActivityIndicator color={colors.primary} />
       </View>
     );
   }
@@ -236,7 +235,10 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   if (loadError) {
     return (
       <View style={styles.loadCenter}>
-        <ScreenState icon="cloud-offline-outline" title={loadError} actionLabel={t("profile.tryAgain")} onAction={load} />
+        <Text style={styles.loadErrorText}>{loadError}</Text>
+        <Pressable style={styles.retryButton} onPress={load}>
+          <Text style={styles.retryButtonText}>{t("profile.tryAgain")}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -457,15 +459,6 @@ const openWhatsAppToOwner = async () => {
             <Ionicons name="image-outline" size={40} color={colors.onSurfaceVariant} />
           </View>
         )}
-        {listing.images.length > 0 ? (
-          <View style={styles.photoCounter}>
-            <Ionicons name="images-outline" size={14} color="#fff" />
-            <Text style={styles.photoCounterText}>{t("listing.photoCount", { current: Math.max(1, listing.images.indexOf(selectedImage ?? listing.coverImage ?? listing.images[0]) + 1), total: listing.images.length })}</Text>
-          </View>
-        ) : null}
-        <Pressable style={styles.shareButton} onPress={shareListing} accessibilityRole="button" accessibilityLabel={t("listing.share")}>
-          <Ionicons name="share-social-outline" size={20} color={colors.primary} />
-        </Pressable>
       </View>
       {cachedAt ? <CachedDataNotice savedAt={cachedAt} /> : null}
       {listing.images.length > 1 && (
@@ -518,21 +511,53 @@ const openWhatsAppToOwner = async () => {
         )}
 
         <View style={styles.titleRow}>
-          <Text style={styles.title}>{listing.title}</Text>
           <Text style={styles.price}>{formatPrice(listing.price, listing.currency)}</Text>
+          <Text style={styles.title}>{listing.title}</Text>
         </View>
 
         <View style={styles.locationRow}>
-          <Ionicons name="location-outline" size={18} color={colors.secondary} />
           <Text style={styles.locationText}>
             {t("listing.locationSubtitle", { city: listing.city, district: listing.district })}
           </Text>
+          <Ionicons name="location-outline" size={16} color={colors.outline} />
         </View>
+
+        {displayLocation && (
+          <View style={styles.mapCard}>
+            <View style={styles.mapCardHeader}>
+              <Ionicons name="location" size={16} color={colors.secondary} />
+              <Text style={styles.mapCardTitle}>{exactRevealed ? t("listing.mapTitle") : t("listing.mapApproxTitle")}</Text>
+            </View>
+            <LocationMap point={displayLocation} height={200} />
+            {exactRevealed && (
+            <View style={styles.mapActions}>
+              <Pressable
+                style={styles.mapButton}
+                onPress={() => Linking.openURL(mapPinUrl(displayLocation))}
+              >
+                <Ionicons name="map-outline" size={16} color={colors.onPrimary} />
+                <Text style={styles.mapButtonText}>{t("listing.mapFull")}</Text>
+              </Pressable>
+              {exactRevealed && (
+              <Pressable
+                style={[styles.mapButton, styles.mapButtonSecondary]}
+                onPress={() => Linking.openURL(directionsUrl(displayLocation))}
+              >
+                <Ionicons name="navigate-outline" size={16} color={colors.secondary} />
+                <Text style={[styles.mapButtonText, styles.mapButtonTextSecondary]}>{t("listing.mapDirections")}</Text>
+              </Pressable>
+              )}
+            </View>
+            )}
+            {!exactRevealed && <Text style={styles.locationText}>{t("listing.exactAfterViewing")}</Text>}
+          </View>
+        )}
+
 
         <View style={styles.statsRow}>
           <Stat icon="bed-outline" label={t("card.rooms", { n: listing.bedrooms })} />
           <Stat icon="water-outline" label={t("card.baths", { n: listing.bathrooms })} />
-          <Stat icon="scan-outline" label={t("listing.area", { n: listing.areaSqm })} />
+          <Stat icon="resize-outline" label={t("listing.area", { n: listing.areaSqm })} />
         </View>
 
         <View style={styles.divider} />
@@ -568,7 +593,12 @@ const openWhatsAppToOwner = async () => {
           <Pressable style={({ pressed }) => [styles.officeLinkRow, pressed && { opacity: 0.85 }]} onPress={() => router.push(`/office/${listing.officeId}`)} accessibilityRole="button" accessibilityLabel={t("listing.officePageLink")}>
             <Ionicons name="business-outline" size={16} color={colors.secondary} />
             <Text style={styles.officeLinkText}>{t("listing.officePageLink")}</Text>
-            <ForwardChevron size={14} color={colors.secondary} />
+            {officePremium && (
+              <View style={styles.officeBadge}>
+                <Text style={styles.officeBadgeText}>{t("card.trustedOffice")}</Text>
+              </View>
+            )}
+            <Ionicons name="chevron-back" size={14} color={colors.secondary} />
           </Pressable>
         )}
 
@@ -631,37 +661,6 @@ const openWhatsAppToOwner = async () => {
             {isOwnListing && listing.deedNumber && <Text style={styles.deedNumberText}>· {listing.deedNumber}</Text>}
           </View>
         )}
-        {displayLocation && (
-          <View style={styles.mapCard}>
-            <View style={styles.mapCardHeader}>
-              <Ionicons name="location" size={16} color={colors.secondary} />
-              <Text style={styles.mapCardTitle}>{exactRevealed ? t("listing.mapTitle") : t("listing.mapApproxTitle")}</Text>
-            </View>
-            <LocationMap point={displayLocation} height={200} />
-            {exactRevealed && (
-            <View style={styles.mapActions}>
-              <Pressable
-                style={styles.mapButton}
-                onPress={() => Linking.openURL(mapPinUrl(displayLocation))}
-              >
-                <Ionicons name="map-outline" size={16} color={colors.onPrimary} />
-                <Text style={styles.mapButtonText}>{t("listing.mapFull")}</Text>
-              </Pressable>
-              {exactRevealed && (
-              <Pressable
-                style={[styles.mapButton, styles.mapButtonSecondary]}
-                onPress={() => Linking.openURL(directionsUrl(displayLocation))}
-              >
-                <Ionicons name="navigate-outline" size={16} color={colors.secondary} />
-                <Text style={[styles.mapButtonText, styles.mapButtonTextSecondary]}>{t("listing.mapDirections")}</Text>
-              </Pressable>
-              )}
-            </View>
-            )}
-            {!exactRevealed && <Text style={styles.locationText}>{t("listing.exactAfterViewing")}</Text>}
-          </View>
-        )}
-
       </View>
 
     </ScrollView>
@@ -694,7 +693,7 @@ const openWhatsAppToOwner = async () => {
               </View>
               {whatsappNumber ? (
                 <Pressable style={({ pressed }) => [styles.whatsappButton, pressed && { opacity: 0.85 }]} onPress={openWhatsAppSupport} accessibilityRole="button" accessibilityLabel={t("listing.whatsappSupportButton")}>
-                  <Ionicons name="logo-whatsapp" size={20} color="#075E54" />
+                  <Ionicons name="logo-whatsapp" size={18} color="#fff" />
                   <Text style={styles.whatsappText}>{t("listing.whatsappSupportButton")}</Text>
                 </Pressable>
               ) : null}
@@ -707,19 +706,29 @@ const openWhatsAppToOwner = async () => {
           </View>
         ) : showWhatsappToOwner ? (
           <View style={styles.buyerActions}>
-            <PrimaryButton label={t("listing.startConversationButton")} onPress={startConversation} />
             <Pressable style={({ pressed }) => [styles.whatsappButton, pressed && { opacity: 0.85 }]} onPress={openWhatsAppToOwner} accessibilityRole="button" accessibilityLabel={t("listing.whatsappOwnerButton")}>
-              <Ionicons name="logo-whatsapp" size={20} color="#075E54" />
+              <Ionicons name="logo-whatsapp" size={18} color="#fff" />
               <Text style={styles.whatsappText}>{t("listing.whatsappOwnerButton")}</Text>
             </Pressable>
+            <PrimaryButton
+              label={t("listing.startConversationButton")}
+              onPress={startConversation}
+              variant="outline"
+              style={{ flex: 1 }}
+            />
           </View>
         ) : whatsappNumber ? (
           <View style={styles.buyerActions}>
-            <PrimaryButton label={t("listing.startConversationButton")} onPress={startConversation} />
             <Pressable style={({ pressed }) => [styles.whatsappButton, pressed && { opacity: 0.85 }]} onPress={openWhatsApp} accessibilityRole="button" accessibilityLabel={t("listing.whatsappButton")}>
-              <Ionicons name="logo-whatsapp" size={20} color="#075E54" />
+              <Ionicons name="logo-whatsapp" size={18} color="#fff" />
               <Text style={styles.whatsappText}>{t("listing.whatsappButton")}</Text>
             </Pressable>
+            <PrimaryButton
+              label={t("listing.startConversationButton")}
+              onPress={startConversation}
+              variant="outline"
+              style={{ flex: 1 }}
+            />
           </View>
         ) : (
           <PrimaryButton label={t("listing.startConversationButton")} onPress={startConversation} />
@@ -745,12 +754,12 @@ function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   photoCounter: { position: "absolute", bottom: spacing.sm, alignSelf: "center", flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, backgroundColor: "rgba(0,0,0,0.62)", borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6 },
-  photoCounterText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  photoCounterText: { color: "#fff", fontSize: 11, fontWeight: "700" },
   shareButton: { position: "absolute", top: spacing.sm, left: spacing.sm, width: 44, height: 44, borderRadius: radius.full, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.95)", borderWidth: 1, borderColor: colors.surfaceContainerHighest },
   loadCenter: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.lg },
   loadErrorText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
@@ -785,14 +794,14 @@ function createStyles(isArabic: boolean) {
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingVertical: 2,
   },
-  galleryCoverBadgeText: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  galleryCoverBadgeText: { color: "#fff", fontSize: 9, fontWeight: "700" },
   content: { padding: spacing.containerMargin, gap: spacing.md },
-  titleRow: { gap: spacing.xs },
-  title: { fontSize: typography.headlineLg.fontSize, lineHeight: 32, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
+  titleRow: { gap: 4 },
+  title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   price: { fontSize: typography.priceLg.fontSize, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   currency: { fontSize: 14, fontWeight: "400" },
   locationRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6 },
-  locationText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+  locationText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", flex: 1 },
   lockedNotice: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -816,7 +825,6 @@ function createStyles(isArabic: boolean) {
   mapActions: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm },
   mapButton: {
     flex: 1,
-    minHeight: 48,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
@@ -826,15 +834,15 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.primary,
   },
   mapButtonSecondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.secondary },
-  mapButtonText: { fontSize: 14, fontWeight: "700", color: colors.onPrimary, textAlign: "center" },
+  mapButtonText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
   mapButtonTextSecondary: { color: colors.secondary },
-  statsRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm },
-  statItem: { flex: 1, minHeight: 64, alignItems: "center", justifyContent: "center", gap: 4, padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.surfaceContainerHighest },
-  statLabel: { fontSize: 14, fontWeight: "600", color: colors.onSurface, textAlign: "center" },
+  statsRow: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", paddingVertical: spacing.sm },
+  statItem: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6 },
+  statLabel: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant },
   divider: { height: 1, backgroundColor: colors.surfaceContainerHighest },
   ownerRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm },
   ownerName: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
-  ownerSub: { fontSize: 13, lineHeight: 19, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+  ownerSub: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   expiredBanner: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -848,29 +856,28 @@ function createStyles(isArabic: boolean) {
   soldBannerText: { color: colors.onSecondaryContainer },
   durationRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, justifyContent: "center" },
   officeLinkRow: {
-    minHeight: 48,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceContainerLowest,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  officeLinkText: { flex: 1, fontSize: 14, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
+  officeLinkText: { fontSize: 13, fontWeight: "600", color: colors.secondary },
   officeBadge: {
     backgroundColor: colors.secondary,
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  officeBadgeText: { fontSize: 12, fontWeight: "700", color: "#fff" },
+  officeBadgeText: { fontSize: 10, fontWeight: "700", color: "#fff" },
   sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   description: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 24 },
   footer: {
-    paddingHorizontal: spacing.containerMargin,
-    paddingTop: spacing.md,
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: spacing.containerMargin,
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.surfaceContainerHighest,
@@ -885,18 +892,15 @@ function createStyles(isArabic: boolean) {
   ownListingNoticeText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant },
   buyerActions: { gap: spacing.sm },
   whatsappButton: {
-    minHeight: 52,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1.5,
-    borderColor: "#128C7E",
+    backgroundColor: "#25D366",
     borderRadius: radius.md,
-    paddingVertical: 12,
+    paddingVertical: 14,
   },
-  whatsappText: { color: "#075E54", fontWeight: "700", fontSize: typography.bodyMd.fontSize },
+  whatsappText: { color: "#fff", fontWeight: "700", fontSize: typography.bodyLg.fontSize },
   utilitiesRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.xs, flexWrap: "wrap" },
   utilityTag: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -908,9 +912,9 @@ function createStyles(isArabic: boolean) {
     paddingVertical: 4,
   },
   utilityTagText: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600" },
-  licenseText: { fontSize: 13, lineHeight: 19, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+  licenseText: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   deedRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs },
   deedText: { fontSize: 12, color: colors.secondary, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
-  deedNumberText: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+  deedNumberText: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   });
 }

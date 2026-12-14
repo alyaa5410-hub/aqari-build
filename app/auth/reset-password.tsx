@@ -225,9 +225,6 @@ function createStyles(isArabic: boolean) {
   eyeButton: { position: "absolute", left: 0, zIndex: 1, width: 44, height: 52, alignItems: "center", justifyContent: "center" },
   buttonDisabled: { opacity: 0.6 },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
-    alignSelf: "stretch",
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

@@ -257,7 +257,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
-  premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
+  premiumBadgeText: { fontSize: 10, fontWeight: "700", color: colors.onPrimary },
   label: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left", marginBottom: spacing.xs },
   hint: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: spacing.xs },
   input: {

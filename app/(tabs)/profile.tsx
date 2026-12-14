@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../../src/components/ui";
 import { View, Text, ScrollView, StyleSheet, Pressable, Switch, TextInput, Image } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
@@ -490,9 +489,7 @@ export default function ProfileScreen() {
           {(office?.logoUrl || profile?.avatarUrl) && !headerImageFailed ? (
             <Image source={{ uri: (office?.logoUrl || profile?.avatarUrl) as string }} style={[styles.avatar, styles.avatarRing]} onError={() => setHeaderImageFailed(true)} />
           ) : (
-            <View style={[styles.avatar, styles.avatarFallback]}>
-              <Ionicons name={office ? "business-outline" : "person-outline"} size={36} color={colors.onSurfaceVariant} />
-            </View>
+            <View style={[styles.avatar, styles.avatarFallback]} />
           )}
           <Text style={styles.name}>{office?.name || profile?.fullName || t("drawer.defaultName")}</Text>
           {office?.name && profile?.fullName && office.name !== profile.fullName ? (
@@ -652,7 +649,7 @@ export default function ProfileScreen() {
               onChangeText={setWhatsappDraft}
               style={styles.input}
               keyboardType="phone-pad"
-              placeholder="+000 000 0000"
+              placeholder="05xxxxxxxx"
               placeholderTextColor={colors.outline}
             />
             <View style={[styles.row, { borderBottomWidth: 0, gap: spacing.sm }]}>
@@ -940,55 +937,64 @@ export default function ProfileScreen() {
 
       {profile?.isAdmin && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/admin")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.adminPanel")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       {canWhatsapp && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/staff/whatsapp")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.whatsAppConsole")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/my-listings")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.myListings")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/deals")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.myDeals")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       {profile?.isLawyer && (
         <Pressable style={styles.linkRow} onPress={() => router.push("/lawyer/dashboard")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.lawyerDashboard")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       {office && (
         <Pressable style={styles.linkRow} onPress={() => router.push(`/office/${office.id}`)}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.viewMyOffice")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       )}
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/agreement")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.exclusiveAgreement")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/legal/privacy")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.privacyPolicy")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.linkRow} onPress={() => router.push("/legal/terms")}>
+          <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
+
           <Text style={styles.linkText}>{t("profile.terms")}</Text>
-          <ForwardChevron size={18} color={colors.onSurfaceVariant} />
       </Pressable>
 
       <Pressable style={styles.premiumRow} onPress={() => router.push("/premium")}>
@@ -1000,7 +1006,7 @@ export default function ProfileScreen() {
             ? t("profile.premiumActive")
             : t("profile.premium")}
         </Text>
-        <ForwardChevron size={16} color={colors.onSurfaceVariant} />
+        <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
       </Pressable>
 
       {hasRealSession && (
@@ -1090,9 +1096,9 @@ function createStyles(isArabic: boolean) {
   },
   trustItemLabel: { fontSize: 13, color: colors.onSurfaceVariant },
   trustItemEarned: { color: colors.onSurface, fontWeight: "600" },
-  linkRow: { minHeight: 56, flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.surfaceContainerHighest, backgroundColor: colors.surfaceContainerLowest },
-  linkText: { flex: 1, color: colors.onSurface, fontWeight: "600", fontSize: typography.bodyMd.fontSize, textAlign: isArabic ? "right" : "left" },
-  signOutRow: { minHeight: 52, flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  linkRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 4 },
+  linkText: { color: colors.secondary, fontWeight: "600", fontSize: typography.bodyMd.fontSize },
+  signOutRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", justifyContent: "center", gap: 6 },
   signOutText: { color: colors.error, fontWeight: "600", fontSize: typography.bodyMd.fontSize },
   deleteRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -1135,8 +1141,6 @@ function createStyles(isArabic: boolean) {
     rowGap: 6,
   },
   typeChip: {
-    minHeight: 44,
-    justifyContent: "center",
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.full,
@@ -1179,8 +1183,6 @@ function createStyles(isArabic: boolean) {
     textAlign: isArabic ? "right" : "left",
   },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
     marginHorizontal: spacing.md,
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
@@ -1189,7 +1191,7 @@ function createStyles(isArabic: boolean) {
   },
   primaryButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", alignSelf: "flex-start",
+    alignSelf: "flex-start",
     backgroundColor: colors.secondary,
     borderRadius: radius.full,
     paddingHorizontal: spacing.md,
@@ -1206,7 +1208,6 @@ function createStyles(isArabic: boolean) {
   },
   secondaryButtonText: { color: colors.secondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
   editOfficeButton: {
-    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 4,
@@ -1242,7 +1243,6 @@ function createStyles(isArabic: boolean) {
     borderColor: colors.surfaceContainerHighest,
     borderRadius: radius.md,
     paddingHorizontal: spacing.sm,
-    minHeight: 44,
     paddingVertical: 8,
   },
   officeImageButtonLocked: {
