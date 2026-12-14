@@ -2,22 +2,18 @@
   "expo": {
     "name": "سوق العقار الموحد (عقاري)",
     "slug": "aqari",
-    "owner": "adms96s-team",
     "scheme": "aqari",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
-    "assetBundlePatterns": [
-      "assets/**/*"
-    ],
+    "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.aqari.app"
+      "bundleIdentifier": "sa.aqari.app"
     },
     "android": {
-      "package": "com.aqari.app",
-      "googleServicesFile": "./google-services.json",
+      "package": "sa.aqari.app",
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -26,14 +22,14 @@
       }
     },
     "plugins": [
-      "expo-router",
-      [
-        "expo-location",
-        {
-          "locationWhenInUsePermission": "يستخدم التطبيق موقعك لتحديد إحداثيات العقار الذي تنشره بدقة."
-        }
-      ],
-      [
+    "expo-router",
+    [
+      "expo-location",
+      {
+        "locationWhenInUsePermission": "يستخدم التطبيق موقعك لتحديد إحداثيات العقار الذي تنشره بدقة."
+      }
+    ],
+[
         "expo-splash-screen",
         {
           "image": "./assets/splash.jpg",
@@ -47,29 +43,11 @@
             "backgroundColor": "#306799"
           }
         }
-      ],
-      [
-        "expo-notifications",
-        {
-          "icon": "./assets/icon.png",
-          "color": "#0d141c",
-          "defaultChannel": "default"
-        }
-      ],
-      "expo-image",
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "يستخدم التطبيق مكتبة الصور لرفع صور العقار والمستندات التي تختارها."
-        }
       ]
-    ],
+  ],
     "extra": {
       "router": {
         "origin": false
-      },
-      "eas": {
-        "projectId": "58aa8c0b-c480-4568-8e1a-3d77a730408e"
       }
     }
   }

@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ForwardChevron } from "../src/components/ui";
 import { View, Text, FlatList, StyleSheet, Pressable, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { PremiumAvatar } from "../src/components/PremiumAvatar";
 import { getDataService } from "../src/lib/dataService";
-import { isLifetimePremium, isCurrentlyFeatured } from "../src/lib/featured";
+import { isLifetimePremium } from "../src/lib/featured";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
 import type { OfficeDirectoryItem } from "../src/lib/officeRanking";
@@ -24,18 +23,13 @@ export default function OfficesScreen() {
   const styles = useMemo(() => createStyles(isArabic), [isArabic]);
   const [items, setItems] = useState<OfficeDirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
 
-  const [reloadNonce, setReloadNonce] = useState(0);
   useEffect(() => {
-    setLoading(true);
-    setLoadError(false);
     getDataService()
       .listOfficesDirectory()
       .then(setItems)
-      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  }, [reloadNonce]);
+  }, []);
 
   if (loading) {
     return (
@@ -57,30 +51,24 @@ export default function OfficesScreen() {
       ListEmptyComponent={
         <View style={styles.centered}>
           <Ionicons name="business-outline" size={34} color={colors.onSurfaceVariant} />
-          <Text style={styles.emptyText}>{loadError ? t("common.loadError") : t("offices.empty")}</Text>
-          {loadError && (
-            <Pressable style={styles.retryButton} onPress={() => setReloadNonce((n) => n + 1)} accessibilityRole="button">
-              <Text style={styles.retryButtonText}>{t("common.retry")}</Text>
-            </Pressable>
-          )}
+          <Text style={styles.emptyText}>{t("offices.empty")}</Text>
         </View>
       }
       renderItem={({ item }) => {
         const { office, rating, reviewCount } = item;
         const lifetime = isLifetimePremium(office.premiumUntil);
-        const premiumActive = office.isPremium && isCurrentlyFeatured(office.premiumUntil);
         return (
           <Pressable style={styles.card} onPress={() => router.push(`/office/${office.id}`)}>
             <View style={styles.cardHeader}>
               <PremiumAvatar
                 uri={office.logoUrl}
                 size={44}
-                premium={premiumActive}
+                premium={office.isPremium}
                 shape="rounded"
                 icon="business-outline"
               />
               <View style={{ flex: 1 }}>
-                <Text style={styles.name} numberOfLines={2}>
+                <Text style={styles.name} numberOfLines={1}>
                   {office.name}
                 </Text>
                 {office.directorName ? (
@@ -89,8 +77,8 @@ export default function OfficesScreen() {
                   </Text>
                 ) : null}
               </View>
-              {premiumActive && (
-                <View style={[styles.badge, styles.badgeShrink, lifetime && styles.badgeLifetime]}>
+              {office.isPremium && (
+                <View style={[styles.badge, lifetime && styles.badgeLifetime]}>
                   <Ionicons
                     name="checkmark-circle"
                     size={13}
@@ -137,7 +125,7 @@ export default function OfficesScreen() {
                 )}
                 <Text style={styles.statsText}> · {t("offices.reviewCount", { count: reviewCount })}</Text>
               </View>
-              <ForwardChevron size={16} color={colors.onSurfaceVariant} />
+              <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
             </View>
           </Pressable>
         );
@@ -173,7 +161,7 @@ function createStyles(isArabic: boolean) {
     paddingVertical: 4,
   },
   badgeLifetime: { backgroundColor: colors.secondary },
-  badgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  badgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   badgeTextLifetime: { color: colors.onSecondary ?? "#fff" },
   description: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   cityRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 4 },
@@ -183,8 +171,5 @@ function createStyles(isArabic: boolean) {
   stars: { flexDirection: "row" },
   statsText: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant },
   emptyText: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, textAlign: "center" },
-  retryButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.primary },
-  retryButtonText: { color: colors.onPrimary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
-  badgeShrink: { flexShrink: 1 },
   });
 }

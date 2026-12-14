@@ -9,7 +9,6 @@ import { notifyAlert } from "../../src/lib/dialogs";
 import type { LawyerVerification, Profile } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 const STATUS_LABEL: Record<string, { labelKey: string; color: string }> = {
   approved: { labelKey: "lawyerapply.statusApproved", color: colors.secondary },
@@ -40,7 +39,6 @@ export default function LawyerApplyScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [picking, setPicking] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
-  const [formMessageOk, setFormMessageOk] = useState(false);
 
   const [kind, setKind] = useState<"individual" | "firm">("individual");
   const [fullName, setFullName] = useState("");
@@ -116,17 +114,12 @@ export default function LawyerApplyScreen() {
     setPicking(true);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ["application/pdf", "image/jpeg", "image/png"],
+        type: ["application/pdf", "image/*"],
         copyToCacheDirectory: true,
         multiple: false,
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-      if (asset.size != null && asset.size > 10 * 1024 * 1024) {
-        setFormMessageOk(false);
-        setFormMessage(t("listingdoc.fileRejected"));
-        return;
-      }
       const mime = normalizeLegalDocMime(asset.uri, asset.mimeType, asset.name);
       const url = await svc.uploadLawyerDocument(asset.uri, mime);
       setLicenseImageUrl(url);
@@ -135,8 +128,7 @@ export default function LawyerApplyScreen() {
       setLicenseIsPdf(mime.toLowerCase() === "application/pdf");
       setFormMessage(null);
     } catch (e) {
-      setFormMessageOk(false);
-      setFormMessage(humanErrorMessage(e, t, t("lawyerapply.uploadFail")));
+      setFormMessage(e instanceof Error ? e.message : t("lawyerapply.uploadFail"));
     } finally {
       setPicking(false);
     }
@@ -158,15 +150,13 @@ export default function LawyerApplyScreen() {
         documents: documents.trim() || null,
       });
       setVerification(created);
-      setFormMessageOk(true);
       setFormMessage(t("lawyerapply.submittedMessage"));
       notifyAlert(
         t("common.opDone", { action: verification?.status === "rejected" ? t("profile.resubmitButton") : t("profile.submitRegButton") }),
         t("lawyerapply.submittedMessage")
       );
     } catch (e) {
-      const message = humanErrorMessage(e, t, t("lawyerapply.submitFail"));
-      setFormMessageOk(false);
+      const message = e instanceof Error ? e.message : t("lawyerapply.submitFail");
       setFormMessage(message);
     } finally {
       setSubmitting(false);
@@ -178,7 +168,7 @@ export default function LawyerApplyScreen() {
       const trimmed = s.trim();
       if (trimmed === "") return null;
       const n = Number(trimmed);
-      if (!Number.isFinite(n) || n <= 0) throw new Error(t("lawyerapply.feeInvalid"));
+      if (!Number.isFinite(n) || n < 0) throw new Error(t("lawyerapply.feeInvalid"));
       return n;
     };
     setSavingServices(true);
@@ -192,12 +182,10 @@ export default function LawyerApplyScreen() {
         verificationFee: toPositiveOrNull(servicesVerification),
         draftingFee: toPositiveOrNull(servicesDrafting),
       });
-      setFormMessageOk(true);
       setFormMessage(t("lawyerapply.servicesSavedMessage"));
       notifyAlert(t("common.opDone", { action: t("lawyerapply.saveServicesButton") }), t("lawyerapply.servicesSavedMessage"));
     } catch (e) {
-      setFormMessageOk(false);
-      setFormMessage(humanErrorMessage(e, t, t("lawyerapply.saveFail")));
+      setFormMessage(e instanceof Error ? e.message : t("lawyerapply.saveFail"));
     } finally {
       setSavingServices(false);
     }
@@ -226,9 +214,9 @@ export default function LawyerApplyScreen() {
   const statusStyle = status ? STATUS_LABEL[status] : null;
   const showForm = !verification || status === "rejected";
   const isIndividual = kind === "individual";
-  const missingRequired =
-    !licenseImageUrl ||
-    (isIndividual ? !fullName.trim() || !barNumber.trim() : !firmName.trim() || !licenseNumber.trim());
+  const missingRequired = isIndividual
+    ? !fullName.trim() || !barNumber.trim()
+    : !firmName.trim() || !licenseNumber.trim();
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
@@ -259,8 +247,7 @@ export default function LawyerApplyScreen() {
 
           <Text style={styles.fieldLabel}>{t("lawyerapply.bioLabel")}</Text>
           <TextInput
-            style={[styles.input, { minHeight: 72, textAlignVertical: "top" }]}
-            multiline
+            style={styles.input}
             value={servicesBio}
             onChangeText={setServicesBio}
             placeholder={t("lawyerapply.bioPlaceholder")}
@@ -306,9 +293,9 @@ export default function LawyerApplyScreen() {
             placeholderTextColor={colors.onSurfaceVariant}
           />
 
-          {formMessage ? <Text style={[styles.formMessage, formMessageOk && styles.formMessageOk]}>{formMessage}</Text> : null}
+          {formMessage ? <Text style={[styles.formMessage, styles.formMessageOk]}>{formMessage}</Text> : null}
 
-          <Pressable style={[styles.primaryButton, savingServices && styles.buttonDisabled]} onPress={saveServices} disabled={savingServices}>
+          <Pressable style={styles.primaryButton} onPress={saveServices} disabled={savingServices}>
             <Text style={styles.primaryButtonText}>{savingServices ? t("profile.saving") : t("lawyerapply.saveServicesButton")}</Text>
           </Pressable>
 
@@ -438,9 +425,9 @@ export default function LawyerApplyScreen() {
             placeholderTextColor={colors.onSurfaceVariant}
           />
 
-          {formMessage ? <Text style={[styles.formMessage, formMessageOk && styles.formMessageOk]}>{formMessage}</Text> : null}
+          {formMessage ? <Text style={[styles.formMessage, !status ? styles.formMessageOk : null]}>{formMessage}</Text> : null}
 
-          <Pressable style={[styles.primaryButton, (submitting || missingRequired) && styles.buttonDisabled]} onPress={submit} disabled={submitting || missingRequired}>
+          <Pressable style={styles.primaryButton} onPress={submit} disabled={submitting || missingRequired}>
             <Text style={styles.primaryButtonText}>
               {submitting ? t("lawyerapply.submitting") : status === "rejected" ? t("profile.resubmitButton") : t("profile.submitRegButton")}
             </Text>
@@ -495,7 +482,7 @@ export default function LawyerApplyScreen() {
 
   function formatDate(iso?: string | null): string {
     if (!iso) return "";
-    return new Date(iso).toLocaleDateString(isArabic ? "ar-SD-u-ca-gregory" : "en-GB", { year: "numeric", month: "long", day: "numeric" });
+    return new Date(iso).toLocaleDateString("ar", { year: "numeric", month: "long", day: "numeric" });
   }
 }
 
@@ -599,7 +586,6 @@ function createStyles(isArabic: boolean) {
     marginTop: spacing.xs,
   },
   primaryButtonText: { color: colors.onSecondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
-  buttonDisabled: { opacity: 0.45 },
   ghostButton: {
     borderWidth: 1,
     borderColor: colors.surfaceContainerHighest,

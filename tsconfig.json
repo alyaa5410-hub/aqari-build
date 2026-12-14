@@ -14,8 +14,6 @@
     "**/*.tsx"
   ],
   "exclude": [
-    "supabase",
-    "qa",
-    "playwright.config.ts"
+    "supabase"
   ]
 }

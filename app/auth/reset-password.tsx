@@ -7,7 +7,6 @@ import { getCurrentSession, updatePassword, signOut } from "../../src/lib/authSe
 import { supabase, isSupabaseConfigured } from "../../src/lib/supabaseClient";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 const MIN_LENGTH = 8;
 
@@ -31,8 +30,6 @@ export default function ResetPasswordScreen() {
   const [confirm, setConfirm] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [passwordVisible, setPasswordVisible] = useState(false);
-  const [confirmVisible, setConfirmVisible] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,7 +101,7 @@ export default function ResetPasswordScreen() {
       await signOut(); // يُنهي جلسة الاستعادة ليبدأ الدخول بالمعلومات الجديدة.
       router.replace("/auth/sign-in");
     } catch (e) {
-      setError(humanErrorMessage(e, t, t("reset.updateFail")));
+      setError(e instanceof Error ? e.message : t("reset.updateFail"));
     } finally {
       setSubmitting(false);
     }
@@ -113,12 +110,12 @@ export default function ResetPasswordScreen() {
   if (!ready) {
     return (
       <View style={styles.center}>
-        {!notice ? <ActivityIndicator color={colors.secondary} /> : null}
+        <ActivityIndicator color={colors.secondary} />
         {notice ? (
           <>
             <Ionicons name="link-outline" size={30} color={colors.onSurfaceVariant} />
             <Text style={styles.noticeText}>{notice}</Text>
-            <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/forgot-password")} accessibilityRole="button" accessibilityLabel={t("reset.requestNewLink")}>
+            <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/forgot-password")}>
               <Text style={styles.primaryButtonText}>{t("reset.requestNewLink")}</Text>
             </Pressable>
           </>
@@ -135,52 +132,39 @@ export default function ResetPasswordScreen() {
 
       <View>
         <Text style={styles.fieldLabel}>{t("reset.newPasswordLabel")}</Text>
-        <View style={styles.passwordWrap}>
-          <TextInput
-            value={password}
-            onChangeText={(v) => { setPassword(v); setError(null); }}
-            style={[styles.input, styles.passwordInput]}
-            textAlign={isArabic ? "right" : "left"}
-            secureTextEntry={!passwordVisible}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            editable={!submitting}
-            placeholder={t("reset.minLengthPlaceholder", { count: MIN_LENGTH })}
-            placeholderTextColor={colors.outline}
-            returnKeyType="next"
-          />
-          <Pressable style={styles.eyeButton} onPress={() => setPasswordVisible((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t(passwordVisible ? "signin.hidePassword" : "signin.showPassword")} accessibilityState={{ selected: passwordVisible }}>
-            <Ionicons name={passwordVisible ? "eye-off-outline" : "eye-outline"} size={18} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </View>
+        <TextInput
+          value={password}
+          onChangeText={setPassword}
+          style={styles.input}
+          textAlign={isArabic ? "right" : "left"}
+          secureTextEntry
+          autoComplete="new-password"
+          textContentType="newPassword"
+          editable={!submitting}
+          placeholder={t("reset.minLengthPlaceholder", { count: MIN_LENGTH })}
+          placeholderTextColor={colors.outline}
+        />
       </View>
 
       <View>
         <Text style={styles.fieldLabel}>{t("reset.confirmLabel")}</Text>
-        <View style={styles.passwordWrap}>
-          <TextInput
-            value={confirm}
-            onChangeText={(v) => { setConfirm(v); setError(null); }}
-            style={[styles.input, styles.passwordInput]}
-            textAlign={isArabic ? "right" : "left"}
-            secureTextEntry={!confirmVisible}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            editable={!submitting}
-            placeholder={t("reset.confirmPlaceholder")}
-            placeholderTextColor={colors.outline}
-            returnKeyType="done"
-            onSubmitEditing={submit}
-          />
-          <Pressable style={styles.eyeButton} onPress={() => setConfirmVisible((v) => !v)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t(confirmVisible ? "signin.hidePassword" : "signin.showPassword")} accessibilityState={{ selected: confirmVisible }}>
-            <Ionicons name={confirmVisible ? "eye-off-outline" : "eye-outline"} size={18} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </View>
+        <TextInput
+          value={confirm}
+          onChangeText={setConfirm}
+          style={styles.input}
+          textAlign={isArabic ? "right" : "left"}
+          secureTextEntry
+          autoComplete="new-password"
+          textContentType="newPassword"
+          editable={!submitting}
+          placeholder={t("reset.confirmPlaceholder")}
+          placeholderTextColor={colors.outline}
+        />
       </View>
 
-      {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <Pressable style={[styles.primaryButton, submitting && styles.buttonDisabled]} onPress={submit} disabled={submitting} accessibilityRole="button" accessibilityLabel={t("reset.saveButton")} accessibilityState={{ disabled: submitting, busy: submitting }}>
+      <Pressable style={styles.primaryButton} onPress={submit} disabled={submitting}>
         {submitting ? (
           <ActivityIndicator color={colors.onSecondary} />
         ) : (
@@ -220,14 +204,7 @@ function createStyles(isArabic: boolean) {
   },
   error: { color: colors.error, fontSize: 13, textAlign: isArabic ? "right" : "left" },
   hint: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: "center" },
-  passwordWrap: { flexDirection: "row", alignItems: "center" },
-  passwordInput: { flex: 1, paddingLeft: 44 },
-  eyeButton: { position: "absolute", left: 0, zIndex: 1, width: 44, height: 52, alignItems: "center", justifyContent: "center" },
-  buttonDisabled: { opacity: 0.6 },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
-    alignSelf: "stretch",
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

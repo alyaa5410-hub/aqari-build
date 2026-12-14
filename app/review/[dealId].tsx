@@ -9,7 +9,6 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { notifyAlert } from "../../src/lib/dialogs";
 import type { Deal, Listing } from "../../src/lib/types";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 /**
  * تقييم مكتب بعد إتمام صفقة فعلية — كل شروط الأهلية مفروضة خادميًا
@@ -28,14 +27,13 @@ export default function ReviewOfficeScreen() {
 
   const [deal, setDeal] = useState<Deal | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
-  const [rating, setRating] = useState(0);
+  const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!dealId) { setLoadError(t("common.loadError")); setLoading(false); return; }
+    if (!dealId) return;
     svc.getDeal(dealId).then(async (d) => {
       if (!d) {
         setLoading(false);
@@ -45,36 +43,35 @@ export default function ReviewOfficeScreen() {
       // ولا يسمح لصاحب المكتب بتقييم مكتبه (تقابلها شروط
       // fn_guard_office_review خادميًا: not_a_deal_participant + self_review_forbidden).
       if (svc.currentUserId !== d.buyerId && svc.currentUserId !== d.sellerId) {
-        notifyAlert(t("review.unauthorizedTitle"), t("review.unauthorizedMsg")); setLoadError(t("review.unauthorizedMsg"));
+        notifyAlert(t("review.unauthorizedTitle"), t("review.unauthorizedMsg"));
         setLoading(false);
         return;
       }
       const l = await svc.getListing(d.listingId);
       const existingReview = await svc.getOfficeReviewForDeal(d.id);
       if (existingReview) {
-        notifyAlert(t("review.alreadyTitle"), t("review.alreadyMsg")); setLoadError(t("review.alreadyMsg"));
+        notifyAlert(t("review.alreadyTitle"), t("review.alreadyMsg"));
         setLoading(false);
         return;
       }
       if (!l?.officeId) {
-        notifyAlert(t("review.noOfficeTitle"), t("review.noOfficeMsg")); setLoadError(t("review.noOfficeMsg"));
+        notifyAlert(t("review.noOfficeTitle"), t("review.noOfficeMsg"));
         setLoading(false);
         return;
       }
       const office = await svc.getOffice(l.officeId);
       if (office && office.ownerId === svc.currentUserId) {
-        notifyAlert(t("review.unauthorizedTitle"), t("review.selfReviewMsg")); setLoadError(t("review.selfReviewMsg"));
+        notifyAlert(t("review.unauthorizedTitle"), t("review.selfReviewMsg"));
         setLoading(false);
         return;
       }
       setDeal(d);
       setListing(l);
       setLoading(false);
-    }).catch(() => { setLoadError(t("common.loadError")); setLoading(false); });
+    });
   }, [dealId]);
 
   const submit = async () => {
-    if (rating < 1) { notifyAlert(t("review.pickRating"), t("review.pickRating")); return; }
     if (!deal || !listing?.officeId) return;
     setSubmitting(true);
     try {
@@ -88,7 +85,7 @@ export default function ReviewOfficeScreen() {
       notifyAlert(t("common.opDone", { action: t("review.submitButton") }), t("review.successMsg"));
       router.push(`/office/${listing.officeId}`);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("review.submitButton") }), humanErrorMessage(e, t, t("review.submitFailMsg")));
+      notifyAlert(t("common.opFail", { action: t("review.submitButton") }), e instanceof Error ? e.message : t("review.submitFailMsg"));
     } finally {
       setSubmitting(false);
     }
@@ -102,15 +99,7 @@ export default function ReviewOfficeScreen() {
     );
   }
 
-  if (!deal || !listing) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={32} color={colors.onSurfaceVariant} />
-        <Text style={styles.subtitle}>{loadError ?? t("common.loadError")}</Text>
-        <PrimaryButton label={t("common.back")} onPress={() => router.back()} />
-      </View>
-    );
-  }
+  if (!deal || !listing) return null;
 
   return (
     <View style={styles.screen}>
@@ -120,7 +109,7 @@ export default function ReviewOfficeScreen() {
 
         <View style={styles.starsRow}>
           {[1, 2, 3, 4, 5].map((n) => (
-            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${n}/5`} accessibilityState={{ selected: rating === n }} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6}>
               <Ionicons
                 name={n <= rating ? "star" : "star-outline"}
                 size={36}
@@ -138,7 +127,6 @@ export default function ReviewOfficeScreen() {
           style={styles.textArea}
           textAlign={isArabic ? "right" : "left"}
           multiline
-          maxLength={1000}
           numberOfLines={4}
         />
       </View>
@@ -153,7 +141,7 @@ export default function ReviewOfficeScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background, justifyContent: "space-between" },
-    centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
+    centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
     content: { padding: spacing.containerMargin, gap: spacing.sm },
     title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
     subtitle: { fontSize: typography.bodyLg.fontSize, textAlign: isArabic ? "right" : "left", color: colors.onSurfaceVariant },

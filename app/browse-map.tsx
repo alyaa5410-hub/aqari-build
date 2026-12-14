@@ -35,12 +35,7 @@ export default function BrowseMapScreen() {
   const params = useLocalSearchParams<{ purpose?: string }>();
   const [purpose, setPurpose] = useState<ListingPurpose>(params.purpose === "rent" ? "rent" : "sale");
   const [listings, setListings] = useState<Listing[]>([]);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
   const [locateTo, setLocateTo] = useState<{ lat: number; lng: number; nonce: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [locatedNow, setLocatedNow] = useState(false);
@@ -103,60 +98,23 @@ export default function BrowseMapScreen() {
     };
   }, [goBack]);
 
-  // دبابيس بصفحات خادمية حسب الغرض (50 في الصفحة) بدل كل الإعلانات؛
-  // «تحميل المزيد» في الأسفل يجلب الصفحة التالية عند وجودها.
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(false);
     getDataService()
-      .searchListingsPage({ purpose }, 0, 50)
-      .then((res) => {
-        if (cancelled) return;
-        setListings(res.listings);
-        setPage(0);
-        setHasMore(res.hasMore);
-        setSelectedListing(null);
-      })
-      .catch(() => { if (!cancelled) setLoadError(true); })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [purpose, reloadNonce]);
+      .listListings()
+      .then(setListings)
+      .finally(() => setLoading(false));
+  }, []);
 
-  const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const next = await getDataService().searchListingsPage({ purpose }, page + 1, 50);
-      setListings((prev) => {
-        const seen = new Set(prev.map((l) => l.id));
-        return [...prev, ...next.listings.filter((l) => !seen.has(l.id))];
-      });
-      setPage(next.page);
-      setHasMore(next.hasMore);
-    } catch {
-      // يبقى hasMore للمحاولة مجددًا.
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
-  const filteredListings = listings;
+  const filteredListings = useMemo(() => listings.filter((l) => l.purpose === purpose), [listings, purpose]);
 
   const pins = useMemo<MapListingPin[]>(
     () =>
       filteredListings
-        // الموقع الدقيق لا يظهر قبل حجز المعاينة — الدبابيس من المنطقة
-        // التقريبية فقط، وبلا بديل دقيق عند غيابها.
-        .filter((l) => isValidGeoPoint(l.approxLocation))
+        .filter((l) => isValidGeoPoint(l.exactLocation))
         .map((l) => ({
           id: l.id,
-          lat: l.approxLocation!.lat,
-          lng: l.approxLocation!.lng,
+          lat: l.exactLocation!.lat,
+          lng: l.exactLocation!.lng,
           title: l.title,
           priceLabel: formatPrice(l.price, l.currency),
           typeText: `${t(`type.${l.propertyType}`)} ${l.purpose === "sale" ? t("type.forSale") : t("type.forRent")}`,
@@ -178,14 +136,11 @@ export default function BrowseMapScreen() {
   const esriRef = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
   const satelliteTileUrl = esriSatellite;
   const refTileUrl = esriRef;
-  const layerLabels = useMemo(
-    () => ({
-      street: t("browsemap.modeStreet"),
-      satellite: t("browsemap.modeSatellite"),
-      hybrid: t("browsemap.modeHybrid"),
-    }),
-    [t]
-  );
+  const layerLabels = {
+    street: t("browsemap.modeStreet"),
+    satellite: t("browsemap.modeSatellite"),
+    hybrid: t("browsemap.modeHybrid"),
+  };
 
   if (loading) {
     return (
@@ -309,22 +264,10 @@ export default function BrowseMapScreen() {
           </Pressable>
         </View>
       )}
-      {loadError && (
-        <Pressable style={styles.errorBanner} onPress={() => setReloadNonce((n) => n + 1)} accessibilityRole="button">
-          <Ionicons name="cloud-offline-outline" size={16} color={colors.onErrorContainer} />
-          <Text style={styles.errorBannerText}>{t("common.loadError")} · {t("common.retry")}</Text>
-        </Pressable>
-      )}
       <View style={styles.footerNote}>
         <Text style={styles.footerNoteText}>
           {t("browsemap.onMap", { count: pins.length })}
           {withoutLocationCount > 0 ? ` — ${t("browsemap.withoutLocation", { count: withoutLocationCount })}` : ""}
-          {hasMore ? "  ·  " : ""}
-          {hasMore ? (
-            <Text onPress={loadMore} style={{ color: colors.primary, fontWeight: "700" }}>
-              {loadingMore ? t("common.loading") : t("common.loadMore")}
-            </Text>
-          ) : null}
         </Text>
       </View>
     </View>
@@ -338,8 +281,6 @@ function createStyles(isArabic: boolean) {
     purposeRow: {
       flexDirection: isArabic ? "row-reverse" : "row",
       gap: spacing.sm,
-      // مساحة لزر الرجوع العائم حتى لا يغطي زر الغرض الأول.
-      marginStart: 64,
       paddingHorizontal: spacing.containerMargin,
       paddingVertical: spacing.sm,
     },
@@ -348,8 +289,8 @@ backFloat: {
     top: 12,
     start: 12,
     zIndex: 20,
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: radius.full,
     backgroundColor: colors.surfaceContainerLowest,
     borderWidth: 1,
@@ -363,7 +304,8 @@ backFloat: {
     bottom: 52,
     end: 12,
     zIndex: 20,
-    width: 48, height: 48,
+    width: 42,
+    height: 42,
     borderRadius: radius.full,
     backgroundColor: colors.surfaceContainerLowest,
     borderWidth: 1,
@@ -388,36 +330,20 @@ backFloat: {
     borderColor: colors.outlineVariant,
     elevation: 4,
   },
-  locateStatusText: { fontSize: 13, fontWeight: "600", color: colors.onSurface },
+  locateStatusText: { fontSize: 12, fontWeight: "600", color: colors.onSurface },
   purposeButton: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    height: 48,
+    height: 40,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
   },
   purposeActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  purposeText: { fontSize: 14, fontWeight: "600", color: colors.onSurface },
+  purposeText: { fontSize: 13, fontWeight: "600", color: colors.onSurface },
   purposeTextActive: { color: colors.onPrimary },
-  errorBanner: {
-    position: "absolute",
-    top: 124,
-    start: spacing.containerMargin,
-    end: spacing.containerMargin,
-    zIndex: 26,
-    minHeight: 48,
-    flexDirection: isArabic ? "row-reverse" : "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.errorContainer,
-  },
-  errorBannerText: { fontSize: 13, fontWeight: "700", color: colors.onErrorContainer, textAlign: "center" },
   footerNote: {
     height: 40,
     justifyContent: "center",
@@ -425,7 +351,7 @@ backFloat: {
     borderTopWidth: 1,
     borderTopColor: colors.outlineVariant,
   },
-  footerNoteText: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center" },
+  footerNoteText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: "center" },
   previewCard: {
     position: "absolute",
     bottom: 48,
@@ -459,13 +385,13 @@ backFloat: {
   previewThumbEmpty: { alignItems: "center", justifyContent: "center" },
   previewInfo: { flex: 1, marginHorizontal: 12 },
   previewTitle: { fontSize: 14, fontWeight: "700", color: colors.onSurface },
-  previewSubtitle: { fontSize: 13, color: colors.onSurfaceVariant, marginTop: 2 },
+  previewSubtitle: { fontSize: 12, color: colors.onSurfaceVariant, marginTop: 2 },
   previewPrice: { fontSize: 14, fontWeight: "700", color: colors.primary, marginTop: 4 },
   previewAction: { alignItems: "center", gap: 2, maxWidth: 92 },
-  previewActionText: { fontSize: 13, fontWeight: "700", color: colors.primary },
+  previewActionText: { fontSize: 12, fontWeight: "700", color: colors.primary },
   previewClose: {
-    width: 44,
-    height: 44,
+    width: 32,
+    height: 32,
     marginEnd: 4,
     borderRadius: radius.full,
     backgroundColor: colors.surfaceContainer,

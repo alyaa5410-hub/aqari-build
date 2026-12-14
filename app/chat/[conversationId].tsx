@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
   FlatList,
   TextInput,
   Pressable,
-  StyleSheet, ActivityIndicator,
+  StyleSheet,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -15,7 +15,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { ChatBubble } from "../../src/components/ChatBubble";
 import { StageProgress } from "../../src/components/StageProgress";
-import { DealFlowGuide } from "../../src/components/DealFlowGuide";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { getDataService, CircumventionBlockedError, InvalidStageTransitionError } from "../../src/lib/dataService";
 import { getDisclosurePolicy } from "../../src/lib/gating";
@@ -23,23 +22,7 @@ import { formatPrice } from "../../src/lib/format";
 import type { Message, Deal, DealStage, Listing, LawyerAssignment, PropertyVerification, OfficeReview, LawyerReview } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { notifyAlert, confirmAndRun } from "../../src/lib/dialogs";
-import { subscribeToConversationMessages, subscribeToDeal } from "../../src/lib/realtime";
-import { mergeRealtimeMessage } from "../../src/lib/realtimePush";
-import { scanMessageForCircumvention } from "../../src/lib/contactFilter";
-import { fetchIsOnline, onNetworkBack } from "../../src/lib/network";
-import { localGet, localSet } from "../../src/lib/localStore";
-import {
-  enqueueOutbox,
-  dueOutboxMessages,
-  markOutboxAttempt,
-  resetOutboxMessage,
-  removeOutboxMessage,
-  parseOutbox,
-  serializeOutbox,
-  type OutboxMessage,
-} from "../../src/lib/offlineCore";
-import { humanErrorMessage } from "../../src/components/humanError";
+import { notifyAlert } from "../../src/lib/dialogs";
 
 export default function ChatScreen() {
   const { conversationId } = useLocalSearchParams<{ conversationId: string }>();
@@ -51,16 +34,9 @@ export default function ChatScreen() {
   const styles = useMemo(() => createStyles(isArabic), [isArabic]);
 
   const [messages, setMessages] = useState<Message[]>([]);
-  const [hasMoreOlder, setHasMoreOlder] = useState(false);
-  const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState("");
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [pending, setPending] = useState<OutboxMessage[]>([]);
-  const pendingRef = useRef<OutboxMessage[]>([]);
-  const flushingRef = useRef(false);
-  const outboxKey = conversationId ? `aqari:outbox:${svc.currentUserId}:${conversationId}` : null;
   const [deal, setDeal] = useState<Deal | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [lawyerAssignment, setLawyerAssignment] = useState<LawyerAssignment | null>(null);
@@ -72,10 +48,6 @@ export default function ChatScreen() {
   // هل المستخدم الحالي كادر منصة (verifier/auditor/…) أو أدمن؟ يفتح له توليد
   // العقد النهائي كما يسمح الخادم في fn_guard_deal_stage.
   const [isStaffOrAdmin, setIsStaffOrAdmin] = useState(false);
-  // منع النقر المزدوج على أفعال المرحلة (قبول/رفض/معاينة) أثناء التنفيذ.
-  const [stageBusy, setStageBusy] = useState(false);
-  const [messagesLoading, setMessagesLoading] = useState(true);
-  const [messagesError, setMessagesError] = useState<string | null>(null);
 
   // بوابة إلزامية: لا محادثة قبل قبول بند الحماية من الالتفاف (الطبقة 3)
   useFocusEffect(
@@ -143,19 +115,7 @@ export default function ChatScreen() {
   // بعد قبول العرض، يحتاج الطرفان معرفة حالة تعيين المحامي/توثيق العقار
   // لمتابعة الصفقة نحو دفع العربون — كانت هذه الحالة غير مقروءة إطلاقًا هنا.
   const refreshDealFlowState = useCallback(async () => {
-    if (conversationId) {
-      svc.listMessagesPage(conversationId).then((res) => {
-        setMessagesLoading(false); setMessagesError(null);
-        // أحدث صفحة فقط؛ الرسائل الأقدم المحمّلة سابقًا تبقى فوقها بلا تكرار.
-        setMessages((prev) => {
-          const freshIds = new Set(res.messages.map((m) => m.id));
-          const olderKept = prev.filter((m) => !freshIds.has(m.id) && m.createdAt < (res.messages[0]?.createdAt ?? ""));
-          return [...olderKept, ...res.messages];
-        });
-        setHasMoreOlder(res.hasMoreOlder);
-        setNextBefore((prev) => prev ?? res.nextBefore);
-      }).catch(() => { setMessagesLoading(false); setMessagesError(t("mylistings.genericError")); });
-    }
+    if (conversationId) svc.listMessages(conversationId).then(setMessages);
     if (!deal) return;
     const [l, la, ofr, lr, assigned] = await Promise.all([
       svc.getListing(deal.listingId),
@@ -181,103 +141,6 @@ export default function ChatScreen() {
     }, [refreshDealFlowState])
   );
 
-  // لحظي (المرحلة 4أ): رسائل الطرف الآخر تصل فورًا بلا إعادة فتح الشاشة،
-  // وتغيّر مرحلة الصفقة ينعكس على الأزرار/التقدم مباشرة. الدمج بلا تكرار
-  // مع رسالتي المرسلة محليًا، والتنظيف عند الخروج/تبديل المحادثة.
-  useEffect(() => {
-    if (!conversationId) return;
-    return subscribeToConversationMessages(conversationId, (incoming) => {
-      setMessages((prev) => mergeRealtimeMessage(prev, incoming, conversationId));
-    });
-  }, [conversationId]);
-
-  useEffect(() => {
-    if (!deal?.id) return;
-    return subscribeToDeal(deal.id, (updated) => {
-      setDeal((prev) => (prev && prev.id === updated.id ? updated : prev));
-    });
-  }, [deal?.id]);
-
-  const loadOlder = async () => {
-    if (!conversationId || loadingOlder || !hasMoreOlder || !nextBefore) return;
-    setLoadingOlder(true);
-    try {
-      const res = await svc.listMessagesPage(conversationId, { before: nextBefore });
-      setMessages((prev) => {
-        const seen = new Set(prev.map((m) => m.id));
-        return [...res.messages.filter((m) => !seen.has(m.id)), ...prev];
-      });
-      setHasMoreOlder(res.hasMoreOlder);
-      setNextBefore(res.nextBefore);
-    } catch {
-      // يبقى المؤشر للمحاولة مجددًا.
-    } finally {
-      setLoadingOlder(false);
-    }
-  };
-
-  // صف انتظار الرسائل (المرحلة 5): رسالة بلا شبكة تبقى ظاهرة بحالة
-  // «بانتظار الإرسال» وتُرسل عند عودة الشبكة. الفلترة تعمل قبل الصف
-  // (هنا) وبعده خادميًا (sendMessage) — لا تجاوز لضوابط التسريب.
-  const persistPending = useCallback(
-    (queue: OutboxMessage[]) => {
-      pendingRef.current = queue;
-      setPending(queue);
-      if (outboxKey) localSet(outboxKey, serializeOutbox(queue)).catch(() => {});
-    },
-    [outboxKey]
-  );
-
-  const flushOutbox = useCallback(async () => {
-    if (flushingRef.current || !conversationId) return;
-    if (!(await fetchIsOnline())) return;
-    flushingRef.current = true;
-    try {
-      for (const item of dueOutboxMessages(pendingRef.current)) {
-        try {
-          const msg = await svc.sendMessage(item.conversationId, item.senderId, item.body);
-          persistPending(removeOutboxMessage(pendingRef.current, item.clientId));
-          setMessages((prev) => mergeRealtimeMessage(prev, msg, conversationId));
-        } catch (e) {
-          if (e instanceof CircumventionBlockedError) {
-            persistPending(removeOutboxMessage(pendingRef.current, item.clientId));
-            setBlockedNotice(humanErrorMessage(e, t));
-          } else {
-            persistPending(markOutboxAttempt(pendingRef.current, item.clientId));
-          }
-        }
-      }
-    } finally {
-      flushingRef.current = false;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, persistPending]);
-
-  useEffect(() => {
-    if (!outboxKey) return;
-    let cancelled = false;
-    localGet(outboxKey)
-      .then((raw) => {
-        if (cancelled) return;
-        const queue = parseOutbox(raw);
-        pendingRef.current = queue;
-        setPending(queue);
-        flushOutbox();
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outboxKey]);
-
-  useEffect(() => onNetworkBack(() => flushOutbox()), [flushOutbox]);
-
-  useEffect(() => {
-    const timer = setInterval(() => flushOutbox(), 10_000);
-    return () => clearInterval(timer);
-  }, [flushOutbox]);
-
   const policy = getDisclosurePolicy(deal?.stage ?? "interested");
   // كانت الأزرار تظهر بنفس الشكل للمشتري والبائع معًا بلا أي تمييز للدور —
   // يعني البائع كان يشوف زر "تقديم عرض رسمي" على عقاره الخاص. الخادم يرفض
@@ -294,83 +157,34 @@ export default function ChatScreen() {
   );
 
   const send = async () => {
-    const body = draft.trim();
-    if (!body || !conversationId) return;
+    if (!draft.trim() || !conversationId) return;
+    // double-submit guard: a fast double tap used to send the message twice
     if (sending) return;
-    // الفلترة قبل أي صف انتظار: المحظور لا يُحفظ ولا يُرسل لاحقًا.
-    const scan = scanMessageForCircumvention(body);
-    if (scan.shouldBlock) {
-      setBlockedNotice(scan.userFacingMessage ?? t("chat.unexpectedError"));
-      return;
-    }
     setSending(true);
     setBlockedNotice(null);
-    const enqueue = () => {
-      const item: OutboxMessage = {
-        clientId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        conversationId,
-        senderId: svc.currentUserId,
-        body,
-        createdAt: Date.now(),
-        attempts: 0,
-        nextRetryAt: Date.now(),
-        status: "pending",
-      };
-      persistPending(enqueueOutbox(pendingRef.current, item));
-      setDraft("");
-    };
     try {
-      if (!(await fetchIsOnline())) {
-        enqueue();
-        return;
-      }
-      const msg = await svc.sendMessage(conversationId, svc.currentUserId, body);
-      setMessages((prev) => mergeRealtimeMessage(prev, msg, conversationId));
+      const msg = await svc.sendMessage(conversationId, svc.currentUserId, draft.trim());
+      setMessages((prev) => [...prev, msg]);
       setDraft("");
     } catch (e) {
       if (e instanceof CircumventionBlockedError) {
-        setBlockedNotice(humanErrorMessage(e, t));
+        setBlockedNotice(e.message);
       } else {
-        // فشل شبكة/خادم مؤقت: صف انتظار بدل فقدان الرسالة.
-        enqueue();
+        setBlockedNotice(t("chat.unexpectedError"));
       }
     } finally {
       setSending(false);
     }
   };
 
-  const retryPending = (clientId: string) => {
-    persistPending(resetOutboxMessage(pendingRef.current, clientId));
-    flushOutbox();
-  };
-
   const requestViewing = async () => {
-    if (!deal || stageBusy) return;
-    setStageBusy(true);
-    try {
-      const updated = await svc.advanceDealStage(deal.id, "viewing_requested" as DealStage);
-      setDeal(updated);
-      notifyAlert(t("chat.requestViewing"), t("ux.viewingSent"));
-    } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("chat.requestViewing") }), humanErrorMessage(e, t, t("ux.viewingFail")));
-    } finally {
-      setStageBusy(false);
-    }
-  };
-
-  const acceptOffer = () => {
-    if (!deal || stageBusy) return;
-    confirmAndRun(
-      t("ux.acceptOfferConfirmTitle"),
-      t("ux.acceptOfferConfirmMsg", { amount: deal.offerAmount ? formatPrice(deal.offerAmount, listing?.currency ?? "USD") : "—" }),
-      t("chat.acceptOffer"),
-      () => void doAcceptOffer()
-    );
-  };
-
-  const doAcceptOffer = async () => {
     if (!deal) return;
-    setStageBusy(true);
+    const updated = await svc.advanceDealStage(deal.id, "viewing_requested" as DealStage);
+    setDeal(updated);
+  };
+
+  const acceptOffer = async () => {
+    if (!deal) return;
     try {
       const updated = await svc.advanceDealStage(deal.id, "offer_accepted");
       setDeal(updated);
@@ -378,23 +192,15 @@ export default function ChatScreen() {
       notifyAlert(t("chat.acceptOfferDone"));
     } catch (e) {
       if (e instanceof InvalidStageTransitionError) {
-        notifyAlert(t("common.opFail", { action: t("chat.acceptOffer") }), humanErrorMessage(e, t));
+        notifyAlert(t("common.opFail", { action: t("chat.acceptOffer") }), e.message);
       } else {
         notifyAlert(t("common.opFail", { action: t("chat.acceptOffer") }), t("profile.tryAgain"));
       }
-    } finally {
-      setStageBusy(false);
     }
   };
 
-  const rejectOffer = () => {
-    if (!deal || stageBusy) return;
-    confirmAndRun(t("ux.rejectOfferConfirmTitle"), t("ux.rejectOfferConfirmMsg"), t("chat.rejectOffer"), () => void doRejectOffer());
-  };
-
-  const doRejectOffer = async () => {
+  const rejectOffer = async () => {
     if (!deal) return;
-    setStageBusy(true);
     try {
       const updated = await svc.advanceDealStage(deal.id, "offer_rejected");
       setDeal(updated);
@@ -402,22 +208,15 @@ export default function ChatScreen() {
       notifyAlert(t("chat.rejectOfferDone"));
     } catch (e) {
       if (e instanceof InvalidStageTransitionError) {
-        notifyAlert(t("common.opFail", { action: t("chat.rejectOffer") }), humanErrorMessage(e, t));
+        notifyAlert(t("common.opFail", { action: t("chat.rejectOffer") }), e.message);
       } else {
         notifyAlert(t("common.opFail", { action: t("chat.rejectOffer") }), t("profile.tryAgain"));
       }
-    } finally {
-      setStageBusy(false);
     }
   };
 
-  const confirmDeposit = () => {
-    if (!deal || stageBusy) return;
-    confirmAndRun(t("chat.confirmDeposit"), t("chat.confirmDeposit"), t("chat.confirmDeposit"), () => void doConfirmDeposit());
-  };
-  const doConfirmDeposit = async () => {
+  const confirmDeposit = async () => {
     if (!deal) return;
-    setStageBusy(true);
     try {
       const updated = await svc.advanceDealStage(deal.id, "deposit_paid");
       setDeal(updated);
@@ -426,28 +225,23 @@ export default function ChatScreen() {
     } catch (e) {
       // "missing_property_verification" يصل هنا كرسالة خادم خام إن حاول
       // المستخدم تجاوز الواجهة (مثال: نداء API مباشر) قبل اعتماد التوثيق.
-      notifyAlert(t("common.opFail", { action: t("chat.confirmDeposit") }), humanErrorMessage(e, t, t("chat.confirmDepositFail")));
-    } finally { setStageBusy(false); }
+      notifyAlert(t("common.opFail", { action: t("chat.confirmDeposit") }), e instanceof Error ? e.message : t("chat.confirmDepositFail"));
+    }
   };
 
-  const generateContract = () => {
-    if (!deal || stageBusy) return;
-    confirmAndRun(t("chat.generateContract"), t("chat.generateContract"), t("chat.generateContract"), () => void doGenerateContract());
-  };
-  const doGenerateContract = async () => {
+  const generateContract = async () => {
     if (!deal) return;
-    setStageBusy(true);
     try {
       const updated = await svc.advanceDealStage(deal.id, "contract_generated");
       setDeal(updated);
       refreshDealFlowState();
       notifyAlert(t("chat.generateContractDone"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("chat.generateContract") }), humanErrorMessage(e, t, t("chat.generateContractFail")));
-    } finally { setStageBusy(false); }
+      notifyAlert(t("common.opFail", { action: t("chat.generateContract") }), e instanceof Error ? e.message : t("chat.generateContractFail"));
+    }
   };
 
-  if (checkingAgreement) return (<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={colors.primary} /></View>);
+  if (checkingAgreement) return null;
 
   return (
     <KeyboardAvoidingView
@@ -457,14 +251,6 @@ export default function ChatScreen() {
     >
       <View style={styles.stageWrap}>
         <StageProgress stage={deal?.stage ?? "interested"} />
-        {deal && (isBuyer || isSeller) ? (
-          <DealFlowGuide
-            deal={deal}
-            role={isBuyer ? "buyer" : "seller"}
-            variant="banner"
-            titleVerified={verification?.status === "verified"}
-          />
-        ) : null}
       </View>
 
       <View style={styles.privacyBanner}>
@@ -479,56 +265,14 @@ export default function ChatScreen() {
         keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: spacing.containerMargin, gap: spacing.xs }}
         renderItem={({ item }) => <ChatBubble message={item} isOwn={item.senderId === svc.currentUserId} />}
-        ListHeaderComponent={
-          hasMoreOlder ? (
-            <Pressable onPress={loadOlder} hitSlop={8} style={{ alignItems: "center", paddingVertical: spacing.sm }}>
-              <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 13 }}>{t("chat.loadOlder")}</Text>
-            </Pressable>
-          ) : null
-        }
         ListEmptyComponent={
-          pending.length === 0 ? (
-            messagesLoading ? <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
-            : messagesError ? <Text style={styles.emptyText}>{messagesError}</Text>
-            : <Text style={styles.emptyText}>{t("chat.emptyStart")}</Text>
-          ) : null
-        }
-        ListFooterComponent={
-          pending.length > 0 ? (
-            <View>
-              {pending.map((item) => (
-                <View key={item.clientId}>
-                  <ChatBubble
-                    message={{
-                      id: item.clientId,
-                      conversationId: item.conversationId,
-                      senderId: item.senderId,
-                      body: item.body,
-                      createdAt: new Date(item.createdAt).toISOString(),
-                      flaggedForReview: false,
-                    }}
-                    isOwn
-                  />
-                  <View style={styles.pendingRow}>
-                    <Text style={styles.pendingText}>
-                      {item.status === "failed" ? t("chat.sendFailed") : t("chat.pendingSend")}
-                    </Text>
-                    {item.status === "failed" && (
-                      <Pressable onPress={() => retryPending(item.clientId)} hitSlop={8}>
-                        <Text style={styles.retryText}>{t("chat.retrySend")}</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : null
+          <Text style={styles.emptyText}>{t("chat.emptyStart")}</Text>
         }
       />
 
       {!policy.canSubmitOffer && isBuyer && (
         <View style={styles.actionsRow}>
-          <PrimaryButton label={t("chat.requestViewing")} onPress={requestViewing} variant="outline" loading={stageBusy} />
+          <PrimaryButton label={t("chat.requestViewing")} onPress={requestViewing} variant="outline" />
         </View>
       )}
 
@@ -558,8 +302,8 @@ export default function ChatScreen() {
               ? t("chat.buyerOffer", { amount: formatPrice(deal.offerAmount, listing?.currency ?? "USD") })
               : t("chat.formalOfferSubmitted")}
           </Text>
-          <PrimaryButton label={t("chat.acceptOffer")} onPress={acceptOffer} loading={stageBusy} />
-          <PrimaryButton label={t("chat.rejectOffer")} onPress={rejectOffer} variant="outline" disabled={stageBusy} />
+          <PrimaryButton label={t("chat.acceptOffer")} onPress={acceptOffer} />
+          <PrimaryButton label={t("chat.rejectOffer")} onPress={rejectOffer} variant="outline" />
         </View>
       )}
 
@@ -591,7 +335,7 @@ export default function ChatScreen() {
                   label={t("chat.payDeposit")}
                   onPress={() => deal && router.push(`/deal/payments/${deal.id}?from=chat&conversationId=${conversationId}`)}
                 />
-                <PrimaryButton label={t("chat.confirmDeposit")} onPress={confirmDeposit} variant="outline" loading={stageBusy} />
+                <PrimaryButton label={t("chat.confirmDeposit")} onPress={confirmDeposit} variant="outline" />
               </>
             ) : (
               <Text style={styles.statusText}>{t("chat.verifiedAwaitBuyerDeposit")}</Text>
@@ -622,7 +366,7 @@ export default function ChatScreen() {
             {deal.stage === "contract_generated" && t("chat.contractGeneratedStatus")}
           </Text>
           {deal.stage === "deposit_paid" && canGenerateContract && (
-            <PrimaryButton label={t("chat.generateContract")} onPress={generateContract} loading={stageBusy} />
+            <PrimaryButton label={t("chat.generateContract")} onPress={generateContract} />
           )}
           {listing?.officeId && !officeReview && (
             <PrimaryButton
@@ -641,12 +385,12 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {deal && deal.stage === "contract_generated" && (
+      {isSeller && deal && ["deposit_paid", "contract_generated"].includes(deal.stage) && (
         <View style={styles.actionsRow}>
-          <Text style={styles.statusText}>{t("chat.contractReadSignHint")}</Text>
+          <Text style={styles.statusText}>{t("chat.completeSellerReceiptHint")}</Text>
           <PrimaryButton
-            label={t("chat.contractReadSign")}
-            onPress={() => deal && router.push(`/contract/${deal.id}`)}
+            label={t("chat.completeSellerReceipt")}
+            onPress={() => deal && router.push(`/deal/payments/${deal.id}?from=chat&conversationId=${conversationId}`)}
           />
         </View>
       )}
@@ -667,15 +411,11 @@ export default function ChatScreen() {
 
       <View style={[styles.inputRow, { paddingBottom: insets.bottom + spacing.containerMargin }]}>
         <Pressable
-          style={({ pressed }) => [styles.sendButton, (sending || pressed) && { opacity: 0.6 }]}
+          style={[styles.sendButton, sending && { opacity: 0.5 }]}
           disabled={sending}
           onPress={send}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={t("chat.send")}
-          accessibilityState={{ disabled: sending, busy: sending }}
         >
-          <Ionicons name="send" size={20} color={colors.onPrimary} style={isArabic ? { transform: [{ scaleX: -1 }] } : undefined} />
+          <Ionicons name="send" size={18} color={colors.onPrimary} />
         </Pressable>
         <TextInput
           value={draft}
@@ -685,8 +425,6 @@ export default function ChatScreen() {
           style={styles.input}
           textAlign={isArabic ? "right" : "left"}
           multiline
-          maxLength={2000}
-          accessibilityLabel={t("chat.inputPlaceholder")}
         />
       </View>
     </KeyboardAvoidingView>
@@ -696,7 +434,7 @@ export default function ChatScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  stageWrap: { paddingHorizontal: spacing.containerMargin, paddingTop: spacing.sm, gap: spacing.sm },
+  stageWrap: { paddingHorizontal: spacing.containerMargin, paddingTop: spacing.sm },
   privacyBanner: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
@@ -707,11 +445,8 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.secondaryContainer,
     borderRadius: radius.DEFAULT,
   },
-  privacyBannerText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
+  privacyBannerText: { flex: 1, fontSize: 11, color: colors.onSecondaryContainer, textAlign: isArabic ? "right" : "left" },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant, marginTop: spacing.xl },
-  pendingRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 8, alignSelf: isArabic ? "flex-end" : "flex-start" },
-  pendingText: { fontSize: 12, color: colors.onSurfaceVariant },
-  retryText: { fontSize: 12, fontWeight: "700", color: colors.primary },
   actionsRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm, gap: spacing.xs },
   statusRow: { paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm },
   statusText: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", lineHeight: 18 },
@@ -726,9 +461,8 @@ function createStyles(isArabic: boolean) {
     backgroundColor: colors.errorContainer,
     borderRadius: radius.DEFAULT,
   },
-  blockedText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
+  blockedText: { flex: 1, fontSize: 12, color: colors.onErrorContainer, textAlign: isArabic ? "right" : "left" },
   reportLink: {
-    minHeight: 44,
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     justifyContent: "center",
@@ -736,7 +470,7 @@ function createStyles(isArabic: boolean) {
     marginHorizontal: spacing.containerMargin,
     marginBottom: spacing.sm,
   },
-  reportLinkText: { fontSize: 13, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
+  reportLinkText: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", textAlign: "center" },
   inputRow: {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "flex-end",
@@ -747,7 +481,6 @@ function createStyles(isArabic: boolean) {
   },
   input: {
     flex: 1,
-    minHeight: 48,
     maxHeight: 100,
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: radius.lg,
@@ -757,9 +490,9 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
   },
   sendButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",

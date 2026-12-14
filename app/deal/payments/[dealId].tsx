@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import QRCode from "react-native-qrcode-svg";
 import { colors, spacing, typography, radius } from "../../../src/theme/tokens";
+import { SignaturePad } from "../../../src/components/SignaturePad";
 import { getDataService } from "../../../src/lib/dataService";
 import type {
   BankAccountLite,
@@ -31,8 +32,6 @@ import { useIsArabic } from "../../../src/lib/language";
 import { buildBankQrPayload } from "../../../src/lib/bankQr";
 import { proofKindFromPath, type ProofKind } from "../../../src/lib/proofKind";
 import { confirmAndRun, notifyAlert } from "../../../src/lib/dialogs";
-import { humanErrorMessage } from "../../../src/components/humanError";
-import { rentRequiredHeld, rentSecurityAmount } from "../../../src/lib/rentTerms";
 
 const TXN_KIND_LABELS: Record<FinancialTxnKind, string> = {
   deposit: "admin.txnKind.deposit",
@@ -53,8 +52,6 @@ const TXN_STATUS_LABELS: Record<FinancialTransaction["status"], string> = {
   approved_for_release: "admin.txnStatus.approved_for_release",
   released: "admin.txnStatus.released",
   rejected: "admin.txnStatus.rejected",
-  expired: "admin.txnStatus.expired",
-  cancelled: "admin.txnStatus.cancelled",
   refund_pending: "admin.txnStatus.refund_pending",
   refunded: "admin.txnStatus.refunded",
   forfeit_pending: "admin.txnStatus.forfeit_pending",
@@ -118,14 +115,14 @@ export default function DealPaymentsScreen() {
   const [dealBanksFull, setDealBanksFull] = useState<BankAccountFullForDeal[]>([]);
   const [disputeReason, setDisputeReason] = useState("");
   const [disputeResolution, setDisputeResolution] = useState("");
+  const [sellerAck, setSellerAck] = useState<Record<string, string>>({});
   /** توقيع البائع المرسوم على إقراره لكل حركة — إلزامي قبل رفع الإيصال. */
+  const [sellerSig, setSellerSig] = useState<Record<string, string>>({});
   const [depositNote, setDepositNote] = useState<Record<string, string>>({});
-  const [bankRefs, setBankRefs] = useState<Record<string, string>>({});
   const [proofUrls, setProofUrls] = useState<Record<string, string | null>>({});
   const [proofKinds, setProofKinds] = useState<Record<string, ProofKind>>({});
   const [openProof, setOpenProof] = useState<string | null>(null);
   const [payoutReceipts, setPayoutReceipts] = useState<EscrowPayoutReceipt[]>([]);
-  const [signatures, setSignatures] = useState<{ role: string }[]>([]);
   const [payoutNote, setPayoutNote] = useState<Record<PayoutPayee, string>>({ seller: "", lawyer: "" });
 
   const myId = svc.currentUserId;
@@ -141,7 +138,6 @@ export default function DealPaymentsScreen() {
   const dealType = deal?.dealType ?? "sale";
   const currency = listing?.currency ?? "SDG";
   const buyableKinds: FinancialTxnKind[] = dealType === "rent" ? ["rent_security_deposit", "rent_advance"] : ["deposit", "purchase_price"];
-  useEffect(() => { if (!buyableKinds.includes(kind)) setKind(buyableKinds[0]); }, [dealType]); // eslint-disable-line react-hooks/exhaustive-deps
   const isAssignedLawyer = Boolean(lawyer && lawyer.status === "accepted" && lawyer.lawyerId === myId);
   const disputed = Boolean(deal && deal.disputeReason && !deal.disputeResolvedAt);
   // P1: لا يفتح المشتري الدفع قبل اعتماد توثيق العقار (مرآة fn_txn_create).
@@ -150,27 +146,17 @@ export default function DealPaymentsScreen() {
   // العربون المحفوظ (بيع): اعتماد المشغّل لا يُقدّم المرحلة تلقائيًا — نقل المرحلة
   // إلى deposit_paid يملكه المشتري وحده (fn_guard_deal_stage: wrong_role)، وبلا
   // هذا الزر تبقى الصفقة واقفة عند offer_accepted رغم اعتماد العربون إلى الأبد.
-  const depositHeld = useMemo(() => {
-    // بيع: عربون موثّق؛ إيجار: تأمين موثّق بكامله (أو مقدم الشهر الأول إن
-    // كان التأمين صفرًا) — مرآة بوابة الخادم (مرحلة 13).
-    const verifiedSum = (kind: FinancialTxnKind) =>
-      txns
-        .filter(
-          (t) =>
-            t.kind === kind &&
-            t.direction === "in" &&
-            !t.isVoid &&
-            (t.status === "verified" || t.status === "approved_for_release")
-        )
-        .reduce((sum, t) => sum + (t.amount ?? 0), 0);
-    if (deal?.dealType === "rent") {
-      const monthly = deal.offerAmount ?? 0;
-      return (deal.depositMonths ?? 0) > 0
-        ? verifiedSum("rent_security_deposit") >= rentSecurityAmount(monthly, deal.depositMonths)
-        : verifiedSum("rent_advance") >= monthly && monthly > 0;
-    }
-    return verifiedSum("deposit") > 0;
-  }, [txns, deal?.dealType, deal?.offerAmount, deal?.depositMonths]);
+  const depositHeld = useMemo(
+    () =>
+      txns.some(
+        (t) =>
+          t.kind === "deposit" &&
+          t.direction === "in" &&
+          !t.isVoid &&
+          (t.status === "verified" || t.status === "approved_for_release")
+      ),
+    [txns]
+  );
   const canConfirmDeposit = isBuyer && deal?.stage === "offer_accepted" && depositHeld;
 
   // ملخص الضمان (بيع): مجموع المال الوارد المحفوظ مقابل مبلغ العرض المقبول.
@@ -181,12 +167,8 @@ export default function DealPaymentsScreen() {
         .reduce((sum, t) => sum + (t.amount ?? 0), 0),
     [txns]
   );
-  const escrowRequired =
-    dealType === "rent"
-      ? rentRequiredHeld(deal?.offerAmount ?? 0, deal?.depositMonths)
-      : deal?.offerAmount ?? 0;
-  const escrowRemaining = Math.max(escrowRequired - escrowHeld, 0);
-  const escrowComplete = escrowRequired > 0 && escrowHeld >= escrowRequired;
+  const escrowRemaining = Math.max((deal?.offerAmount ?? 0) - escrowHeld, 0);
+  const escrowComplete = dealType === "sale" && (deal?.offerAmount ?? 0) > 0 && escrowHeld >= (deal?.offerAmount ?? 0);
 
   const loadCore = useCallback(
     async (asRefresh = false) => {
@@ -213,7 +195,7 @@ export default function DealPaymentsScreen() {
           setVerification(ver);
         }
       } catch (e) {
-        setError(humanErrorMessage(e, t, t("pays.loadFail")));
+        setError(e instanceof Error ? e.message : t("pays.loadFail"));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -260,7 +242,6 @@ export default function DealPaymentsScreen() {
         return [] as EscrowPayoutReceipt[];
       });
       setPayoutReceipts(receipts);
-      setSignatures(await svc.listContractSignatures(dealId).catch(() => []));
       if (isOperator) {
         const fullList = await svc.dealReceivingAccountsFull(dealId).catch(() => {
           flagged = true;
@@ -290,7 +271,7 @@ export default function DealPaymentsScreen() {
         notifyAlert(t("pays.createFail"), t("pays.proofViewUnavailable"));
       }
     } catch (e) {
-      notifyAlert(t("pays.createFail"), humanErrorMessage(e, t, t("pays.proofViewUnavailable")));
+      notifyAlert(t("pays.createFail"), e instanceof Error ? e.message : t("pays.proofViewUnavailable"));
     } finally {
       setProofBusy(null);
     }
@@ -304,10 +285,8 @@ export default function DealPaymentsScreen() {
       const url = await svc.getTransactionProofUrl(path);
       setProofUrls((prev) => ({ ...prev, [txn.id]: url }));
       setProofKinds((prev) => ({ ...prev, [txn.id]: proofKindFromPath(path) }));
-      if (url) setOpenProof(txn.id);
-      else notifyAlert(t("pays.createFail"), t("pays.proofViewUnavailable"));
     } catch (e) {
-      notifyAlert(t("pays.createFail"), humanErrorMessage(e, t, t("pays.proofViewUnavailable")));
+      notifyAlert(t("pays.createFail"), e instanceof Error ? e.message : t("pays.proofViewUnavailable"));
     } finally {
       setProofBusy(null);
     }
@@ -317,8 +296,6 @@ export default function DealPaymentsScreen() {
     (async () => {
       if (!dealId) return;
       await loadCore();
-      // طلب دفع منتهي المهلة لا يحبس الصفقة: يُكنس ذاتيًا عند فتح الشاشة.
-      await svc.expireMyStaleTransactions(dealId).catch(() => 0);
       await reloadFin().catch(() => undefined);
       setLoading(false);
     })();
@@ -336,7 +313,7 @@ export default function DealPaymentsScreen() {
       await reloadFin();
       notifyAlert(t("pays.opDone", { action: actionLabel }), doneMsg);
     } catch (e) {
-      notifyAlert(t("pays.opFail", { action: actionLabel }), humanErrorMessage(e, t));
+      notifyAlert(t("pays.opFail", { action: actionLabel }), e instanceof Error ? e.message : undefined);
     } finally {
       setBusy(null);
     }
@@ -360,7 +337,7 @@ export default function DealPaymentsScreen() {
       notifyAlert(t("pays.createFail"), t("pays.verificationRequired"));
       return;
     }
-    const numeric = Number(amount.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/٫/g, "."));
+    const numeric = Number(amount);
     if (!Number.isFinite(numeric) || numeric <= 0) {
       notifyAlert(t("pays.createFail"), t("pays.amountLabel", { currency }));
       return;
@@ -378,21 +355,6 @@ export default function DealPaymentsScreen() {
             amount: (existing.amount ?? 0).toLocaleString("en-US"),
             currency: existing.currency,
             priceKind: t(TXN_KIND_LABELS[priceKind]),
-          })
-        );
-        return;
-      }
-    }
-    if (dealType === "rent" && kind === "rent_security_deposit" && deal?.offerAmount != null && deal.offerAmount > 0) {
-      const securityCap = rentSecurityAmount(deal.offerAmount, deal.depositMonths);
-      if (numeric > securityCap) {
-        notifyAlert(
-          t("pays.createDepositRatioTitle"),
-          t("pays.rentSecurityCapMsg", {
-            cap: securityCap.toLocaleString("en-US"),
-            currency,
-            months: deal.depositMonths ?? 0,
-            offer: deal.offerAmount.toLocaleString("en-US"),
           })
         );
         return;
@@ -422,10 +384,6 @@ export default function DealPaymentsScreen() {
   };
 
   const pickProof = async (txnId: string) => {
-    if (!(bankRefs[txnId] ?? "").trim()) {
-      notifyAlert(t("pays.createFail"), t("pays.bankReferenceRequired"));
-      return;
-    }
     try {
       setProofBusy(txnId);
       const result = await DocumentPicker.getDocumentAsync({
@@ -433,16 +391,59 @@ export default function DealPaymentsScreen() {
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.canceled || !result.assets?.length) return; // إلغاء المستخدم ليس خطأ
+      if (result.canceled || !result.assets?.length) {
+        notifyAlert(t("pays.pickFail"), t("pays.pickFail"));
+        return;
+      }
       const asset = result.assets[0];
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
       const base64 = await fileToBase64(asset.uri);
-      await svc.storeTransactionProof(txnId, base64, mime, (bankRefs[txnId] ?? "").trim());
+      await svc.storeTransactionProof(txnId, base64, mime);
       await reloadFin();
       notifyAlert(t("pays.opDone", { action: t("pays.uploadProof") }), t("pays.proofDoneMsg"));
     } catch (e) {
-      notifyAlert(t("pays.opFail", { action: t("pays.uploadProof") }), humanErrorMessage(e, t, t("pays.pickFail")));
+      notifyAlert(t("pays.opFail", { action: t("pays.uploadProof") }), e instanceof Error ? e.message : t("pays.pickFail"));
+    } finally {
+      setProofBusy(null);
+    }
+  };
+
+  const pickSellerReceipt = async (txn: FinancialTransaction) => {
+    // نص الإقرار: ما كتبه البائع الآن، وإلا النص المسجَّل سابقًا (إعادة توقيع
+    // إقرار قائم — لا يُجبر البائع على إعادة كتابة نص محفوظ).
+    const ack = (sellerAck[txn.id] ?? "").trim() || (txn.sellerAckText ?? "").trim();
+    if (!ack) {
+      notifyAlert(t("pays.sellerReceiptTitle"), t("pays.sellerReceiptNeedsAck"));
+      return;
+    }
+    // الإقرار يجب أن يكون موقّعًا: نص بلا توقيع لا يثبت أن البائع هو المُقرّ،
+    // وهو شرط خادمي أيضًا (seller_receipt_signature_required).
+    const signature = (sellerSig[txn.id] ?? "").trim();
+    if (!signature) {
+      notifyAlert(t("pays.sellerReceiptTitle"), t("pays.sellerReceiptNeedsSignature"));
+      return;
+    }
+    try {
+      setProofBusy(`receipt:${txn.id}`);
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/pdf", "image/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.length) {
+        notifyAlert(t("pays.pickFail"), t("pays.pickFail"));
+        return;
+      }
+      const asset = result.assets[0];
+      const lower = (asset.name ?? asset.uri).toLowerCase();
+      const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+      const base64 = await fileToBase64(asset.uri);
+      await svc.storeSellerReceipt(txn.id, base64, ack, mime, signature);
+      await reloadFin();
+      notifyAlert(t("pays.opDone", { action: t("pays.sellerReceiptUpload") }), t("pays.sellerReceiptDoneMsg"));
+    } catch (e) {
+      notifyAlert(t("pays.opFail", { action: t("pays.sellerReceiptUpload") }), e instanceof Error ? e.message : t("pays.pickFail"));
     } finally {
       setProofBusy(null);
     }
@@ -456,7 +457,10 @@ export default function DealPaymentsScreen() {
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.canceled || !result.assets?.length) return; // إلغاء المستخدم ليس خطأ
+      if (result.canceled || !result.assets?.length) {
+        notifyAlert(t("pays.pickFail"), t("pays.pickFail"));
+        return;
+      }
       const asset = result.assets[0];
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
@@ -465,7 +469,7 @@ export default function DealPaymentsScreen() {
       await reloadFin();
       notifyAlert(t("pays.opDone", { action: t("pays.depositSentAction") }), t("pays.depositSentDoneMsg"));
     } catch (e) {
-      notifyAlert(t("pays.opFail", { action: t("pays.depositSentAction") }), humanErrorMessage(e, t, t("pays.pickFail")));
+      notifyAlert(t("pays.opFail", { action: t("pays.depositSentAction") }), e instanceof Error ? e.message : t("pays.pickFail"));
     } finally {
       setProofBusy(null);
     }
@@ -482,7 +486,7 @@ export default function DealPaymentsScreen() {
       if (url) setOpenProof(key);
       else notifyAlert(t("pays.createFail"), t("pays.proofViewUnavailable"));
     } catch (e) {
-      notifyAlert(t("pays.createFail"), humanErrorMessage(e, t, t("pays.proofViewUnavailable")));
+      notifyAlert(t("pays.createFail"), e instanceof Error ? e.message : t("pays.proofViewUnavailable"));
     } finally {
       setProofBusy(null);
     }
@@ -496,7 +500,10 @@ export default function DealPaymentsScreen() {
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.canceled || !result.assets?.length) return; // إلغاء المستخدم ليس خطأ
+      if (result.canceled || !result.assets?.length) {
+        notifyAlert(t("pays.pickFail"), t("pays.pickFail"));
+        return;
+      }
       const asset = result.assets[0];
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
@@ -505,7 +512,7 @@ export default function DealPaymentsScreen() {
       await reloadFin();
       notifyAlert(t("pays.opDone", { action: t("pays.payoutAction") }), t("pays.payoutDoneMsg"));
     } catch (e) {
-      notifyAlert(t("pays.opFail", { action: t("pays.payoutAction") }), humanErrorMessage(e, t, t("pays.pickFail")));
+      notifyAlert(t("pays.opFail", { action: t("pays.payoutAction") }), e instanceof Error ? e.message : t("pays.pickFail"));
     } finally {
       setProofBusy(null);
     }
@@ -543,13 +550,12 @@ export default function DealPaymentsScreen() {
       notifyAlert(t("pays.createFail"), t("pays.disputeReasonNeeded"));
       return;
     }
-    confirmAndRun(t("ux.disputeConfirmTitle"), t("ux.disputeConfirmMsg"), t("pays.disputeRaiseButton"), () =>
     void runBusy(
       "raiseDispute",
       () => svc.raiseDealDispute(deal!.id, reason),
       t("pays.disputeRaiseButton"),
       t("pays.disputeRaisedMsg")
-    ));
+    );
   };
 
   const resolveDispute = () => {
@@ -602,6 +608,47 @@ export default function DealPaymentsScreen() {
           </View>
         ) : null}
 
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{t("pays.disputeCardTitle")}</Text>
+          {!disputed && (isBuyer || isSeller || isOperator) && (
+            <>
+              <TextInput
+                style={styles.input}
+                placeholder={t("pays.disputeReasonPlaceholder")}
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={disputeReason}
+                onChangeText={setDisputeReason}
+                multiline
+              />
+              <Pressable style={[styles.rejectButton, busy != null && styles.disabled]} onPress={raiseDispute} disabled={busy != null}>
+                <Text style={styles.rejectButtonText}>{busy === "raiseDispute" ? "…" : t("pays.disputeRaiseButton")}</Text>
+              </Pressable>
+            </>
+          )}
+          {disputed && (
+            <>
+              <Text style={styles.disputedText}>{t("pays.disputedNotice")}</Text>
+              {deal?.disputeReason ? <Text style={styles.hint}>{deal.disputeReason}</Text> : null}
+              {isOperator && (
+                <>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={t("pays.disputeResolutionPlaceholder")}
+                    placeholderTextColor={colors.onSurfaceVariant}
+                    value={disputeResolution}
+                    onChangeText={setDisputeResolution}
+                    multiline
+                  />
+                  <Pressable style={[styles.primaryButton, busy != null && styles.disabled]} onPress={resolveDispute} disabled={busy != null}>
+                    <Text style={styles.primaryButtonText}>{busy === "resolveDispute" ? "…" : t("pays.disputeResolveButton")}</Text>
+                  </Pressable>
+                </>
+              )}
+            </>
+          )}
+          {!disputed && !isBuyer && !isSeller && !isOperator && <Text style={styles.hint}>{t("pays.disputeInfo")}</Text>}
+        </View>
+
         {canConfirmDeposit && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{t("pays.confirmDepositTitle")}</Text>
@@ -652,12 +699,7 @@ export default function DealPaymentsScreen() {
               </>
             )}
 
-            {!["offer_accepted", "deposit_paid", "contract_generated"].includes(deal.stage) ? (
-              <View style={styles.txnCard}>
-                <Text style={styles.cardTitle}>{t("pays.createTitle")}</Text>
-                <Text style={styles.hint}>{t("pays.verificationGateBody")}</Text>
-              </View>
-            ) : !titleVerified ? (
+            {!titleVerified ? (
               <View style={styles.txnCard}>
                 <Text style={styles.cardTitle}>{t("pays.verificationGateTitle")}</Text>
                 <Text style={styles.hint}>{t("pays.verificationGateBody")}</Text>
@@ -666,16 +708,6 @@ export default function DealPaymentsScreen() {
             <View style={styles.txnCard}>
               <Text style={styles.cardTitle}>{t("pays.createTitle")}</Text>
               <Text style={styles.hint}>{t("pays.createExplainShort")}</Text>
-              {dealType === "rent" && deal?.offerAmount != null && deal.offerAmount > 0 && (
-                <Text style={styles.hint}>
-                  {t("pays.rentSecurityCapMsg", {
-                    cap: rentSecurityAmount(deal.offerAmount, deal.depositMonths).toLocaleString("en-US"),
-                    currency,
-                    months: deal.depositMonths ?? 0,
-                    offer: deal.offerAmount.toLocaleString("en-US"),
-                  })}
-                </Text>
-              )}
               {dealType === "sale" &&
                 deal?.offerAmount != null &&
                 deal.offerAmount > 0 && (
@@ -763,20 +795,13 @@ export default function DealPaymentsScreen() {
           </View>
         )}
 
-        {(
+        {dealType === "sale" && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{t("pays.escrowSummaryTitle")}</Text>
             {deal?.offerAmount != null ? (
               <>
                 <Text style={styles.bankLine}>
-                  {dealType === "rent"
-                    ? t("pays.rentEscrowOffer", {
-                        amount: (deal.offerAmount ?? 0).toLocaleString("en-US"),
-                        currency,
-                        security: rentSecurityAmount(deal.offerAmount ?? 0, deal.depositMonths).toLocaleString("en-US"),
-                        required: escrowRequired.toLocaleString("en-US"),
-                      })
-                    : t("pays.escrowOffer", { amount: (deal.offerAmount ?? 0).toLocaleString("en-US"), currency })}
+                  {t("pays.escrowOffer", { amount: (deal.offerAmount ?? 0).toLocaleString("en-US"), currency })}
                 </Text>
                 <Text style={styles.bankLine}>
                   {t("pays.escrowHeld", { amount: escrowHeld.toLocaleString("en-US"), currency })}
@@ -832,7 +857,7 @@ export default function DealPaymentsScreen() {
           </View>
         )}
 
-        {false && isOperator && (() => {
+        {isOperator && (() => {
           const heldDeposits = txns.filter(
             (t) =>
               t.kind === "deposit" &&
@@ -895,13 +920,6 @@ export default function DealPaymentsScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{t("pays.payoutTitle")}</Text>
             <Text style={styles.hint}>{t("pays.payoutHint")}</Text>
-            {!(
-              signatures.some((x) => x.role === "buyer") &&
-              signatures.some((x) => x.role === "seller") &&
-              (!(lawyer && lawyer.status === "accepted") || signatures.some((x) => x.role === "lawyer"))
-            ) ? (
-              <Text style={styles.hint}>{t("pays.escrowReleaseLocked")}</Text>
-            ) : null}
             {(["seller", "lawyer"] as PayoutPayee[]).map((payee) => {
               if (payee === "lawyer" && !(lawyer && lawyer.status === "accepted")) return null;
               const receipt = payoutReceipts.find((r) => r.payee === payee) ?? null;
@@ -951,9 +969,9 @@ export default function DealPaymentsScreen() {
                         onChangeText={(v) => setPayoutNote((prev) => ({ ...prev, [payee]: v }))}
                       />
                       <Pressable
-                        style={[styles.secondaryButton, (proofBusy != null || !signatures.some((x) => x.role === "buyer") || !signatures.some((x) => x.role === "seller")) && styles.disabled]}
+                        style={[styles.secondaryButton, proofBusy != null && styles.disabled]}
                         onPress={() => void pickPayoutProof(payee)}
-                        disabled={proofBusy != null || !signatures.some((x) => x.role === "buyer") || !signatures.some((x) => x.role === "seller") || Boolean(lawyer && lawyer.status === "accepted" && !signatures.some((x) => x.role === "lawyer"))}
+                        disabled={proofBusy != null}
                       >
                         <Text style={styles.secondaryButtonText}>
                           {proofBusy === `payout:${payee}` ? t("pays.payoutUploading") : t("pays.payoutButton")}
@@ -1020,6 +1038,70 @@ export default function DealPaymentsScreen() {
           </View>
         )}
 
+        {(isSeller || isOperator) && (() => {
+          const receivable = txns.filter(
+            (t) => t.direction === "in" && !t.isVoid && (t.status === "verified" || t.status === "approved_for_release")
+          );
+          if (receivable.length === 0) {
+            return (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>{t("pays.sellerReceiptTitle")}</Text>
+                <Text style={styles.hint}>{t("pays.sellerReceiptNone")}</Text>
+              </View>
+            );
+          }
+          return (
+            <View style={styles.card}>
+            <Text style={styles.cardTitle}>{t("pays.sellerReceiptTitle")}</Text>
+            <Text style={styles.hint}>{t("pays.sellerReceiptHint")}</Text>
+            {receivable.map((txn) => {
+                const signed = Boolean((txn.sellerAckSignature ?? "").trim());
+                // «موثَّق» يعني: صورة إثبات + نص إقرار + توقيع. إقرار مسجَّل بلا
+                // توقيع لا يمنع البائع من إعادة رفعه موقّعًا (وإلا عُلِّقت الصفقة).
+                const certified = Boolean(txn.sellerReceiptPath && txn.sellerAckAt && signed);
+                const hasAck = Boolean((txn.sellerAckText ?? "").trim() || (sellerAck[txn.id] ?? "").trim());
+                return (
+                  <View key={txn.id} style={styles.txnCard}>
+                    <Text style={styles.txnTitle} numberOfLines={1}>
+                      {t(TXN_KIND_LABELS[txn.kind])} — {(txn.amount ?? 0).toLocaleString("en-US")} {txn.currency}
+                    </Text>
+                    {certified ? (
+                      <Text style={styles.hint}>{t("pays.sellerReceiptRecorded")}</Text>
+                    ) : isSeller ? (
+                      <>
+                        {!hasAck && (
+                          <TextInput
+                            style={styles.input}
+                            multiline
+                            placeholder={t("pays.sellerReceiptAckTitle", { amount: (txn.amount ?? 0).toLocaleString("en-US"), currency: txn.currency })}
+                            placeholderTextColor={colors.onSurfaceVariant}
+                            value={sellerAck[txn.id] ?? ""}
+                            onChangeText={(v) => setSellerAck((prev) => ({ ...prev, [txn.id]: v }))}
+                          />
+                        )}
+                        {txn.sellerReceiptPath != null && !signed && (
+                          <Text style={styles.hint}>{t("pays.sellerReceiptNeedsResign")}</Text>
+                        )}
+                        {/* توقيع البائع على إقراره — دليل مادي على إقراره
+                            باستلام المبلغ، وليس نصًا يكتبه أحد. إلزامي. */}
+                        <Text style={styles.hint}>{t("pays.sellerReceiptSignHint")}</Text>
+                        <SignaturePad onChange={(p) => setSellerSig((prev) => ({ ...prev, [txn.id]: p }))} height={150} />
+                        <Pressable style={[styles.secondaryButton, proofBusy != null && styles.disabled]} onPress={() => void pickSellerReceipt(txn)} disabled={proofBusy != null}>
+                          <Text style={styles.secondaryButtonText}>
+                            {proofBusy === `receipt:${txn.id}` ? t("pays.sellerReceiptUploading") : t("pays.sellerReceiptUpload")}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <Text style={styles.hint}>{t("pays.sellerReceiptMissing")}</Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })()}
+
         <View style={styles.card}>
           <Text style={styles.cardTitle}>{t("pays.transactionsTitle")}</Text>
           {txns.length === 0 ? (
@@ -1057,12 +1139,6 @@ export default function DealPaymentsScreen() {
                         {t("pays.payDone", { amount: (txn.amount ?? 0).toLocaleString("en-US"), currency: txn.currency })}
                       </Text>
                       <Text style={styles.hint}>{t("pays.proofStatus", { status: t(proofStatusKey(txn)) })}</Text>
-                      {txn.paymentReference ? (
-                        <Text style={styles.bankLine}>{t("pays.paymentReference", { ref: txn.paymentReference })}</Text>
-                      ) : null}
-                      {txn.status === "pending" && txn.paymentExpiresAt ? (
-                        <Text style={styles.hint}>{t("pays.paymentExpires", { date: new Date(txn.paymentExpiresAt).toLocaleString(isArabic ? "ar" : "en") })}</Text>
-                      ) : null}
                     </>
                   ) : (
                     <Text style={styles.hint}>
@@ -1083,35 +1159,12 @@ export default function DealPaymentsScreen() {
                   )}
                   {txn.proofPath == null && txn.createdBy === myId && (txn.status === "pending" || txn.status === "proof_uploaded") && (
                     <>
-                      <TextInput
-                        style={styles.input}
-                        placeholder={t("pays.bankReferencePlaceholder")}
-                        placeholderTextColor={colors.onSurfaceVariant}
-                        value={bankRefs[txn.id] ?? ""}
-                        onChangeText={(v) => setBankRefs((prev) => ({ ...prev, [txn.id]: v }))}
-                      />
                       <Pressable style={styles.secondaryButton} onPress={() => void pickProof(txn.id)} disabled={proofBusy != null}>
                         <Text style={styles.secondaryButtonText}>
                           {proofBusy === txn.id ? t("pays.proofUploading") : t("pays.uploadProof")}
                         </Text>
                       </Pressable>
                       <Text style={styles.hint}>{t("pays.uploadProofPdf")}</Text>
-                      {txn.status === "pending" && (
-                        <Pressable
-                          style={[styles.secondaryButton, proofBusy != null && styles.disabled]}
-                          disabled={proofBusy != null}
-                          onPress={() =>
-                            confirmAndRun(t("pays.cancelPendingTitle"), t("pays.cancelPendingMsg"), t("pays.cancelPendingButton"), () =>
-                              runBusy(`cancel:${txn.id}`, async () => {
-                                await svc.cancelPendingTransaction(txn.id);
-                                await reloadFin();
-                              }, t("pays.cancelPendingButton"))
-                            )
-                          }
-                        >
-                          <Text style={styles.secondaryButtonText}>{t("pays.cancelPendingButton")}</Text>
-                        </Pressable>
-                      )}
                     </>
                   )}
                   {alreadyApproved && (
@@ -1160,7 +1213,7 @@ export default function DealPaymentsScreen() {
                 </View>
                 <Text style={styles.hint}>
                   {(row.amount ?? 0).toLocaleString("en-US")} {row.currency} · {row.direction === "in" ? t("pays.directionIn") : t("pays.directionOut")}
-                  {row.isVoid ? ` · ${t("pays.voidTag")}` : ""} · {new Date(row.createdAt).toLocaleString(isArabic ? "ar" : "en")}
+                  {row.isVoid ? ` · ${t("pays.voidTag")}` : ""} · {new Date(row.createdAt).toLocaleString("ar-SA")}
                 </Text>
               </View>
             ))
@@ -1173,51 +1226,9 @@ export default function DealPaymentsScreen() {
           </Pressable>
         ) : (
           <Pressable style={styles.secondaryButton} onPress={() => router.back()}>
-            <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
+            <Text style={styles.secondaryButtonText}>{t("deal.cancel")} ←</Text>
           </Pressable>
         )}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{t("pays.disputeCardTitle")}</Text>
-          {!disputed && (isBuyer || isSeller || isOperator) && (
-            <>
-              <TextInput
-                style={styles.input}
-                placeholder={t("pays.disputeReasonPlaceholder")}
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={disputeReason}
-                onChangeText={setDisputeReason}
-                multiline
-              />
-              <Pressable style={[styles.rejectButton, busy != null && styles.disabled]} onPress={raiseDispute} disabled={busy != null}>
-                <Text style={styles.rejectButtonText}>{busy === "raiseDispute" ? "…" : t("pays.disputeRaiseButton")}</Text>
-              </Pressable>
-            </>
-          )}
-          {disputed && (
-            <>
-              <Text style={styles.disputedText}>{t("pays.disputedNotice")}</Text>
-              {deal?.disputeReason ? <Text style={styles.hint}>{deal.disputeReason}</Text> : null}
-              {isOperator && (
-                <>
-                  <TextInput
-                    style={styles.input}
-                    placeholder={t("pays.disputeResolutionPlaceholder")}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                    value={disputeResolution}
-                    onChangeText={setDisputeResolution}
-                    multiline
-                  />
-                  <Pressable style={[styles.primaryButton, busy != null && styles.disabled]} onPress={resolveDispute} disabled={busy != null}>
-                    <Text style={styles.primaryButtonText}>{busy === "resolveDispute" ? "…" : t("pays.disputeResolveButton")}</Text>
-                  </Pressable>
-                </>
-              )}
-            </>
-          )}
-          {!disputed && !isBuyer && !isSeller && !isOperator && <Text style={styles.hint}>{t("pays.disputeInfo")}</Text>}
-        </View>
-
-
       </ScrollView>
 
       <Modal visible={openProof != null} transparent animationType="fade" onRequestClose={() => setOpenProof(null)}>
@@ -1404,7 +1415,7 @@ function createStyles(isArabic: boolean) {
     txnTitle: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     badge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
     badgeVoid: { backgroundColor: colors.errorContainer },
-    badgeText: { fontSize: 12, fontWeight: "700", color: colors.onErrorContainer },
+    badgeText: { fontSize: 11, fontWeight: "700", color: colors.onErrorContainer },
     ledgerRow: { borderBottomWidth: 1, borderBottomColor: colors.surfaceContainerHighest, paddingVertical: spacing.xs, gap: 2 },
     disabled: { opacity: 0.5 },
     modalWrap: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", padding: spacing.lg },

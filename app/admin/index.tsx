@@ -25,16 +25,12 @@ import { sumByCurrency } from "../../src/lib/currencyTotals";
 import { toWhatsAppNumber } from "../../src/lib/platformContact";
 import { scoreFlagAnomaly, describeFlagAnomaly } from "../../src/lib/anomaly";
 import { notifyAlert, confirmAndRun } from "../../src/lib/dialogs";
-import type { Deal, Listing, Office, OfficeRegistration, PremiumRequest, Profile, CircumventionFlag, LawyerVerification, ReportedAccount, PlatformStaffMember, PlatformStaffRole, PlatformStaffService, FinancialTransaction, PlatformBankAccount, DealWitness, PendingApprovalCounts, Currency, EscrowPayoutReceipt, PayoutPayee, SupportTicket, SupportTicketReply } from "../../src/lib/types";
-import { SUPPORT_CATEGORY_LABEL_KEY, SUPPORT_STATUS_LABEL_KEY, SupportPriorityBadge } from "../../src/components/supportTicketUi";
+import type { Deal, Listing, Office, OfficeRegistration, PremiumRequest, Profile, CircumventionFlag, LawyerVerification, ReportedAccount, PlatformStaffMember, PlatformStaffRole, PlatformStaffService, FinancialTransaction, PlatformBankAccount, DealWitness, PendingApprovalCounts, Currency, EscrowPayoutReceipt, PayoutPayee } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { sectionToApply } from "../../src/lib/adminSection";
-import { humanErrorMessage } from "../../src/components/humanError";
 
-// فقط الأدوار ذات مدخل فعلي في اللوحة؛ منح admin/auditor/support كان
-// «منظرًا» إذ لا قسم يفتح لها (الأدمن الكامل عبر profiles.is_admin).
-const STAFF_ROLES: PlatformStaffRole[] = ["verifier"];
+const STAFF_ROLES: PlatformStaffRole[] = ["admin", "verifier", "auditor", "support"];
 const ADMIN_SECTION_KEY = "aqari:adminSection";
 
 const ROLE_LABELS: Record<PlatformStaffRole, string> = {
@@ -56,8 +52,7 @@ const STAGE_LABELS: Record<Deal["stage"], string> = {
   cancelled: "deals.stage.cancelled",
 };
 
-// فقط الخدمات ذات قسم فعلي؛ listings/users/whatsapp بلا واجهة كادر.
-const STAFF_SERVICES: PlatformStaffService[] = ["meetings", "financial"];
+const STAFF_SERVICES: PlatformStaffService[] = ["meetings", "whatsapp", "financial", "listings", "users"];
 
 // سبب إغلاق الإعلان يُميَّز في اللوحة (بيع عبر المنصة / إغلاق إداري / إشراف /
 // المالك / أرشفة) بدل حشده كله في كلمة "closed".
@@ -96,8 +91,6 @@ const TXN_STATUS_LABELS: Record<FinancialTransaction["status"], string> = {
   approved_for_release: "admin.txnStatus.approved_for_release",
   released: "admin.txnStatus.released",
   rejected: "admin.txnStatus.rejected",
-  expired: "admin.txnStatus.expired",
-  cancelled: "admin.txnStatus.cancelled",
   refund_pending: "admin.txnStatus.refund_pending",
   refunded: "admin.txnStatus.refunded",
   forfeit_pending: "admin.txnStatus.forfeit_pending",
@@ -144,12 +137,6 @@ export default function AdminScreen() {
   // حشوة سفلية تُحسب من آلة الجهاز: بدونها تختفي آخر صفوف كل قسم (بما فيها
   // «الموظفون») خلف شريط التنقل السفلي فيُصبح آخر زر غير قابل للضغط.
   const insets = useSafeAreaInsets();
-  const dateLocale = isArabic ? "ar-SD-u-ca-gregory" : "en-US";
-  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(dateLocale);
-  const fmtDateTime = (iso: string) => new Date(iso).toLocaleString(dateLocale);
-  // تأكيد موحّد للإجراءات الحساسة التي كانت تُنفَّذ بضغطة واحدة.
-  const confirmAction = (title: string, label: string, fn: () => void, destructive = true) =>
-    confirmAndRun(title, t("admin.confirmGenericMsg"), label, fn, destructive);
   const listContentStyle = useMemo(
     () => [styles.content, { paddingBottom: insets.bottom + 120 }],
     [styles, insets.bottom]
@@ -160,7 +147,7 @@ export default function AdminScreen() {
   // لأن useLocalSearchParams يأتي من نص يمرره الإشعار (nav.params) لا من مصادقة.
   const SECTIONS = [
     "flags", "reported", "listings", "offices", "registrations",
-    "lawyers", "premium", "support", "financial", "payouts", "staff", "users", "meetings", "requests",
+    "lawyers", "premium", "financial", "payouts", "staff", "users", "meetings",
   ] as const;
   type AdminSection = (typeof SECTIONS)[number];
   const { section: sectionParam } = useLocalSearchParams<{ section?: string }>();
@@ -211,12 +198,6 @@ export default function AdminScreen() {
   const [registrations, setRegistrations] = useState<OfficeRegistration[]>([]);
   const [lawyerVerifications, setLawyerVerifications] = useState<LawyerVerification[]>([]);
   const [premiumRequests, setPremiumRequests] = useState<PremiumRequest[]>([]);
-  // مرحلة 12: طابور الدعم مرتب خادميًا بالأولوية + خيط التذكرة المفتوحة.
-  const [supportQueue, setSupportQueue] = useState<SupportTicket[]>([]);
-  const [openSupportTicketId, setOpenSupportTicketId] = useState<string | null>(null);
-  const [supportReplies, setSupportReplies] = useState<SupportTicketReply[]>([]);
-  const [supportReplyText, setSupportReplyText] = useState("");
-  const [propertyRequests, setPropertyRequests] = useState<import("../../src/lib/types").PropertyRequest[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [staff, setStaff] = useState<PlatformStaffMember[]>([]);
   const [txns, setTxns] = useState<FinancialTransaction[]>([]);
@@ -225,7 +206,6 @@ export default function AdminScreen() {
   const [staffService, setStaffService] = useState<string>("");
   const [staffQuery, setStaffQuery] = useState("");
   const [flags, setFlags] = useState<CircumventionFlag[]>([]);
-  const [contested, setContested] = useState<import("../../src/lib/types").DealCancellationRequest[]>([]);
   const [reportedAccounts, setReportedAccounts] = useState<ReportedAccount[]>([]);
   const [userQuery, setUserQuery] = useState("");
   const [warningNotes, setWarningNotes] = useState<Record<string, string>>({});
@@ -253,7 +233,6 @@ export default function AdminScreen() {
   // لقسم خدمته فقط بدل الحجب الكامل (الخادم يسمح له بعملياته عبر fn_staff_has_service).
   const [limitedStaff, setLimitedStaff] = useState(false);
   const [verifyNotes, setVerifyNotes] = useState<Record<string, string>>({});
-  const [verifyChecks, setVerifyChecks] = useState<Record<string, { amountMatches: boolean; referenceMatches: boolean; accountMatches: boolean }>>({});
   const [refundModes, setRefundModes] = useState<Record<string, boolean>>({});
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
   const [voidModes, setVoidModes] = useState<Record<string, boolean>>({});
@@ -307,9 +286,7 @@ export default function AdminScreen() {
     setProfile(p);
     const myRoles = await svc.myStaffRoles().catch(() => [] as PlatformStaffRole[]);
     const myServices = await svc.myStaffServices().catch(() => [] as string[]);
-    const verifierFinancial = !p?.isAdmin && myRoles.includes("verifier") &&
-      (myServices.length === 0 || myServices.includes("financial"));
-    const verifierOnly = verifierFinancial;
+    const verifierOnly = !p?.isAdmin && myRoles.includes("verifier");
     // كادر الخدمات: 'meetings' يفتح قسم الاجتماعات، و'financial' يفتح المالي —
     // بمدخل محدود. هذا يطابق ما يسمح به الخادم (fn_user_is_staff /
     // fn_staff_has_service) بدل حجب كادر فعّال تمامًا عن لوحة إدارته.
@@ -352,7 +329,7 @@ export default function AdminScreen() {
       } catch (e) {
         notifyAlert(
           t("common.opFail", { action: meetingsOnly ? t("admin.tabMeetings") : t("admin.tabFinancial") }),
-          humanErrorMessage(e, t, t("admin.decisionFail"))
+          e instanceof Error ? e.message : t("admin.decisionFail")
         );
       } finally {
         setLoading(false);
@@ -372,9 +349,6 @@ export default function AdminScreen() {
       svc.listStaff(),
       svc.pendingApprovalCounts(),
     ]);
-    setContested(await svc.listContestedCancellations().catch(() => []));
-    setPropertyRequests(await svc.listOpenPropertyRequests().catch(() => []));
-    setSupportQueue(await svc.adminSupportQueue().catch(() => [] as SupportTicket[]));
     setListings(l);
     setOffices(o);
     setRegistrations(regs);
@@ -437,7 +411,7 @@ export default function AdminScreen() {
       await loadData();
     } catch (e) {
       setLoadError(t("mylistings.genericError"));
-      notifyAlert(t("admin.error"), humanErrorMessage(e, t, t("mylistings.genericError")));
+      notifyAlert(t("admin.error"), e instanceof Error ? e.message : t("mylistings.genericError"));
     } finally {
       setLoading(false);
     }
@@ -449,39 +423,26 @@ export default function AdminScreen() {
     }, [load])
   );
 
-  useEffect(() => {
-    if (section !== "payouts") return;
-    deals
-      .filter((d) => d.stage === "contract_generated")
-      .slice(0, 40)
-      .forEach((d) => { void loadPayoutReceipts(d.id); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [section]);
-
-  const featureListing = (listingId: string, days: number | null) =>
-    confirmAction(t("admin.featureAction"), t("admin.featureAction"), () => void featureListingRun(listingId, days), days !== null);
-  const featureListingRun = async (listingId: string, days: number | null) => {
+  const featureListing = async (listingId: string, days: number | null) => {
     setBusyId(listingId);
     try {
       const featuredUntil = days ? new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString() : null;
       const updated = await svc.setListingFeatured(listingId, featuredUntil);
       setListings((prev) => prev.map((l) => (l.id === listingId ? updated : l)));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.featureAction") }), humanErrorMessage(e, t, t("admin.updateFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.featureAction") }), e instanceof Error ? e.message : t("admin.updateFail"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const premiumOffice = (officeId: string, premiumUntil: string | null) =>
-    confirmAction(t("admin.premiumAction"), t("admin.premiumAction"), () => void premiumOfficeRun(officeId, premiumUntil), premiumUntil === null);
-  const premiumOfficeRun = async (officeId: string, premiumUntil: string | null) => {
+  const premiumOffice = async (officeId: string, premiumUntil: string | null) => {
     setBusyId(officeId);
     try {
       const updated = await svc.setOfficePremium(officeId, premiumUntil !== null, premiumUntil);
       setOffices((prev) => prev.map((o) => (o.id === officeId ? updated : o)));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.premiumAction") }), humanErrorMessage(e, t, t("admin.updateFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.premiumAction") }), e instanceof Error ? e.message : t("admin.updateFail"));
     } finally {
       setBusyId(null);
     }
@@ -496,21 +457,17 @@ export default function AdminScreen() {
       setOffices(fresh);
       notifyAlert(t("common.opDone", { action: t("admin.royaAction") }), value ? t("admin.royaEnabled") : t("admin.royaDisabled"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.royaAction") }), humanErrorMessage(e, t, t("admin.updateFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.royaAction") }), e instanceof Error ? e.message : t("admin.updateFail"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const grantStaffRole = () => {
+  const grantStaffRole = async () => {
     if (!staffTarget) {
       notifyAlert(t("admin.selectUser"), t("admin.selectUser"));
       return;
     }
-    confirmAction(t("admin.grantButton"), t("admin.grantButton"), () => void grantStaffRoleRun(), false);
-  };
-  const grantStaffRoleRun = async () => {
-    if (!staffTarget) return;
     setBusyId(`grant:${staffTarget}:${staffRole}`);
     try {
       await svc.grantStaff(staffTarget, staffRole, staffService);
@@ -518,15 +475,13 @@ export default function AdminScreen() {
       setStaff(fresh);
       notifyAlert(t("common.opDone", { action: t("admin.grantRoleAction") }), t("admin.grantDoneMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.grantRoleAction") }), humanErrorMessage(e, t, t("admin.updateFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.grantRoleAction") }), e instanceof Error ? e.message : t("admin.updateFail"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const revokeStaffRole = (userId: string, role: PlatformStaffRole) =>
-    confirmAction(t("admin.revokeRole"), t("admin.revokeRole"), () => void revokeStaffRoleRun(userId, role));
-  const revokeStaffRoleRun = async (userId: string, role: PlatformStaffRole) => {
+  const revokeStaffRole = async (userId: string, role: PlatformStaffRole) => {
     setBusyId(`revoke:${userId}:${role}`);
     try {
       await svc.revokeStaff(userId, role);
@@ -534,7 +489,7 @@ export default function AdminScreen() {
       setStaff(fresh);
       notifyAlert(t("common.opDone", { action: t("admin.revokeRoleAction") }), t("admin.revokeDoneMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.revokeRoleAction") }), humanErrorMessage(e, t, t("admin.updateFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.revokeRoleAction") }), e instanceof Error ? e.message : t("admin.updateFail"));
     } finally {
       setBusyId(null);
     }
@@ -554,62 +509,69 @@ export default function AdminScreen() {
       setWhatsappNumber(normalized);
       notifyAlert(t("common.opDone", { action: t("admin.whatsappAction") }), t("admin.whatsappSavedMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.whatsappAction") }), humanErrorMessage(e, t, t("admin.whatsappSaveFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.whatsappAction") }), e instanceof Error ? e.message : t("admin.whatsappSaveFail"));
     } finally {
       setSavingWhatsapp(false);
     }
   };
 
 
-  const loadPayoutReceipts = async (dealId: string) => {
+  const loadPayoutReceipts = useCallback(async (dealId: string) => {
     setPayoutLoading((p) => ({ ...p, [dealId]: true }));
     try {
       const svc = getDataService();
       const list = await svc.listPayoutReceipts(dealId);
       setPayoutReceipts((prev) => ({ ...prev, [dealId]: list }));
     } catch (e) {
-      notifyAlert(t('admin.opFailedTitle'), humanErrorMessage(e, t));
+      notifyAlert(t('admin.opFailedTitle'), e instanceof Error ? e.message : String(e));
     } finally {
       setPayoutLoading((p) => ({ ...p, [dealId]: false }));
     }
-  };
+  }, [t]);
 
   const pickPayoutProof = async (dealId: string) => {
     try {
       const res = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf'], copyToCacheDirectory: true });
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
-      const mime = asset.mimeType ?? (asset.uri.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
-      setPayoutProofUri((p) => ({ ...p, [dealId]: `${asset.uri}|${mime}` }));
+      setPayoutProofUri((p) => ({ ...p, [dealId]: asset.uri }));
     } catch (e) {
-      notifyAlert(t('admin.opFailedTitle'), humanErrorMessage(e, t));
+      notifyAlert(t('admin.opFailedTitle'), e instanceof Error ? e.message : String(e));
     }
   };
 
-  const sendPayout = (dealId: string, payee: PayoutPayee) =>
-    confirmAction(t("admin.payoutRecordTransfer"), t("admin.payoutRecordTransfer"), () => void sendPayoutRun(dealId, payee), false);
-  const sendPayoutRun = async (dealId: string, payee: PayoutPayee) => {
+  const sendPayout = async (dealId: string, payee: PayoutPayee) => {
     try {
       setBusyId(`payout:${dealId}:${payee}`);
       const svc = getDataService();
-      const note = payoutNote[`${dealId}:${payee}`] ?? '';
-      if (!payoutProofUri[`${dealId}:${payee}`]) {
+      const note = payoutNote[dealId] ?? '';
+      if (!payoutProofUri[dealId]) {
         notifyAlert(t('admin.opFailedTitle'), t('pays.proofRequired') || 'يرجى إرفاق إيصال التحويل');
         return;
       }
-      const [proofUri, proofMime] = payoutProofUri[`${dealId}:${payee}`].split("|");
-      const base64 = await fileToBase64(proofUri);
-      await svc.storePayoutProof(dealId, payee, base64, note || null, proofMime || "image/jpeg");
-      setPayoutProofUri((prev) => ({ ...prev, [`${dealId}:${payee}`]: "" }));
+      await svc.markPayoutSent(dealId, payee, payoutProofUri[dealId], note || null);
       await loadPayoutReceipts(dealId);
       notifyAlert(t('admin.opDoneTitle'), t('admin.opDoneMsg') || 'تم');
     } catch (e) {
-      notifyAlert(t('admin.opFailedTitle'), humanErrorMessage(e, t));
+      notifyAlert(t('admin.opFailedTitle'), e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
     }
   };
 
+  const confirmPayout = async (dealId: string, payee: PayoutPayee) => {
+    try {
+      setBusyId(`payoutConf:${dealId}:${payee}`);
+      const svc = getDataService();
+      await svc.confirmPayoutReceipt(dealId, payee);
+      await loadPayoutReceipts(dealId);
+      notifyAlert(t('admin.opDoneTitle'), t('admin.opDoneMsg') || 'تم');
+    } catch (e) {
+      notifyAlert(t('admin.opFailedTitle'), e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const resendPayout = async (dealId: string, payee: PayoutPayee) => {
     try {
@@ -618,7 +580,7 @@ export default function AdminScreen() {
       await svc.resendPayoutNotification(dealId, payee);
       notifyAlert(t('admin.opDoneTitle'), t('admin.opDoneMsg') || 'تم');
     } catch (e) {
-      notifyAlert(t('admin.opFailedTitle'), humanErrorMessage(e, t));
+      notifyAlert(t('admin.opFailedTitle'), e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
     }
@@ -643,17 +605,13 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       setPlatformBankForm({ account: "", iban: "", bankName: "", holder: "", shortRef: "" });
       notifyAlert(t("common.opDone", { action: t("admin.platformBankAction") }), t("admin.platformBankSavedMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.platformBankAction") }), humanErrorMessage(e, t, t("admin.whatsappSaveFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.platformBankAction") }), e instanceof Error ? e.message : t("admin.whatsappSaveFail"));
     } finally {
       setSavingPlatformBank(false);
     }
   };
 
-  const moderateUser = (userId: string, action: "active" | "suspended" | "banned") => {
-    const label = t(action === "banned" ? "admin.ban" : action === "suspended" ? "admin.suspend" : "admin.restore");
-    confirmAction(label, label, () => void moderateUserRun(userId, action), action !== "active");
-  };
-  const moderateUserRun = async (userId: string, action: "active" | "suspended" | "banned") => {
+  const moderateUser = async (userId: string, action: "active" | "suspended" | "banned") => {
     setBusyId(userId);
     try {
       await svc.setUserStatus(userId, action, userNotes[userId] ?? "");
@@ -668,7 +626,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       // إعادة تحميل كل الأقسام لعرض الحقائق المحدّثة (الحالة/الإعلانات/المكاتب).
       load();
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.moderateAction") }), humanErrorMessage(e, t, t("admin.modFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.moderateAction") }), e instanceof Error ? e.message : t("admin.modFail"));
     } finally {
       setBusyId(null);
     }
@@ -686,22 +644,20 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       setWarningNotes((prev) => ({ ...prev, [userId]: "" }));
       notifyAlert(t("common.opDone", { action: t("admin.warnAction") }), t("admin.warnSent"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.warnAction") }), humanErrorMessage(e, t, t("admin.warnSendFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.warnAction") }), e instanceof Error ? e.message : t("admin.warnSendFail"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const adjustTrust = (userId: string, delta: number, nextScore: number) =>
-    confirmAction(t("admin.trustAction"), t("admin.trustAction"), () => void adjustTrustRun(userId, delta, Math.max(0, Math.min(100, nextScore))), delta < 0);
-  const adjustTrustRun = async (userId: string, delta: number, nextScore: number) => {
+  const adjustTrust = async (userId: string, delta: number, nextScore: number) => {
     setBusyId(`trust:${userId}`);
     try {
       const updated = await svc.setTrustScore(userId, nextScore);
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
       notifyAlert(t("common.opDone", { action: t("admin.trustAction") }), t("admin.trustRotated", { score: updated.trustScore }));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("admin.trustAction") }), humanErrorMessage(e, t, t("admin.trustEditFail")));
+      notifyAlert(t("common.opFail", { action: t("admin.trustAction") }), e instanceof Error ? e.message : t("admin.trustEditFail"));
     } finally {
       setBusyId(null);
     }
@@ -716,7 +672,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         const updated = await svc.setBrokerLicense(user.id, next);
         setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.trustEditFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.trustEditFail"));
       } finally {
         setBusyId(null);
       }
@@ -732,7 +688,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         setUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
         notifyAlert(t("common.opDone", { action }), "");
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.revokeFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.revokeFail"));
       } finally {
         setBusyId(null);
       }
@@ -750,7 +706,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         setListingCloseNotes((prev) => ({ ...prev, [listingId]: "" }));
         notifyAlert(t("common.opDone", { action }), t("admin.closeSuccess"));
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.closeFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.closeFail"));
       } finally {
         setBusyId(null);
       }
@@ -766,7 +722,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         setListings((prev) => prev.map((l) => (l.id === listingId ? updated : l)));
         notifyAlert(t("common.opDone", { action }), t("admin.restoreSuccess"));
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.restoreFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.restoreFail"));
       } finally {
         setBusyId(null);
       }
@@ -793,7 +749,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
           notifyAlert(t("common.opDone", { action }), t("admin.deleteArchivedMsg"));
         }
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.deleteFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.deleteFail"));
       } finally {
         setBusyId(null);
       }
@@ -810,18 +766,14 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         setOffices((prev) => prev.map((o) => (o.id === office.id ? updated : o)));
         notifyAlert(t("common.opDone", { action }), "");
       } catch (e) {
-        notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("admin.officeVisibilityFail")));
+        notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("admin.officeVisibilityFail"));
       } finally {
         setBusyId(null);
       }
     });
   };
 
-  const decideRegistration = (registrationId: string, decision: "approved" | "rejected") => {
-    const label = t(decision === "approved" ? "admin.approve" : "admin.reject");
-    confirmAction(label, label, () => void decideRegistrationRun(registrationId, decision), decision !== "approved");
-  };
-  const decideRegistrationRun = async (registrationId: string, decision: "approved" | "rejected") => {
+  const decideRegistration = async (registrationId: string, decision: "approved" | "rejected") => {
     setBusyId(registrationId);
     try {
       const updated = await svc.decideOfficeRegistration(registrationId, decision, regNotes[registrationId] ?? "");
@@ -829,17 +781,13 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       setRegNotes((prev) => ({ ...prev, [registrationId]: "" }));
       notifyAlert(t("common.opDone", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), "");
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), humanErrorMessage(e, t, t("admin.decisionFail")));
+      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), e instanceof Error ? e.message : t("admin.decisionFail"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const decideLawyer = (verificationId: string, decision: "approved" | "rejected") => {
-    const label = t(decision === "approved" ? "admin.approve" : "admin.reject");
-    confirmAction(label, label, () => void decideLawyerRun(verificationId, decision), decision !== "approved");
-  };
-  const decideLawyerRun = async (verificationId: string, decision: "approved" | "rejected") => {
+  const decideLawyer = async (verificationId: string, decision: "approved" | "rejected") => {
     setBusyId(verificationId);
     try {
       const updated = await svc.decideLawyerVerification(verificationId, decision, lawNotes[verificationId] ?? "");
@@ -847,7 +795,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       setLawNotes((prev) => ({ ...prev, [verificationId]: "" }));
       notifyAlert(t("common.opDone", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), "");
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), humanErrorMessage(e, t, t("admin.decisionFail")));
+      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), e instanceof Error ? e.message : t("admin.decisionFail"));
     } finally {
       setBusyId(null);
     }
@@ -870,11 +818,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
     }
   };
 
-  const decidePremium = (requestId: string, decision: "approved" | "rejected") => {
-    const label = t(decision === "approved" ? "admin.approve" : "admin.reject");
-    confirmAction(label, label, () => void decidePremiumRun(requestId, decision), decision !== "approved");
-  };
-  const decidePremiumRun = async (requestId: string, decision: "approved" | "rejected") => {
+  const decidePremium = async (requestId: string, decision: "approved" | "rejected") => {
     setBusyId(requestId);
     try {
       // الافتراضي = المدة التي اختارها صاحب الطلب في شاشة الترقية (شهر / 6
@@ -899,53 +843,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         setOffices(fresh);
       }
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), humanErrorMessage(e, t, t("admin.decisionFail")));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  // مرحلة 12: فتح تذكرة دعم من الطابور والرد عليها وإغلاقها.
-  const openSupportOp = async (ticket: SupportTicket) => {
-    setBusyId(`supportOpen:${ticket.id}`);
-    try {
-      const thread = await svc.getSupportTicketThread(ticket.id);
-      setOpenSupportTicketId(ticket.id);
-      setSupportReplies(thread.replies);
-      setSupportReplyText("");
-    } catch (e) {
-      notifyAlert(t("admin.supportTitle"), humanErrorMessage(e, t, t("support.loadFail")));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const replySupportOp = async (ticket: SupportTicket) => {
-    if (!supportReplyText.trim()) return;
-    setBusyId(`supportReply:${ticket.id}`);
-    try {
-      const reply = await svc.replySupportTicket(ticket.id, supportReplyText);
-      setSupportReplies((prev) => [...prev, reply]);
-      setSupportReplyText("");
-      setSupportQueue((prev) => prev.map((x) => (x.id === ticket.id ? { ...x, status: "answered" as const } : x)));
-    } catch (e) {
-      notifyAlert(t("admin.supportTitle"), humanErrorMessage(e, t, t("support.replyFail")));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const closeSupportOp = (ticket: SupportTicket) =>
-    confirmAction(t("support.closeTicket"), t("support.closeTicket"), () => void closeSupportOpRun(ticket));
-  const closeSupportOpRun = async (ticket: SupportTicket) => {
-    setBusyId(`supportClose:${ticket.id}`);
-    try {
-      await svc.closeSupportTicket(ticket.id);
-      setSupportQueue((prev) => prev.filter((x) => x.id !== ticket.id));
-      setOpenSupportTicketId(null);
-      setSupportReplies([]);
-    } catch (e) {
-      notifyAlert(t("admin.supportTitle"), humanErrorMessage(e, t, t("support.closeFail")));
+      notifyAlert(t("common.opFail", { action: t(decision === "approved" ? "admin.approve" : "admin.reject") }), e instanceof Error ? e.message : t("admin.decisionFail"));
     } finally {
       setBusyId(null);
     }
@@ -961,10 +859,9 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         try {
           const updated = await svc.decideCircumventionFlag(flagId, decision);
           setFlags((prev) => prev.map((f) => (f.id === flagId ? updated : f)));
-          setCounts(await svc.pendingApprovalCounts().catch(() => counts));
           notifyAlert(t("common.opDone", { action: t(decision === "confirmed" ? "admin.confirmFlag" : "admin.dismissFlag") }), "");
         } catch (e) {
-          notifyAlert(t("common.opFail", { action: t(decision === "confirmed" ? "admin.confirmFlag" : "admin.dismissFlag") }), humanErrorMessage(e, t, t("admin.decisionFail")));
+          notifyAlert(t("common.opFail", { action: t(decision === "confirmed" ? "admin.confirmFlag" : "admin.dismissFlag") }), e instanceof Error ? e.message : t("admin.decisionFail"));
         } finally {
           setBusyId(null);
         }
@@ -977,11 +874,9 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
     try {
       await fn();
       await collectTxns(deals);
-      setCounts(await svc.pendingApprovalCounts().catch(() => counts));
-      setContested(await svc.listContestedCancellations().catch(() => contested));
       notifyAlert(t("common.opDone", { action: actionLabel }), undefined);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: actionLabel }), humanErrorMessage(e, t, t("admin.decisionFail")));
+      notifyAlert(t("common.opFail", { action: actionLabel }), e instanceof Error ? e.message : t("admin.decisionFail"));
     } finally {
       setBusyId(null);
     }
@@ -990,9 +885,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
   const meetingDeals = useMemo(
     () =>
       deals.filter(
-        (d) =>
-          d.meetingRequired &&
-          STAGE_ORDER.indexOf(d.stage) >= STAGE_ORDER.indexOf("deposit_paid")
+        (d) => STAGE_ORDER.indexOf(d.stage) >= STAGE_ORDER.indexOf("deposit_paid")
       ),
     [deals]
   );
@@ -1072,28 +965,18 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       if (url) setOpenProof(txn.id);
       else notifyAlert(t("admin.opProofOpenFail"), t("pays.proofViewUnavailable"));
     } catch (e) {
-      notifyAlert(t("admin.opProofOpenFail"), humanErrorMessage(e, t, t("pays.proofViewUnavailable")));
+      notifyAlert(t("admin.opProofOpenFail"), e instanceof Error ? e.message : t("pays.proofViewUnavailable"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const verifyOp = (txn: FinancialTransaction, accept: boolean) => {
-    const checks = verifyChecks[txn.id] ?? { amountMatches: false, referenceMatches: false, accountMatches: false };
-    if (accept && !(checks.amountMatches && checks.referenceMatches && checks.accountMatches)) {
-      notifyAlert(t("pays.createFail"), t("pays.checklistRequired"));
-      return;
-    }
-    if (!accept && !(verifyNotes[txn.id] ?? "").trim()) {
-      notifyAlert(t("pays.createFail"), t("pays.rejectReasonRequired"));
-      return;
-    }
-    const label = t(accept ? "pays.verifyAccept" : "pays.verifyReject");
-    confirmAction(label, label, () =>
-      void runOp(`${accept ? "verify" : "reject"}:${txn.id}`, label, () =>
-        svc.verifyTransaction(txn.id, accept, verifyNotes[txn.id] ?? null, checks)
-      ), !accept);
-  };
+  const verifyOp = (txn: FinancialTransaction, accept: boolean) =>
+    void runOp(
+      `${accept ? "verify" : "reject"}:${txn.id}`,
+      t(accept ? "pays.verifyAccept" : "pays.verifyReject"),
+      () => svc.verifyTransaction(txn.id, accept, verifyNotes[txn.id] ?? null)
+    );
 
   const releaseOp = (txn: FinancialTransaction) =>
     confirmAndRun(
@@ -1109,9 +992,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       notifyAlert(t("pays.createFail"), t("pays.refundReason"));
       return;
     }
-    confirmAction(t("pays.refundButton"), t("pays.refundConfirm"), () =>
-      void runOp(`refund:${txn.id}`, t("pays.refundButton"), () => svc.refundTransaction(txn.id, reason))
-    );
+    void runOp(`refund:${txn.id}`, t("pays.refundConfirm"), () => svc.refundTransaction(txn.id, reason));
   };
 
   const pickRefundProof = async (txnId: string) => {
@@ -1122,7 +1003,10 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.canceled || !result.assets?.length) return; // إلغاء المستخدم ليس فشلًا
+      if (result.canceled || !result.assets?.length) {
+        notifyAlert(t("pays.pickFail"), t("pays.pickFail"));
+        return;
+      }
       const asset = result.assets[0];
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
@@ -1131,7 +1015,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       await collectTxns(deals);
       notifyAlert(t("common.opDone", { action: t("pays.refundProofButton") }), t("pays.refundProofDoneMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("pays.refundProofButton") }), humanErrorMessage(e, t, t("pays.pickFail")));
+      notifyAlert(t("common.opFail", { action: t("pays.refundProofButton") }), e instanceof Error ? e.message : t("pays.pickFail"));
     } finally {
       setBusyId(null);
     }
@@ -1143,16 +1027,13 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       notifyAlert(t("pays.createFail"), t("pays.voidReason"));
       return;
     }
-    confirmAction(t("pays.voidButton"), t("pays.voidConfirm"), () =>
-      void runOp(`void:${txn.id}`, t("pays.voidButton"), () => svc.voidTransaction(txn.id, reason))
-    );
+    void runOp(`void:${txn.id}`, t("pays.voidConfirm"), () => svc.voidTransaction(txn.id, reason));
   };
 
   if (loading) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator color={colors.primary} />
-        <Text style={styles.emptyText}>{t("common.loading")}</Text>
       </View>
     );
   }
@@ -1188,22 +1069,25 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
   return (
     <View style={styles.screen}>
       {profile?.isAdmin ? (
-      <View style={[styles.segmentRow, { paddingTop: spacing.sm }]}>
-        <Chip label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
-        <Chip label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
-        <Chip label={t("admin.tabSupport")} active={section === "support"} onPress={() => setSection("support")} badge={supportQueue.length} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.segmentRow}
+        style={[styles.segmentScroll, { paddingTop: insets.top + spacing.sm }]}
+      >
         <Chip label={t("admin.tabFlags")} active={section === "flags"} onPress={() => setSection("flags")} badge={counts.openFlags} />
         <Chip label={t("admin.tabReported")} active={section === "reported"} onPress={() => setSection("reported")} />
-        <Chip label={t("drawer.requestProperty")} active={section === "requests"} onPress={() => setSection("requests")} badge={propertyRequests.length} />
-        <Chip label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
-        <Chip label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
-        <Chip label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
         <Chip label={t("admin.tabUsers")} active={section === "users"} onPress={() => setSection("users")} />
         <Chip label={t("admin.tabOffices")} active={section === "offices"} onPress={() => setSection("offices")} />
         <Chip label={t("admin.tabListings")} active={section === "listings"} onPress={() => setSection("listings")} />
+        <Chip label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
+        <Chip label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
+        <Chip label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
+        <Chip label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
+        <Chip label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
         <Chip label={t("admin.tabStaff")} active={section === "staff"} onPress={() => setSection("staff")} />
         <Chip label={t("admin.tabMeetings")} active={section === "meetings"} onPress={() => setSection("meetings")} />
-      </View>
+      </ScrollView>
       ) : null}
 
       {section === "flags" ? (
@@ -1228,14 +1112,14 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
   </View>
                 </View>
                 <Text style={styles.meta}>
-                  {fmtDate(item.createdAt)} · {t("admin.reportedBy", { name: ownerNames[item.reportedBy] ?? item.reportedBy.slice(0, 8) })}
+                  {new Date(item.createdAt).toLocaleDateString("ar-SA")} · {t("admin.reportedBy", { name: ownerNames[item.reportedBy] ?? item.reportedBy })}
                   {item.conversationId ? t("admin.fromConversation") : ""}
                   {flagDealTitles[item.id] ? t("admin.dealTitle", { title: flagDealTitles[item.id] }) : ""}
                 </Text>
                 {(() => {
                   const score = scoreFlagAnomaly({
                     reason: item.reason,
-                    sameReporterPreviousFlags: flags.filter((f) => f.reportedBy === item.reportedBy && f.createdAt < item.createdAt).length,
+                    sameReporterPreviousFlags: Math.max(0, (flagCountsByReporter[item.reportedBy] ?? 0) - 1),
                     hasConversation: Boolean(item.conversationId),
                   });
                   const label = describeFlagAnomaly(score, Boolean(item.conversationId));
@@ -1327,7 +1211,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 </Text>
                 {item.lastReportedAt ? (
                   <Text style={styles.meta}>
-                    {t("admin.lastReported", { date: new Date(item.lastReportedAt).toLocaleString(dateLocale, { dateStyle: "medium", timeStyle: "short" }) })}
+                    {t("admin.lastReported", { date: new Date(item.lastReportedAt).toLocaleDateString("ar-SA", { dateStyle: "medium", timeStyle: "short" }) })}
                   </Text>
                 ) : null}
                 {item.sampleReasons.length > 0 ? (
@@ -1381,29 +1265,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         />
       ) : section === "financial" ? (
         <ScrollView contentContainerStyle={listContentStyle}>
-          {contested.length > 0 && (
-            <View style={styles.card}>
-              <Text style={styles.regStatusLabel}>{t("admin.contestedHeader")}</Text>
-              <Text style={styles.hint}>{t("admin.contestedHint")}</Text>
-              {contested.map((req) => (
-                <View key={req.id} style={styles.card}>
-                  <Text style={styles.txnTitle} numberOfLines={1}>{txnDealTitle(req.dealId)}</Text>
-                  <Text style={styles.txnMeta}>{req.cause} — {req.reason}</Text>
-                  <Text style={styles.txnMeta}>{t("admin.reportedBy", { name: ownerNames[req.requestedBy] ?? req.requestedBy.slice(0, 8) })}</Text>
-                  <View style={styles.actionsRow}>
-                    <Pressable style={[styles.decideBtn, styles.approveBtn]} disabled={busyId != null}
-                      onPress={() => confirmAction(t("admin.contestedRefund"), t("admin.contestedRefund"), () => void runOp(`cancelDecide:${req.id}`, t("admin.contestedRefund"), () => svc.decideCancellationRequest(req.id, "refund")), false)}>
-                      <Text style={styles.decideBtnText}>{t("admin.contestedRefund")}</Text>
-                    </Pressable>
-                    <Pressable style={[styles.decideBtn, styles.rejectBtn]} disabled={busyId != null}
-                      onPress={() => confirmAction(t("admin.contestedForfeit"), t("admin.contestedForfeit"), () => void runOp(`cancelDecide:${req.id}`, t("admin.contestedForfeit"), () => svc.decideCancellationRequest(req.id, "forfeit")))}>
-                      <Text style={styles.rejectBtnText}>{t("admin.contestedForfeit")}</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
           <View style={styles.card}>
             <Text style={styles.regStatusLabel}>{t("admin.opWorkTitle")}</Text>
             <Text style={styles.hint}>{t("admin.opWorkHint")}</Text>
@@ -1428,18 +1289,18 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—") })}
+                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—" })}
                     </Text>
                     <Text style={styles.txnMeta} numberOfLines={1}>
                       {(txn.amount ?? 0).toLocaleString("en-US")} {txn.currency} ·{" "}
                       {txn.direction === "in" ? t("pays.directionIn") : t("pays.directionOut")} ·{" "}
-                      {fmtDateTime(txn.createdAt)}
+                      {new Date(txn.createdAt).toLocaleString("ar-SA")}
                     </Text>
                     {txn.sellerReceiptPath != null && (
                       <View style={styles.sellerAckBox}>
                         <Text style={styles.txnMeta}>
                           {t("admin.sellerAckLabel")}
-                          {txn.sellerAckAt != null ? ` · ${fmtDateTime(txn.sellerAckAt)}` : ""}
+                          {txn.sellerAckAt != null ? ` · ${new Date(txn.sellerAckAt).toLocaleString("ar-SA")}` : ""}
                         </Text>
                         {txn.sellerAckText != null && txn.sellerAckText !== "" && (
                           <Text style={styles.txnMeta}>{txn.sellerAckText}</Text>
@@ -1458,22 +1319,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                         </Text>
                       </Pressable>
                     )}
-                    {txn.paymentReference ? (
-                      <Text style={styles.txnMeta}>{t("pays.paymentReference", { ref: txn.paymentReference })}{txn.bankReference ? ` · ${txn.bankReference}` : ""}</Text>
-                    ) : null}
-                    {(["amountMatches", "referenceMatches", "accountMatches"] as const).map((key) => {
-                      const checks = verifyChecks[txn.id] ?? { amountMatches: false, referenceMatches: false, accountMatches: false };
-                      const label = key === "amountMatches" ? t("pays.checkAmount") : key === "referenceMatches" ? t("pays.checkReference") : t("pays.checkAccount");
-                      return (
-                        <Pressable
-                          key={key}
-                          style={styles.flagConfirmBtn}
-                          onPress={() => setVerifyChecks((prev) => ({ ...prev, [txn.id]: { ...checks, [key]: !checks[key] } }))}
-                        >
-                          <Text style={styles.flagConfirmBtnText}>{checks[key] ? "✓ " : "○ "}{label}</Text>
-                        </Pressable>
-                      );
-                    })}
                     <TextInput
                       style={styles.regNotesInput}
                       placeholder={t("pays.notePlaceholder")}
@@ -1514,11 +1359,11 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—") })}
+                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—" })}
                     </Text>
                     <Text style={styles.txnMeta} numberOfLines={1}>
                       {(txn.amount ?? 0).toLocaleString("en-US")} {txn.currency} · {t("pays.directionOut")} ·{" "}
-                      {fmtDateTime(txn.createdAt)}
+                      {new Date(txn.createdAt).toLocaleString("ar-SA")}
                     </Text>
                     <TextInput
                       style={styles.regNotesInput}
@@ -1542,8 +1387,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
             const refundPending = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && txn.status === "refund_pending");
             const forfeitPending = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && txn.status === "forfeit_pending");
             const refundable = txns.filter(
-              (txn) => !txn.isVoid && !txn.correctionOf && (txn.status === "verified" || txn.status === "approved_for_release") &&
-                deals.find((d) => d.id === txn.dealId)?.stage !== "contract_generated"
+              (txn) => !txn.isVoid && !txn.correctionOf && (txn.status === "verified" || txn.status === "approved_for_release")
             );
             if (refundPending.length === 0 && refundable.length === 0 && forfeitPending.length === 0) return null;
             return (
@@ -1560,7 +1404,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—") })}
+                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—" })}
                     </Text>
                     {txn.rejectedReason || txn.releaseNote ? (
                       <Text style={styles.hint} numberOfLines={2}>{txn.rejectedReason ?? txn.releaseNote}</Text>
@@ -1588,7 +1432,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                     <Text style={styles.hint} numberOfLines={3}>{t("admin.opForfeitHint")}</Text>
                     <Pressable
                       style={styles.flagConfirmBtn}
-                      onPress={() => confirmAction(t("admin.opForfeitConfirm"), t("admin.opForfeitConfirm"), () => void runOp(`forfeit:${txn.id}`, t("admin.opForfeitConfirm"), () => svc.markTxnForfeited(txn.id)))}
+                      onPress={() => void runOp(`forfeit:${txn.id}`, t("admin.opForfeitConfirm"), () => svc.markTxnForfeited(txn.id))}
                       disabled={busyId != null}
                     >
                       <Text style={styles.flagConfirmBtnText}>{t("admin.opForfeitConfirm")}</Text>
@@ -1606,12 +1450,12 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—") })}
+                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—" })}
                     </Text>
                     <Text style={styles.txnMeta} numberOfLines={1}>
                       {(txn.amount ?? 0).toLocaleString("en-US")} {txn.currency} ·{" "}
                       {txn.direction === "in" ? t("pays.directionIn") : t("pays.directionOut")} ·{" "}
-                      {fmtDateTime(txn.createdAt)}
+                      {new Date(txn.createdAt).toLocaleString("ar-SA")}
                     </Text>
                     {refundModes[txn.id] ? (
                       <>
@@ -1638,7 +1482,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
           })()}
 
           {profile?.isAdmin && (() => {
-            const q = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && !["released", "refunded", "forfeited", "rejected", "expired"].includes(txn.status));
+            const q = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && txn.status !== "released");
             if (q.length === 0) return null;
             return (
               <View style={styles.card}>
@@ -1654,12 +1498,12 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—") })}
+                      {txnDealTitle(txn.dealId)} — {t("admin.txnBy", { who: ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—" })}
                     </Text>
                     <Text style={styles.txnMeta} numberOfLines={1}>
                       {(txn.amount ?? 0).toLocaleString("en-US")} {txn.currency} ·{" "}
                       {txn.direction === "in" ? t("pays.directionIn") : t("pays.directionOut")} ·{" "}
-                      {fmtDateTime(txn.createdAt)}
+                      {new Date(txn.createdAt).toLocaleString("ar-SA")}
                     </Text>
                     {voidModes[txn.id] ? (
                       <>
@@ -1688,15 +1532,12 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
           {profile?.isAdmin && (
             <>
           {(() => {
-            const approved = premiumRequests.filter(
-              (r) => r.status === "approved" &&
-                offices.some((o) => o.id === r.officeId && o.isPremium && o.premiumUntil && new Date(o.premiumUntil).getTime() >= Date.now())
-            );
+            const approved = premiumRequests.filter((r) => r.status === "approved");
             // القيمة الشهرية لكل اشتراك = سعر (خطة × مدة معلنة) مقسومًا على يومه
             // × 30؛ منحة «مدى الحياة» تحتسب كقيمة سنة كاملة من سعر الشهر.
             const monthlyValue = approved.reduce((sum, r) => {
               const days = r.durationDays ?? PLAN_DEFAULT_DURATION_DAYS[r.planId];
-              if (days >= LIFETIME_DURATION_DAYS) return sum + PLAN_MONTHLY_PRICE_USD[r.planId];
+              if (days >= LIFETIME_DURATION_DAYS) return sum + PLAN_MONTHLY_PRICE_USD[r.planId] * 12;
               const price = PLAN_PRICE_USD[r.planId][days] ?? PLAN_MONTHLY_PRICE_USD[r.planId];
               return sum + Math.round((price / Math.max(days, 1)) * 30);
             }, 0);
@@ -1705,8 +1546,11 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
             ).length;
             const depositIdx = STAGE_ORDER.indexOf("deposit_paid");
             const escrowDeals = deals.filter((d) => STAGE_ORDER.indexOf(d.stage) >= depositIdx);
-            const verifiedIn = txns.filter((txn) => !txn.isVoid && txn.direction === "in" && ["verified", "approved_for_release"].includes(txn.status));
-            const escrowTotals = sumByCurrency(verifiedIn, (txn) => txn.currency, (txn) => txn.amount ?? 0);
+            const escrowTotals = sumByCurrency(
+              escrowDeals,
+              (d) => listingCurrencyById.get(d.listingId),
+              (d) => d.offerAmount
+            );
             const feeTotals = escrowTotals.map((t) => ({
               currency: t.currency,
               amount: (t.amount * ESCROW_COMMISSION_PERCENT) / 100,
@@ -1830,15 +1674,13 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
             {txns.length === 0 ? (
               <Text style={styles.hint}>{t("admin.ledgerEmpty")}</Text>
             ) : (
-              <>
-              {txns.length > 50 && <Text style={styles.hint}>{t("admin.truncatedNote", { n: 50 })}</Text>}
-              {txns.slice(0, 50).map((txn) => {
+              txns.slice(0, 50).map((txn) => {
                 const deal = deals.find((dl) => dl.id === txn.dealId);
                 const dealTitle =
                   deal != null
                     ? t("admin.txnDeal", { title: (listings.find((ls) => ls.id === deal.listingId)?.title ?? "—") })
                     : t("admin.txnDeal", { title: "—" });
-                const who = ownerNames[txn.createdBy ?? ""] ?? (txn.createdBy ? txn.createdBy.slice(0, 8) : "—");
+                const who = ownerNames[txn.createdBy ?? ""] ?? txn.createdBy ?? "—";
                 return (
                   <View key={txn.id} style={styles.statRow}>
                     <View style={styles.txnHead}>
@@ -1851,13 +1693,12 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       </View>
                     </View>
                     <Text style={styles.txnMeta} numberOfLines={1}>
-                      {dealTitle} — {t("admin.txnBy", { who })} · {fmtDateTime(txn.createdAt)}
+                      {dealTitle} — {t("admin.txnBy", { who })} · {new Date(txn.createdAt).toLocaleString("ar-SA")}
                     </Text>
                     {txn.releaseNote ? <Text style={styles.hint} numberOfLines={2}>{txn.releaseNote}</Text> : null}
                   </View>
                 );
-              })}
-              </>
+              })
             )}
           </View>
             </>
@@ -1892,7 +1733,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       })}
                     </Text>
                     <Text style={styles.txnMeta}>
-                      {t("admin.grantedOn", { date: fmtDateTime(member.grantedAt) })}
+                      {t("admin.grantedOn", { date: new Date(member.grantedAt).toLocaleString("ar-SA") })}
                     </Text>
                     <Pressable
                       style={styles.smallDangerButton}
@@ -1961,7 +1802,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
               disabled={!staffTarget || busyId != null}
             >
               <Text style={styles.primaryButtonText}>
-                {staffTarget ? t("admin.grantFor", { role: t(ROLE_LABELS[staffRole]), name: ownerNames[staffTarget] ?? staffTarget.slice(0, 8) }) : t("admin.selectUser")}
+                {staffTarget ? t("admin.grantFor", { role: t(ROLE_LABELS[staffRole]), name: ownerNames[staffTarget] ?? staffTarget }) : t("admin.selectUser")}
               </Text>
             </Pressable>
           </View>
@@ -1969,43 +1810,28 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       ) : section === "payouts" ? (
         <ScrollView contentContainerStyle={listContentStyle}>
           <View style={styles.card}>
-            <Text style={styles.regStatusLabel}>{t("admin.payoutsTitle")}</Text>
-            <Text style={styles.hint}>{t("admin.payoutsHint")}</Text>
+            <Text style={styles.regStatusLabel}>صرف مستحقات البائع</Text>
+            <Text style={styles.hint}>صرف مستحقات البائع منفصل عن العربون</Text>
           </View>
-          {deals.filter((d) => d.stage === "contract_generated").length === 0 && (
-            <Text style={styles.emptyText}>{t("admin.payoutsHint")}</Text>
-          )}
-          {deals.filter((d) => d.stage === "contract_generated").length > 40 && (
-            <Text style={styles.hint}>{t("admin.truncatedNote", { n: 40 })}</Text>
-          )}
-          {deals.filter((d) => d.stage === "contract_generated").slice(0, 40).map((deal) => {
-            const listing = listings.find((l) => l.id === deal.listingId);
-            const receipts = payoutReceipts[deal.id] || [];
-            return (
-              <View key={deal.id} style={styles.card}>
-                <Text style={styles.title} numberOfLines={1}>{listing?.title || deal.id.slice(0, 8)}</Text>
-                <Text style={styles.meta}>{t("admin.dealValue")}: {deal.offerAmount ? deal.offerAmount.toLocaleString("en-US") : "-"} {listing?.currency || ""}</Text>
-                {(["seller", "lawyer"] as PayoutPayee[]).map((payee) => {
-                  const rec = receipts.find((r: any) => r.payee === payee);
-                  // المحامي يظهر دائمًا حتى يمكن تسجيل تحويله أول مرة.
-                  const status = rec?.receivedAt ? t("admin.payoutReceived") : rec?.sentAt ? t("admin.payoutAwaitingReceipt") : t("admin.payoutNotSent");
-                  return (
-                    <View key={payee}>
-                      <View style={styles.divider} />
-                      <Text style={styles.regStatusLabel}>{payee === "seller" ? t("admin.payoutSeller") : t("admin.payoutLawyer")}</Text>
-                      <Text style={styles.meta}>{t("admin.payoutStatus")}: {status}{rec?.amount != null ? ` — ${rec.amount.toLocaleString("en-US")} ${listing?.currency || ""}` : ""}</Text>
-                      <TextInput style={styles.regNotesInput} placeholder={t("pays.notePlaceholder")} placeholderTextColor={colors.onSurfaceVariant} value={payoutNote[`${deal.id}:${payee}`] || ""} onChangeText={(v) => setPayoutNote((p) => ({ ...p, [`${deal.id}:${payee}`]: v }))} />
-                      <View style={styles.actionsRow}>
-                        <Pressable style={styles.decideBtn} onPress={() => pickPayoutProof(`${deal.id}:${payee}`)} disabled={busyId != null} accessibilityRole="button"><Text style={styles.txnStatus}>{payoutProofUri[`${deal.id}:${payee}`] ? "✓ " : ""}{t("admin.payoutAttachProof")}</Text></Pressable>
-                        <Pressable style={[styles.decideBtn, styles.approveBtn]} onPress={() => sendPayout(deal.id, payee)} disabled={busyId === `payout:${deal.id}:${payee}`}><Text style={styles.decideBtnText}>{t("admin.payoutRecordTransfer")}</Text></Pressable>
-                        {rec?.sentAt && !rec?.receivedAt ? <Pressable style={styles.decideBtn} onPress={() => resendPayout(deal.id, payee)} disabled={busyId === `payoutRes:${deal.id}:${payee}`}><Text style={styles.txnStatus}>{t("admin.payoutResend")}</Text></Pressable> : null}
-                      </View>
-                    </View>
-                  );
-                })}
-                <Pressable style={styles.flagConfirmBtn} onPress={() => loadPayoutReceipts(deal.id)}><Text style={styles.flagConfirmBtnText}>{t("admin.payoutRefresh")}</Text></Pressable>
+          {deals.filter(d=>d.stage==='contract_generated'||d.stage==='deposit_paid').slice(0,40).map((deal)=>{
+            const listing=listings.find(l=>l.id===deal.listingId);
+            const receipts=payoutReceipts[deal.id]||[];
+            const sellerRec=receipts.find(r=>r.payee==='seller');
+            return (<View key={deal.id} style={styles.card}>
+              <Text style={styles.title} numberOfLines={1}>{listing?.title||deal.id.slice(0,8)}</Text>
+              <Text style={styles.meta}>قيمة الصفقة: {deal.offerAmount?deal.offerAmount.toLocaleString('en-US'):'-'} {listing?.currency||''}</Text>
+              <View style={styles.divider} />
+              <Text style={styles.regStatusLabel}>البائع</Text>
+              <Text style={styles.meta}>حالة الصرف: {sellerRec?.status||'غير مرسل'}</Text>
+              <TextInput style={styles.regNotesInput} placeholder={t('pays.notePlaceholder')} placeholderTextColor={colors.onSurfaceVariant} value={payoutNote[deal.id]||''} onChangeText={(v)=>setPayoutNote(p=>({...p,[deal.id]:v}))} />
+              <View style={styles.actionsRow}>
+                <Pressable style={[styles.decideBtn]} onPress={()=>pickPayoutProof(deal.id)} disabled={busyId!=null}><Text style={styles.txnStatus}>إرفاق إيصال التحويل</Text></Pressable>
+                <Pressable style={[styles.decideBtn,styles.approveBtn]} onPress={()=>sendPayout(deal.id,'seller')} disabled={busyId===`payout:${deal.id}:seller`}><Text style={styles.decideBtnText}>تسجيل التحويل</Text></Pressable>
+                {sellerRec && <Pressable style={[styles.decideBtn]} onPress={()=>resendPayout(deal.id,'seller')} disabled={busyId===`payoutRes:${deal.id}:seller`}><Text style={styles.txnStatus}>إعادة الإشعار</Text></Pressable>}
+                {sellerRec && sellerRec.status==='sent' && <Pressable style={[styles.decideBtn,styles.approveBtn]} onPress={()=>confirmPayout(deal.id,'seller')} disabled={busyId===`payoutConf:${deal.id}:seller`}><Text style={styles.decideBtnText}>إقرار الاستلام</Text></Pressable>}
               </View>
-            );
+              <Pressable style={styles.flagConfirmBtn} onPress={()=>loadPayoutReceipts(deal.id)}><Text style={styles.flagConfirmBtnText}>تحديث الحالة</Text></Pressable>
+            </View>);
           })}
         </ScrollView>
       ) : section === "premium" ? (
@@ -2021,7 +1847,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 : item.planId === "lawyer"
                   ? "admin.planLawyer"
                   : "admin.planPro";
-            const ownerLabel = ownerNames[item.requesterId] ?? item.requesterId.slice(0, 8);
+            const ownerLabel = ownerNames[item.requesterId] ?? item.requesterId;
             return (
               <View style={styles.card}>
                 <View style={styles.cardHeader}>
@@ -2037,10 +1863,10 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 <Text style={styles.meta}>
                   {item.planId === "lawyer"
                     ? t("admin.lawyerRequester", { owner: ownerLabel })
-                    : t("admin.officeOwner", { name: office?.name ?? (item.officeId ? item.officeId.slice(0, 8) : ""), owner: ownerLabel })}
+                    : t("admin.officeOwner", { name: office?.name ?? item.officeId ?? "", owner: ownerLabel })}
                 </Text>
-                {/* ar-SD (ميلادي) لا ar-SD-u-ca-gregory (هجري) — يطابق عرض تواريخ شاشة الباقات. */}
-                <Text style={styles.meta}>{t("admin.requestedOn", { date: fmtDate(item.requestedAt) })}</Text>
+                {/* ar-SD (ميلادي) لا ar-SA (هجري) — يطابق عرض تواريخ شاشة الباقات. */}
+                <Text style={styles.meta}>{t("admin.requestedOn", { date: new Date(item.requestedAt).toLocaleDateString("ar-SD") })}</Text>
 
                 {item.paymentAmount != null ? (
                   <Text style={styles.meta}>{t("admin.premiumPaymentAmount", { amount: item.paymentAmount })}</Text>
@@ -2171,7 +1997,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                   {t("admin.patternLabel", { pattern: t(isFirm ? "admin.patternFirm" : "admin.patternIndividual") })}
                 </Text>
                 <Text style={styles.meta}>
-                  {t("admin.submittedBy", { name: ownerNames[item.lawyerId] ?? item.lawyerId.slice(0, 8), date: fmtDate(item.createdAt) })}
+                  {t("admin.submittedBy", { name: ownerNames[item.lawyerId] ?? item.lawyerId, date: new Date(item.createdAt).toLocaleDateString("ar-SA") })}
                 </Text>
                 {lawyerDocUrls[item.id] ? (
                   <Pressable onPress={() => setLawyerDocPreview(lawyerDocUrls[item.id])} style={styles.lawyerDocThumbWrap}>
@@ -2260,11 +2086,11 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                   <Text style={styles.title} numberOfLines={1}>{item.businessName}</Text>
                 </View>
                 <Text style={styles.meta}>
-                  {t("admin.regOffice", { name: office?.name ?? item.officeId.slice(0, 8), regNo: item.commercialRegNo })}
+                  {t("admin.regOffice", { name: office?.name ?? item.officeId, regNo: item.commercialRegNo })}
                   {item.taxCardNo ? t("admin.taxNo", { no: item.taxCardNo }) : ""}
                 </Text>
                 <Text style={styles.meta}>
-                  {t("admin.regOwner", { name: ownerNames[item.ownerId] ?? item.ownerId.slice(0, 8), date: fmtDate(item.requestedAt) })}
+                  {t("admin.regOwner", { name: ownerNames[item.ownerId] ?? item.ownerId, date: new Date(item.requestedAt).toLocaleDateString("ar-SA") })}
                 </Text>
                 {item.status === "pending" && (
                   <>
@@ -2322,7 +2148,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                   <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
                 </View>
                 <Text style={styles.meta}>
-                  {formatPrice(item.price, item.currency)} · {t(item.status === "active" ? "mylistings.statusActive" : item.status === "draft" ? "mylistings.statusDraft" : item.status === "closed" ? "requestproperty.statusClosed" : "mylistings.statusExpired")}
+                  {formatPrice(item.price, item.currency)} · {item.status}
                   {item.status === "closed" && item.closedReason ? ` (${t(CLOSE_REASON_LABELS[item.closedReason])})` : ""}
                   {" · "}{item.city}
                 </Text>
@@ -2451,7 +2277,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 </Text>
                 {item.moderatedAt ? (
                   <Text style={styles.meta}>
-                    {t("admin.lastModeration", { date: fmtDate(item.moderatedAt) })}
+                    {t("admin.lastModeration", { date: new Date(item.moderatedAt).toLocaleDateString("ar-SA") })}
                   </Text>
                 ) : null}
                 {modStatus !== "active" && item.moderationNote ? (
@@ -2561,28 +2387,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
           }}
           ListEmptyComponent={<Text style={styles.emptyText}>{t("admin.usersEmpty")}</Text>}
         />
-      ) : section === "requests" ? (
-        <ScrollView contentContainerStyle={listContentStyle}>
-          <View style={styles.card}>
-            <Text style={styles.regStatusLabel}>{t("drawer.requestProperty")}</Text>
-            <Text style={styles.hint}>{t("requestproperty.noMatches")}</Text>
-          </View>
-          {propertyRequests.length === 0 && <Text style={styles.emptyText}>{t("requestproperty.myRequests")}: 0</Text>}
-          {propertyRequests.map((r) => (
-            <View key={r.id} style={styles.card}>
-              <Text style={styles.title}>{r.propertyType} — {r.city}{r.district ? ` / ${r.district}` : ""}</Text>
-              <Text style={styles.meta}>{r.purpose} · {r.minBudget ?? "—"}–{r.maxBudget ?? "—"} {r.currency}{r.bedroomsMin ? ` · ${r.bedroomsMin}+` : ""}</Text>
-              <Pressable style={[styles.decideBtn, styles.rejectBtn]} disabled={busyId === `req:${r.id}`} onPress={() => confirmAction(t("requestproperty.closeRequest"), t("requestproperty.closeRequest"), async () => {
-                setBusyId(`req:${r.id}`);
-                try { await svc.closePropertyRequest(r.id); setPropertyRequests((prev) => prev.filter((x) => x.id !== r.id)); }
-                catch (e) { notifyAlert(t("admin.error"), humanErrorMessage(e, t, t("admin.decisionFail"))); }
-                finally { setBusyId(null); }
-              })}>
-                <Text style={styles.rejectBtnText}>{t("requestproperty.closeRequest")}</Text>
-              </Pressable>
-            </View>
-          ))}
-        </ScrollView>
       ) : section === "meetings" ? (
         <ScrollView contentContainerStyle={listContentStyle}>
           <View style={styles.card}>
@@ -2698,75 +2502,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
             );
           })}
         </ScrollView>
-      ) : section === "support" ? (
-        <ScrollView contentContainerStyle={listContentStyle}>
-          <View style={styles.card}>
-            <Text style={styles.regStatusLabel}>{t("admin.supportTitle")}</Text>
-            <Text style={styles.hint}>{t("admin.supportHint")}</Text>
-          </View>
-          {supportQueue.length === 0 && <Text style={styles.emptyText}>{t("admin.supportEmpty")}</Text>}
-          {supportQueue.map((ticket) => (
-            <View key={ticket.id} style={styles.card}>
-              <View style={styles.cardHeader}>
-                <Text style={styles.title} numberOfLines={2}>{ticket.subject}</Text>
-                <SupportPriorityBadge priority={ticket.priority} />
-              </View>
-              <Text style={styles.meta}>
-                {t("admin.supportFrom", { name: ticket.userName ?? ownerNames[ticket.userId] ?? ticket.userId.slice(0, 8) })}
-                {" · "}
-                {t(SUPPORT_CATEGORY_LABEL_KEY[ticket.category] ?? "support.catGeneral")}
-                {" · "}
-                {t(SUPPORT_STATUS_LABEL_KEY[ticket.status])}
-                {" · "}
-                {t("support.sla", { hours: ticket.slaHours })}
-              </Text>
-              <Text style={styles.meta}>{ticket.body}</Text>
-              {openSupportTicketId === ticket.id ? (
-                <>
-                  {supportReplies.map((r) => (
-                    <Text key={r.id} style={styles.meta}>
-                      {r.isAdmin ? t("support.team") : (ticket.userName ?? t("support.you"))}: {r.body}
-                    </Text>
-                  ))}
-                  <TextInput
-                    style={styles.input}
-                    value={supportReplyText}
-                    onChangeText={setSupportReplyText}
-                    placeholder={t("support.replyPlaceholder")}
-                    placeholderTextColor={colors.onSurfaceVariant}
-                    multiline
-                  />
-                  <View style={styles.actionsRow}>
-                    <Pressable
-                      style={[styles.decideBtn, styles.approveBtn]}
-                      onPress={() => replySupportOp(ticket)}
-                      disabled={busyId === `supportReply:${ticket.id}` || !supportReplyText.trim()}
-                    >
-                      <Text style={styles.decideBtnText}>{t("support.reply")}</Text>
-                    </Pressable>
-                    <Pressable
-                      style={[styles.decideBtn, styles.rejectBtn]}
-                      onPress={() => closeSupportOp(ticket)}
-                      disabled={busyId === `supportClose:${ticket.id}`}
-                    >
-                      <Text style={styles.rejectBtnText}>{t("support.closeTicket")}</Text>
-                    </Pressable>
-                  </View>
-                </>
-              ) : (
-                <View style={styles.actionsRow}>
-                  <Pressable
-                    style={[styles.decideBtn, styles.approveBtn]}
-                    onPress={() => openSupportOp(ticket)}
-                    disabled={busyId === `supportOpen:${ticket.id}`}
-                  >
-                    <Text style={styles.decideBtnText}>{t("support.openTicket")}</Text>
-                  </Pressable>
-                </View>
-              )}
-            </View>
-          ))}
-        </ScrollView>
       ) : (
         <FlatList
           contentContainerStyle={listContentStyle}
@@ -2795,7 +2530,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
               </View>
               <TextInput
                 style={styles.whatsappInput}
-                textAlign="left"
                 keyboardType="phone-pad"
                 placeholder="9665XXXXXXXX"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -2844,7 +2578,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 </View>
                 <Text style={styles.meta}>
                   {ownerNames[item.ownerId] ?? t("admin.ownerFallback", { ownerId: item.ownerId })}
-                  {premium && t("admin.expiresIn", { date: fmtDate(item.premiumUntil ?? "") })}
+                  {premium && t("admin.expiresIn", { date: new Date(item.premiumUntil ?? "").toLocaleDateString("ar-SA") })}
                 </Text>
                 <View style={styles.actionsRow}>
                   <Chip label={t("admin.lifetime")} active={activeTier === "lifetime"} onPress={() => premiumOffice(item.id, LIFETIME_PREMIUM_UNTIL)} />
@@ -2882,9 +2616,8 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
       <Modal visible={openProof != null} transparent animationType="fade" onRequestClose={() => setOpenProof(null)}>
         {openProof != null && (() => {
           const url = proofUrls[openProof] ?? "";
+          const isPdf = url.toLowerCase().startsWith("http://") || url.toLowerCase().startsWith("https://");
           const txn = txns.find((x) => x.id === openProof);
-          const proofPath = txn?.sellerReceiptPath ?? txn?.proofPath ?? "";
-          const isPdf = proofPath.toLowerCase().endsWith(".pdf");
           return (
             <View style={styles.modalWrap}>
               <View style={styles.modalCard}>
@@ -2941,7 +2674,7 @@ function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, backgroundColor: colors.background, padding: spacing.lg },
-  segmentRow: { flexDirection: isArabic ? "row-reverse" : "row", flexWrap: "wrap", gap: spacing.sm, paddingHorizontal: spacing.containerMargin, paddingBottom: spacing.sm },
+  segmentRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, padding: spacing.containerMargin, paddingBottom: 0 },
   segmentScroll: { flexGrow: 0, flexShrink: 0 },
   content: { padding: spacing.containerMargin, paddingBottom: spacing.containerMargin + 80, gap: spacing.sm },
   card: {
@@ -3020,14 +2753,14 @@ function createStyles(isArabic: boolean) {
   title: { flex: 1, fontSize: typography.bodyLg.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   meta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   featuredBadge: { backgroundColor: colors.secondaryContainer, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
-  featuredBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onSecondaryContainer },
+  featuredBadgeText: { fontSize: 11, fontWeight: "700", color: colors.onSecondaryContainer },
   actionsRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs, flexWrap: "wrap" },
-  unfeatureBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  unfeatureBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6 },
   unfeatureBtnText: { fontSize: 12, color: colors.error, fontWeight: "600" },
-  flagConfirmBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  flagConfirmBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6 },
   flagConfirmBtnText: { fontSize: 12, color: colors.secondary, fontWeight: "700" },
   flagBadgeDone: { backgroundColor: colors.surfaceContainerHigh },
-  flagBadgeDoneText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  flagBadgeDoneText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   flagBadgeReviewing: { backgroundColor: colors.primaryContainer },
   searchInput: {
     borderWidth: 1,
@@ -3042,7 +2775,7 @@ function createStyles(isArabic: boolean) {
   },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
@@ -3061,7 +2794,7 @@ function createStyles(isArabic: boolean) {
     fontSize: 13,
     textAlign: isArabic ? "right" : "left",
   },
-  decideBtn: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full },
+  decideBtn: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.full },
   approveBtn: { backgroundColor: colors.secondary },
   rejectBtn: { backgroundColor: colors.errorContainer },
   decideBtnText: { fontSize: 13, fontWeight: "700", color: colors.onSecondary },
@@ -3082,7 +2815,7 @@ function createStyles(isArabic: boolean) {
   txnMeta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   sellerAckBox: { borderWidth: 1, borderColor: colors.outlineVariant, borderRadius: radius.md, padding: spacing.sm, marginTop: spacing.xs, gap: spacing.xs },
   txnStatusBox: { backgroundColor: colors.surfaceContainerHigh, paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
-  txnStatus: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  txnStatus: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   input: {
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -3109,8 +2842,6 @@ function createStyles(isArabic: boolean) {
     borderWidth: 1,
     borderColor: colors.error,
     borderRadius: radius.full,
-    minHeight: 44,
-    justifyContent: "center",
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
   },

@@ -4,9 +4,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { getDataService } from "../../src/lib/dataService";
-import { splitEscrowDisbursement, splitRentEscrowDisbursement } from "../../src/lib/escrowSplit";
-import { rentSecurityAmount } from "../../src/lib/rentTerms";
-import { currencyFullName, formatPrice } from "../../src/lib/format";
+import { splitEscrowDisbursement } from "../../src/lib/escrowSplit";
+import { CURRENCY_FULL_NAME, formatPrice } from "../../src/lib/format";
 import { confirmAndRun, notifyAlert } from "../../src/lib/dialogs";
 import { StageProgress } from "../../src/components/StageProgress";
 import { DealFlowGuide } from "../../src/components/DealFlowGuide";
@@ -22,7 +21,6 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { STAGE_ORDER } from "../../src/lib/gating";
 import * as DocumentPicker from "expo-document-picker";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 const STAGE_LABELS: Record<Deal["stage"], string> = {
   browsing: "deals.stage.browsing",
@@ -142,19 +140,10 @@ export default function DealDetailScreen() {
           setRefreshing(false);
           return null;
         }
-        // بوابة المشاركة قبل جلب بقية البيانات أو إرسال أي تذكير: غريب لا
-        // يحرّك آثارًا جانبية ولا تُجلب بيانات الصفقة إلى جهازه أصلًا.
-        const foundLawyer = await svc.getLawyerAssignment(d.id);
-        if (!isParticipant(d, p ?? null, svc.currentUserId) && foundLawyer?.lawyerId !== svc.currentUserId) {
-          setError(t("deal.notFound"));
-          setLoading(false);
-          setRefreshing(false);
-          return null;
-        }
-        setError(null);
         const [
           foundListing,
           foundAgreement,
+          foundLawyer,
           foundDis,
           foundReview,
           foundDocs,
@@ -166,6 +155,7 @@ export default function DealDetailScreen() {
         ] = await Promise.all([
           svc.getListing(d.listingId),
           svc.getExclusiveAgreement(d.listingId),
+          svc.getLawyerAssignment(d.id),
           svc.getEscrowDisbursement(d.id),
           svc.getOfficeReviewForDeal(d.id),
           svc.myViewableDocuments().then((all) => all.filter((doc) => doc.listingId === d.listingId)),
@@ -201,6 +191,13 @@ export default function DealDetailScreen() {
             if (r.sent > 0) svc.listDealEvents(d.id).then(setDealEvents).catch(() => undefined);
           })
           .catch(() => undefined);
+        const isAssignedLawyer = foundLawyer?.lawyerId === svc.currentUserId;
+        if (!isParticipant(d, p ?? null, svc.currentUserId) && !isAssignedLawyer) {
+          setError(t("deal.notFound"));
+          setLoading(false);
+          setRefreshing(false);
+          return null;
+        }
         const freshRequirements = resolveDealRequirements({
           deal: d,
           listing: foundListing,
@@ -211,7 +208,6 @@ export default function DealDetailScreen() {
           verification: foundVerification,
           cancelReq: foundCancel,
           identitySlots: [],
-      signatures,
           now: new Date().toISOString(),
         });
         setLoading(false);
@@ -220,7 +216,7 @@ export default function DealDetailScreen() {
       } catch (e) {
         setLoading(false);
         setRefreshing(false);
-        setError(humanErrorMessage(e, t, t("deal.loadFail")));
+        setError(e instanceof Error ? e.message : t("deal.loadFail"));
         return null;
       }
     },
@@ -250,7 +246,7 @@ export default function DealDetailScreen() {
       if (side === "front") setWitDocFront({ uri: asset.uri, mime });
       else setWitDocBack({ uri: asset.uri, mime });
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("witness.inviteDocFront") }), humanErrorMessage(e, t, t("witness.pickFail")));
+      notifyAlert(t("common.opFail", { action: t("witness.inviteDocFront") }), e instanceof Error ? e.message : t("witness.pickFail"));
     } finally {
       setPickingWitDoc(null);
     }
@@ -282,7 +278,7 @@ export default function DealDetailScreen() {
       await svc.listDealWitnesses(deal.id).then(setWitnesses).catch(() => {});
       Share.share({ message: created.inviteUrl }).catch(() => undefined);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("witness.inviteButton") }), humanErrorMessage(e, t, t("witness.inviteFail")));
+      notifyAlert(t("common.opFail", { action: t("witness.inviteButton") }), e instanceof Error ? e.message : t("witness.inviteFail"));
     } finally {
       setWitBusy(false);
     }
@@ -295,7 +291,7 @@ export default function DealDetailScreen() {
         await svc.removeDealWitness(witness.id);
         await svc.listDealWitnesses(deal.id).then(setWitnesses).catch(() => {});
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("witness.removeConfirm") }), humanErrorMessage(e, t, t("witness.removeFail")));
+        notifyAlert(t("common.opFail", { action: t("witness.removeConfirm") }), e instanceof Error ? e.message : t("witness.removeFail"));
       }
     });
   };
@@ -309,7 +305,7 @@ export default function DealDetailScreen() {
       await svc.verifyDealWitness(witness.id);
       await svc.listDealWitnesses(deal.id).then(setWitnesses).catch(() => {});
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("witness.verifyButton") }), humanErrorMessage(e, t, t("witness.verifyFail")));
+      notifyAlert(t("common.opFail", { action: t("witness.verifyButton") }), e instanceof Error ? e.message : t("witness.verifyFail"));
     } finally {
       setWitBusyId(null);
     }
@@ -323,7 +319,7 @@ export default function DealDetailScreen() {
       await svc.markWitnessPresent(witness.id);
       await svc.listDealWitnesses(deal.id).then(setWitnesses).catch(() => {});
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("meeting.markPresent") }), humanErrorMessage(e, t, t("meeting.markPresentFail")));
+      notifyAlert(t("common.opFail", { action: t("meeting.markPresent") }), e instanceof Error ? e.message : t("meeting.markPresentFail"));
     } finally {
       setWitBusyId(null);
     }
@@ -340,25 +336,18 @@ export default function DealDetailScreen() {
       })
     : null;
 
-  const buyerDepositHeld = useMemo(() => {
-    const verifiedSum = (kind: string) =>
-      txns
-        .filter(
-          (t2) =>
-            t2.kind === kind &&
-            t2.direction === "in" &&
-            !t2.isVoid &&
-            (t2.status === "verified" || t2.status === "approved_for_release")
-        )
-        .reduce((sum, t2) => sum + (t2.amount ?? 0), 0);
-    if (deal?.dealType === "rent") {
-      const monthly = deal.offerAmount ?? 0;
-      return (deal.depositMonths ?? 0) > 0
-        ? verifiedSum("rent_security_deposit") >= rentSecurityAmount(monthly, deal.depositMonths)
-        : verifiedSum("rent_advance") >= monthly && monthly > 0;
-    }
-    return verifiedSum("deposit") > 0;
-  }, [deal?.dealType, deal?.offerAmount, deal?.depositMonths, txns]);
+  const buyerDepositHeld = useMemo(
+    () =>
+      deal?.dealType === "sale" &&
+      txns.some(
+        (t2) =>
+          t2.kind === "deposit" &&
+          t2.direction === "in" &&
+          !t2.isVoid &&
+          (t2.status === "verified" || t2.status === "approved_for_release")
+      ),
+    [deal?.dealType, txns]
+  );
 
   const requirements = useMemo(() => {
     if (!canView || deal == null) return [];
@@ -372,10 +361,9 @@ export default function DealDetailScreen() {
       verification,
       cancelReq: cancelRequest,
       identitySlots: [],
-      signatures,
       now: new Date().toISOString(),
     });
-  }, [canView, deal, listing, lawyer, docs, witnesses, txns, verification, cancelRequest, signatures]);
+  }, [canView, deal, listing, lawyer, docs, witnesses, txns, verification, cancelRequest]);
 
   const progress = useMemo(() => {
     if (deal == null) return null;
@@ -421,7 +409,7 @@ export default function DealDetailScreen() {
   // شهود الاجتماع يُثبّتهم صاحب خدمة 'meetings' فقط (fn_witness_mark_present).
   const isOperator = isAdmin || staffServices.includes("meetings");
   const isParty = canView && (deal.buyerId === svc.currentUserId || deal.sellerId === svc.currentUserId);
-  const canPayout = canView && deal.escrowStatus === "hold" && deal.stage === "contract_generated" && (isAdmin || staffServices.includes("financial"));
+  const canPayout = canView && deal.escrowStatus === "hold" && deal.stage === "contract_generated" && (isSeller || isAdmin);
   // مرجع العقد يُكتب بتحديث مباشر على deals؛ سياسة RLS تسمح للطرفين فقط
   // (deals_update_participant)، فلا يُعرض للمحامي/الكادر (سيُرفض خادميًا).
   const canSetRef = isParty && deal.stage === "contract_generated" && deal.escrowStatus !== "disbursed";
@@ -447,18 +435,11 @@ export default function DealDetailScreen() {
 
   const preview =
     canView && deal.escrowStatus === "hold" && deal.offerAmount != null
-      ? deal.dealType === "rent"
-        ? splitRentEscrowDisbursement({
-            monthlyRent: deal.offerAmount,
-            depositMonths: deal.depositMonths ?? 0,
-            commissionPercent: agreement?.commissionPercent ?? 0,
-            lawyerFeePercent: lawyer?.feePercent ?? 0,
-          })
-        : splitEscrowDisbursement({
-            salePrice: deal.offerAmount,
-            commissionPercent: agreement?.commissionPercent ?? 0,
-            lawyerFeePercent: lawyer?.feePercent ?? 0,
-          })
+      ? splitEscrowDisbursement({
+          salePrice: deal.offerAmount,
+          commissionPercent: agreement?.commissionPercent ?? 0,
+          lawyerFeePercent: lawyer?.feePercent ?? 0,
+        })
       : null;
 
   const priceDiff =
@@ -486,7 +467,7 @@ export default function DealDetailScreen() {
         if (updated) setDeal(updated);
         notifyAlert(t("common.opDone", { action: t("deal.distribute") }), t("deal.payoutDoneMsg"));
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("deal.distribute") }), humanErrorMessage(e, t, t("deal.tryAgain")));
+        notifyAlert(t("common.opFail", { action: t("deal.distribute") }), e instanceof Error ? e.message : t("deal.tryAgain"));
       } finally {
         setPayingOut(false);
       }
@@ -504,7 +485,7 @@ export default function DealDetailScreen() {
       setDeal(updated);
       notifyAlert(t("common.opDone", { action: t("deal.saveDocRef") }), t("deal.saveRefDoneMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("deal.saveDocRef") }), humanErrorMessage(e, t, t("deal.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("deal.saveDocRef") }), e instanceof Error ? e.message : t("deal.tryAgain"));
     } finally {
       setSavingRef(false);
     }
@@ -532,7 +513,7 @@ export default function DealDetailScreen() {
           updated?.stage === "cancelled" ? t("deal.cancelDealDoneMsg") : t("deal.cancelRequestPendingMsg")
         );
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), humanErrorMessage(e, t, t("deal.tryAgain")));
+        notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), e instanceof Error ? e.message : t("deal.tryAgain"));
       } finally {
         setCancelling(false);
       }
@@ -553,7 +534,7 @@ export default function DealDetailScreen() {
           if (updated) setDeal(updated);
           setCancelRequest(req);
         } catch (e) {
-          notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), humanErrorMessage(e, t, t("deal.tryAgain")));
+          notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), e instanceof Error ? e.message : t("deal.tryAgain"));
         } finally {
           setRespondBusy(false);
         }
@@ -574,7 +555,7 @@ export default function DealDetailScreen() {
         if (updated) setDeal(updated);
         setCancelRequest(req);
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), humanErrorMessage(e, t, t("deal.tryAgain")));
+        notifyAlert(t("common.opFail", { action: t("deal.cancelDealButton") }), e instanceof Error ? e.message : t("deal.tryAgain"));
       } finally {
         setRespondBusy(false);
       }
@@ -583,17 +564,7 @@ export default function DealDetailScreen() {
 
   // قبول/رفض العرض من شاشة الصفقة مباشرة (كان متاحًا في الشات فقط، فلا
   // يجد البائع الذي وصلته نافذة «عرض جديد» مسارًا فوريًا للرد عليه).
-  const doAcceptOffer = () => {
-    if (!deal || offerBusy) return;
-    confirmAndRun(
-      t("ux.acceptOfferConfirmTitle"),
-      t("ux.acceptOfferConfirmMsg", { amount: deal.offerAmount != null ? formatPrice(deal.offerAmount, listing?.currency ?? "USD") : "—" }),
-      t("chat.acceptOffer"),
-      () => void runAcceptOffer()
-    );
-  };
-
-  const runAcceptOffer = async () => {
+  const doAcceptOffer = async () => {
     if (!deal) return;
     setOfferBusy(true);
     try {
@@ -601,18 +572,13 @@ export default function DealDetailScreen() {
       setDeal(updated);
       notifyAlert(t("chat.acceptOfferDone"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("chat.acceptOffer") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("chat.acceptOffer") }), e instanceof Error ? e.message : t("profile.tryAgain"));
     } finally {
       setOfferBusy(false);
     }
   };
 
-  const doRejectOffer = () => {
-    if (!deal || offerBusy) return;
-    confirmAndRun(t("ux.rejectOfferConfirmTitle"), t("ux.rejectOfferConfirmMsg"), t("chat.rejectOffer"), () => void runRejectOffer());
-  };
-
-  const runRejectOffer = async () => {
+  const doRejectOffer = async () => {
     if (!deal) return;
     setOfferBusy(true);
     try {
@@ -620,7 +586,7 @@ export default function DealDetailScreen() {
       setDeal(updated);
       notifyAlert(t("chat.rejectOfferDone"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("chat.rejectOffer") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("chat.rejectOffer") }), e instanceof Error ? e.message : t("profile.tryAgain"));
     } finally {
       setOfferBusy(false);
     }
@@ -637,14 +603,14 @@ export default function DealDetailScreen() {
       setDeal(updated);
       notifyAlert(t("pays.confirmDepositDone"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("pays.confirmDepositButton") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("pays.confirmDepositButton") }), e instanceof Error ? e.message : t("profile.tryAgain"));
     } finally {
       setOfferBusy(false);
     }
   };
 
   const MoneyRow = ({ label, value, highlight = false, t }: { label: string; value: number; highlight?: boolean; t: (key: string, vars?: Record<string, string | number>) => string }) => {
-    const currencyLabel = currencyFullName(listing?.currency ?? "USD", isArabic ? "ar" : "en");
+    const currencyLabel = CURRENCY_FULL_NAME[listing?.currency ?? "USD"];
     return (
       <View style={styles.moneyRow}>
         <Text style={[styles.moneyValue, highlight && styles.moneyHighlight]}>
@@ -668,12 +634,6 @@ export default function DealDetailScreen() {
       <View style={styles.screen}>
         <Ionicons name="lock-closed-outline" size={32} color={colors.onSurfaceVariant} />
         <Text style={styles.empty}>{error || t("deal.unavailable")}</Text>
-        <Pressable style={styles.secondaryButton} onPress={() => load()} accessibilityRole="button">
-          <Text style={styles.secondaryButtonText}>{t("profile.tryAgain")}</Text>
-        </Pressable>
-        <Pressable style={styles.secondaryButton} onPress={() => router.back()} accessibilityRole="button">
-          <Text style={styles.secondaryButtonText}>{t("common.back")}</Text>
-        </Pressable>
       </View>
     );
   }
@@ -686,35 +646,6 @@ export default function DealDetailScreen() {
         contentContainerStyle={styles.content}
       >
         <Text style={styles.header}>{listing?.title || t("deal.detailTitle")}</Text>
-
-        {/* دليل الصفقات الحي — المطلوب من المستخدم الآن حسب دوره الفعلي في هذه الصفقة. */}
-        {guideRole && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>{t("dealguide.title")}</Text>
-            <DealFlowGuide deal={deal} role={guideRole} variant="compact" titleVerified={hasVerifiedTitle} depositHeld={buyerDepositHeld} onOpenFull={() => router.push("/deal-guide")} />
-          </View>
-        )}
-
-        {/* متابعة وتنفيذ (AQ-028): الخطوة القادمة + زر إجراء مباشر + تذكير الطرف الآخر. */}
-        {guideRole && (
-          <View style={styles.card}>
-            <FollowupPanel
-              deal={deal}
-              role={guideRole}
-              requirements={requirements}
-              progress={progress}
-              listingId={deal.listingId}
-              titleDocId={titleDoc?.id ?? null}
-              assignedLawyerId={lawyer?.lawyerId ?? null}
-              assignmentStatus={lawyer?.status ?? null}
-              conversationId={conversationId}
-              currentUserId={svc.currentUserId}
-              staffServices={staffServices}
-              refreshRequirements={() => load(true)}
-            />
-          </View>
-        )}
-
 
         {listing && (
           <View style={styles.card}>
@@ -767,7 +698,7 @@ export default function DealDetailScreen() {
           <Text style={styles.stageLabel}>{t("deal.currentStage", { stage: t(STAGE_LABELS[deal.stage]) })}</Text>
           {deal.offerAmount != null && (
             <Text style={styles.amount}>
-              {`${deal.offerAmount.toLocaleString("en-US")} ${currencyFullName(listing?.currency ?? "USD", isArabic ? "ar" : "en")}`}
+              {`${deal.offerAmount.toLocaleString("en-US")} ${CURRENCY_FULL_NAME[listing?.currency ?? "USD"]}`}
             </Text>
           )}
           {deal.stage === "offer_submitted" && isSeller && (
@@ -788,6 +719,34 @@ export default function DealDetailScreen() {
             </View>
           )}
         </View>
+
+        {/* دليل الصفقات الحي — المطلوب من المستخدم الآن حسب دوره الفعلي في هذه الصفقة. */}
+        {guideRole && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{t("dealguide.title")}</Text>
+            <DealFlowGuide deal={deal} role={guideRole} variant="compact" titleVerified={hasVerifiedTitle} depositHeld={buyerDepositHeld} onOpenFull={() => router.push("/deal-guide")} />
+          </View>
+        )}
+
+        {/* متابعة وتنفيذ (AQ-028): الخطوة القادمة + زر إجراء مباشر + تذكير الطرف الآخر. */}
+        {guideRole && (
+          <View style={styles.card}>
+            <FollowupPanel
+              deal={deal}
+              role={guideRole}
+              requirements={requirements}
+              progress={progress}
+              listingId={deal.listingId}
+              titleDocId={titleDoc?.id ?? null}
+              assignedLawyerId={lawyer?.lawyerId ?? null}
+              assignmentStatus={lawyer?.status ?? null}
+              conversationId={conversationId}
+              currentUserId={svc.currentUserId}
+              staffServices={staffServices}
+              refreshRequirements={() => load(true)}
+            />
+          </View>
+        )}
 
         {/* طبقة المتطلبات: مَن يفعل ماذا، وما يمنع انتقال الصفقة — مبنية على منطق الخادم والمهل الحقيقية. */}
         {guideRole && (
@@ -897,8 +856,6 @@ export default function DealDetailScreen() {
               value={cancelReason}
               onChangeText={setCancelReason}
               placeholder={t("deal.cancelReasonLabel")}
-              placeholderTextColor={colors.onSurfaceVariant}
-              maxLength={1000}
               multiline
               editable={!cancelling}
             />
@@ -917,7 +874,7 @@ export default function DealDetailScreen() {
                   {t("deal.lawyerPending", { lawyer: lawyerName ?? "" })}
                 </Text>
               )}
-              {(lawyer.status === "rejected" || lawyer.status === "expired") && (
+              {lawyer.status === "rejected" && (
                 <Text style={styles.hint}>
                   {t("deal.lawyerRejected", { lawyer: lawyerName ?? t("deal.assignedLawyerTitle") })}
                 </Text>
@@ -941,7 +898,7 @@ export default function DealDetailScreen() {
           )}
           {isParticipantFlag &&
             deal.stage === "offer_accepted" &&
-            (!lawyer || lawyer.status === "rejected" || lawyer.status === "expired") && (
+            (!lawyer || lawyer.status === "rejected") && (
               <Pressable style={styles.primaryButton} onPress={() => router.push(`/lawyer/assign/${deal.id}`)}>
                 <Text style={styles.primaryButtonText}>{lawyer ? t("deal.assignAnotherLawyer") : t("deal.assignLawyer")}</Text>
               </Pressable>
@@ -980,7 +937,7 @@ export default function DealDetailScreen() {
                 <Text style={styles.deedGateText}>{t("deal.deedGateMsg")}</Text>
               </View>
               {isSeller && (
-                <Pressable style={styles.secondaryButton} onPress={() => listing && router.push(`/listing/documents/${listing.id}`)}>
+                <Pressable style={styles.secondaryButton} onPress={() => router.push(`/listing/documents/${listing!.id}`)}>
                   <Text style={styles.secondaryButtonText}>{t("deal.deedGateButton")}</Text>
                 </Pressable>
               )}
@@ -1014,7 +971,7 @@ export default function DealDetailScreen() {
             ))
           )}
           {isSeller && (
-            <Pressable style={styles.secondaryButton} onPress={() => listing && router.push(`/listing/documents/${listing.id}`)}>
+            <Pressable style={styles.secondaryButton} onPress={() => router.push(`/listing/documents/${listing!.id}`)}>
               <Text style={styles.secondaryButtonText}>{t("deal.manageDocs")}</Text>
             </Pressable>
           )}
@@ -1050,7 +1007,7 @@ export default function DealDetailScreen() {
                     await svc.ensureDealMeeting(deal.id);
                     router.push(`/deal/meeting/${deal.id}`);
                   } catch (e) {
-                    notifyAlert(t("meeting.title"), humanErrorMessage(e, t, t("deal.tryAgain")));
+                    notifyAlert(t("meeting.title"), e instanceof Error ? e.message : t("deal.tryAgain"));
                   }
                 }}
               >
@@ -1269,7 +1226,7 @@ function createStyles(isArabic: boolean) {
   amount: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   escrowStatus: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   moneyRow: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
-  offerActions: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, marginTop: spacing.sm },
+  offerActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   moneyLabel: { fontSize: 13, color: colors.onSurfaceVariant },
   moneyValue: { fontSize: 14, fontWeight: "600", color: colors.onSurface, textAlign: "left" },
   moneyHighlight: { color: colors.secondary, fontWeight: "800" },
@@ -1286,7 +1243,7 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
   },
   secondaryButtonText: { color: colors.secondary, fontWeight: "700", fontSize: typography.bodyMd.fontSize },
-  witTypeRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm },
+  witTypeRow: { flexDirection: "row", gap: spacing.sm },
   witTypePill: {
     flex: 1,
     borderWidth: 1,

@@ -2,20 +2,19 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, Image } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Path } from "react-native-svg";
 import * as DocumentPicker from "expo-document-picker";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { getDataService } from "../../src/lib/dataService";
 import { SignaturePad } from "../../src/components/SignaturePad";
-import { SignaturePreview } from "../../src/components/SignaturePreview";
-import { buildContractText, buildContractHtml, buildContractSignatureBoxes, contractTextHash, roleLabel, signatureMethodLabel, formatContractDate, type ContractBuildInput, type ContractSignatureBox } from "../../src/lib/contractBuilder";
-import { currencyFullName } from "../../src/lib/format";
-import { notifyAlert, confirmAndRun } from "../../src/lib/dialogs";
+import { buildContractText, buildContractHtml, buildContractSignatureBoxes, roleLabel, signatureMethodLabel, formatContractDate, type ContractBuildInput, type ContractSignatureBox } from "../../src/lib/contractBuilder";
+import { CURRENCY_FULL_NAME } from "../../src/lib/format";
+import { notifyAlert } from "../../src/lib/dialogs";
 import type { ContractSignature, Deal, DealWitness, ExclusiveListingAgreement, IdentityType, LawyerAssignment, LawyerVerification, Listing, PartyIdentitySlot, Profile, ContractIdentity } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 const ROLE_META: Record<string, { labelKey: string; icon: keyof typeof Ionicons.glyphMap }> = {
   seller: { labelKey: "contract.role.seller", icon: "person-outline" },
@@ -64,7 +63,7 @@ function downloadContractHtml(html: string) {
 
 function printContract(html: string) {
   const win = window.open("", "_blank", "width=900,height=700");
-  if (!win) { downloadContractHtml(html); return; }
+  if (!win) return;
   win.document.write(`${html}<script>window.print()<\/script>`);
   win.document.close();
 }
@@ -89,12 +88,12 @@ async function printContractNative(html: string): Promise<void> {
 }
 
 // مشاركة العقد النهائي بصيغة PDF بعد اكتمال الصفقة (زر الطباعة/المشاركة).
-async function handleShareContract(html: string, setBusy: (b: boolean) => void, notify: (msg: string) => void, t: (key: string) => string): Promise<void> {
+async function handleShareContract(html: string, setBusy: (b: boolean) => void, notify: (msg: string) => void): Promise<void> {
   try {
     setBusy(true);
     await shareContractPdf(html);
   } catch (e) {
-    notify(humanErrorMessage(e, t));
+    notify(e instanceof Error ? e.message : "share_failed");
   } finally {
     setBusy(false);
   }
@@ -102,13 +101,13 @@ async function handleShareContract(html: string, setBusy: (b: boolean) => void, 
 
 function copyContract(text: string) {
   if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    navigator.clipboard.writeText(text).catch(() => useFallbackCopy(text));
   } else {
-    fallbackCopy(text);
+    useFallbackCopy(text);
   }
 }
 
-function fallbackCopy(text: string) {
+function useFallbackCopy(text: string) {
   const ta = document.createElement("textarea");
   ta.value = text;
   ta.style.position = "fixed";
@@ -157,10 +156,7 @@ export default function ContractScreen() {
   const [labelText, setLabelText] = useState("");
   const [busy, setBusy] = useState(false);
   const [formMessage, setFormMessage] = useState<string | null>(null);
-  const [showContract, setShowContract] = useState(true);
-  const [readAcks, setReadAcks] = useState<{ role: string; contractHash: string; acknowledgedAt: string }[]>([]);
-  const [readChecked, setReadChecked] = useState(false);
-  const [acking, setAcking] = useState(false);
+  const [showContract, setShowContract] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -186,12 +182,11 @@ export default function ContractScreen() {
         return;
       }
       const me = await svc.getProfile(svc.currentUserId);
-      const [lst, ag, asg, sigs, acks] = await Promise.all([
+      const [lst, ag, asg, sigs] = await Promise.all([
         svc.getListing(d.listingId),
         svc.getExclusiveAgreement(d.listingId),
         svc.getLawyerAssignment(d.id),
         svc.listContractSignatures(d.id),
-        svc.listContractReadAcks(d.id).catch(() => []),
       ]);
       const [sP, bP] = await Promise.all([svc.getProfile(d.sellerId), svc.getProfile(d.buyerId)]);
       let lP: Profile | null = null;
@@ -204,7 +199,6 @@ export default function ContractScreen() {
       setAgreement(ag);
       setAssignment(asg);
       setSignatures(sigs);
-      setReadAcks(acks);
       const ws = await svc.listDealWitnesses(d.id).catch(() => [] as DealWitness[]);
       setWitnesses(ws);
       const sigUrls: Record<string, string> = {};
@@ -238,7 +232,7 @@ export default function ContractScreen() {
       svc.listDealIdentitySlots(d.id).then(setIdSlots).catch(() => setIdSlots([]));
       setError(null);
     } catch (e) {
-      setError(humanErrorMessage(e, t, t("contract.loadFail")));
+      setError(e instanceof Error ? e.message : t("contract.loadFail"));
     } finally {
       setLoading(false);
     }
@@ -293,41 +287,20 @@ export default function ContractScreen() {
         signed: w.status === "signed" || w.status === "verified",
         signatureUrl: witnessSigUrls[w.id] ?? null,
       })),
-      // تاريخ إصدار مجمّد خادميًا — لا نسخة جديدة بتاريخ جديد كل عرض.
-      generatedAt: deal.contractGeneratedAt ?? deal.updatedAt,
+      generatedAt: new Date().toISOString(),
     };
   }, [deal, listing, sellerProfile, buyerProfile, lawyerProfile, lawyerVerification, assignment, agreement, signatures, witnesses, witnessSigUrls, identities, idSlots]);
 
   const contractText = useMemo(() => (contractInput ? buildContractText(contractInput) : ""), [contractInput]);
-  const contractHash = useMemo(() => (contractInput ? contractTextHash(contractInput) : ""), [contractInput]);
-  const myAck = mySeat ? readAcks.find((a) => a.role === mySeat && a.contractHash === contractHash) : undefined;
   const contractHtml = useMemo(() => (contractInput ? buildContractHtml(contractInput) : ""), [contractInput]);
 
-  const acknowledgeRead = async () => {
-    if (!mySeat || !deal || acking || !readChecked) return;
-    setAcking(true);
-    try {
-      await svc.acknowledgeContractRead(deal.id, mySeat, contractHash);
-      await load();
-    } catch (e) {
-      setFormMessage(humanErrorMessage(e, t, t("contract.readAckFail")));
-    } finally {
-      setAcking(false);
-    }
-  };
-
-  const saveSignature = () => {
-    if (!mySeat || !deal || busy) return;
+  const saveSignature = async () => {
+    if (!mySeat || !deal) return;
     const label = labelText.trim();
     if ((method === "typed" && !label) || (method === "drawing" && !draftPath.trim())) {
       setFormMessage(t("contract.finishSignature"));
       return;
     }
-    confirmAndRun(t("ux.signConfirmTitle"), t("ux.signConfirmMsg"), t("contract.signNow"), () => void doSaveSignature(label));
-  };
-
-  const doSaveSignature = async (label: string) => {
-    if (!mySeat || !deal) return;
     setBusy(true);
     setFormMessage(null);
     try {
@@ -336,14 +309,13 @@ export default function ContractScreen() {
         role: mySeat,
         signatureType: method,
         signatureData: method === "drawing" ? draftPath : label,
-        signerLabel: label || (mySeat === "seller" ? sellerProfile?.fullName : mySeat === "buyer" ? buyerProfile?.fullName : lawyerProfile?.fullName) || t("contract.signerFallback"),
-        contractHash,
+        signerLabel: label || method === "drawing" ? label || sellerProfile?.fullName || buyerProfile?.fullName || t("contract.signerFallback") : label,
       });
       setFormMessage(t("contract.signedMsg"));
       notifyAlert(t("common.opDone", { action: t("contract.signNow") }), t("contract.signedMsg"));
       await load();
     } catch (e) {
-      setFormMessage(humanErrorMessage(e, t, t("contract.saveSignatureFail")));
+      setFormMessage(e instanceof Error ? e.message : t("contract.saveSignatureFail"));
     } finally {
       setBusy(false);
     }
@@ -370,7 +342,7 @@ export default function ContractScreen() {
         setIdBackData(dataUrl);
       }
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("identity.pickPhoto") }), humanErrorMessage(e, t, t("identity.pickFail")));
+      notifyAlert(t("common.opFail", { action: t("identity.pickPhoto") }), e instanceof Error ? e.message : t("identity.pickFail"));
     } finally {
       setPickingId(null);
     }
@@ -388,7 +360,7 @@ export default function ContractScreen() {
       setOwnId(await svc.getOwnIdentityStatus());
       setIdSlots(await svc.listDealIdentitySlots(dealId!));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("identity.save") }), humanErrorMessage(e, t, t("identity.saveFail")));
+      notifyAlert(t("common.opFail", { action: t("identity.save") }), e instanceof Error ? e.message : t("identity.saveFail"));
     } finally {
       setSavingId(false);
     }
@@ -402,8 +374,8 @@ export default function ContractScreen() {
   const Row = ({ label, value }: { label: string; value: string }) => {
     return (
       <View style={styles.row}>
-        <Text style={styles.rowLabel}>{label}</Text>
         <Text style={styles.rowValue}>{value}</Text>
+        <Text style={styles.rowLabel}>{label}</Text>
       </View>
     );
   };
@@ -416,17 +388,11 @@ export default function ContractScreen() {
     );
   }
 
-  if (error || !deal || !canViewContract) {
+  if (error || !deal) {
     return (
       <View style={styles.center}>
         <Ionicons name="lock-closed-outline" size={32} color={colors.onSurfaceVariant} />
-        <Text style={styles.centerText}>{error || t("deal.notFound")}</Text>
-        <Pressable style={styles.primaryButton} onPress={() => load()} accessibilityRole="button">
-          <Text style={styles.primaryButtonText}>{t("profile.tryAgain")}</Text>
-        </Pressable>
-        <Pressable style={styles.ghostButton} onPress={() => router.back()} accessibilityRole="button">
-          <Text style={styles.ghostButtonText}>{t("common.back")}</Text>
-        </Pressable>
+        <Text style={styles.centerText}>{error || t("deal.unavailable")}</Text>
       </View>
     );
   }
@@ -446,7 +412,7 @@ export default function ContractScreen() {
         <Row label={t("deal.propertyLabel")} value={listing?.title ?? "—"} />
         <Row
           label={t("deal.valueLabel")}
-          value={`${(deal.offerAmount ?? listing?.price ?? 0).toLocaleString("en-US")} ${currencyFullName(listing?.currency ?? "USD", isArabic ? "ar" : "en")}`}
+          value={`${(deal.offerAmount ?? listing?.price ?? 0).toLocaleString("en-US")} ${CURRENCY_FULL_NAME[listing?.currency ?? "USD"]}`}
         />
         <Row label={t("deal.agreementDate")} value={formatContractDate(deal.createdAt)} />
       </View>
@@ -484,8 +450,10 @@ export default function ContractScreen() {
                 })()}
               </View>
               {sig?.signatureType === "drawing" && sig.signatureData.trim().length > 2 ? (
-                <View style={{ width: 84 }}>
-                  <SignaturePreview signature={sig.signatureData} height={40} />
+                <View style={styles.miniSig}>
+                  <Svg width={70} height={34}>
+                    <Path d={sig.signatureData} stroke="#1B3A4B" strokeWidth={2} fill="none" strokeLinecap="round" />
+                  </Svg>
                 </View>
               ) : null}
             </View>
@@ -532,8 +500,8 @@ export default function ContractScreen() {
           </View>
 
           <View style={styles.idPreviews}>
-            {idFrontUrl ? <Image source={{ uri: idFrontUrl }} style={styles.idPreview} resizeMode="contain" /> : null}
-            {idBackUrl ? <Image source={{ uri: idBackUrl }} style={styles.idPreview} resizeMode="contain" /> : null}
+            {idFrontUrl ? <Image source={{ uri: idFrontUrl }} style={styles.idPreview} /> : null}
+            {idBackUrl ? <Image source={{ uri: idBackUrl }} style={styles.idPreview} /> : null}
           </View>
 
           <Text style={styles.hint}>{t("identity.photosHint")}</Text>
@@ -559,74 +527,7 @@ export default function ContractScreen() {
         </View>
       )}
 
-      {canViewContract && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{t("contract.finalContractTitle")}</Text>
-          <Text style={styles.hint}>{t("contract.readFullBeforeSign")}</Text>
-          <Pressable style={styles.contractButton} onPress={() => setShowContract((v) => !v)} disabled={busy}>
-            <Ionicons name={showContract ? "eye-off-outline" : "document-text-outline"} size={18} color={colors.onSecondary} />
-            <Text style={styles.contractButtonText}>{showContract ? t("contract.hideText") : t("contract.showContractButton")}</Text>
-          </Pressable>
-
-          {showContract && (
-            <>
-              <View style={styles.contractActions}>
-                  <Pressable
-                    style={styles.actionBtn}
-                    disabled={busy}
-                    onPress={() => handleShareContract(contractHtml || contractText, setBusy, (m) => notifyAlert(t("common.opFail", { action: t("contract.sharePdf") }), m), t)}
-                  >
-                    <Ionicons name="share-outline" size={15} color={colors.secondary} />
-                    <Text style={styles.actionBtnText}>{busy ? t("contract.sharingPdf") : t("contract.sharePdf")}</Text>
-                  </Pressable>
-                  {!isWeb() && (
-                    <Pressable style={styles.actionBtn} onPress={() => printContractNative(contractHtml || contractText).catch(() => undefined)}>
-                      <Ionicons name="print-outline" size={15} color={colors.secondary} />
-                      <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
-                    </Pressable>
-                  )}
-                  {isWeb() && (
-                    <>
-                      <Pressable style={styles.actionBtn} onPress={() => copyContract(contractText)}>
-                        <Ionicons name="copy-outline" size={15} color={colors.secondary} />
-                        <Text style={styles.actionBtnText}>{t("contract.copyText")}</Text>
-                      </Pressable>
-                      <Pressable style={styles.actionBtn} onPress={() => printContract(contractHtml || contractText)}>
-                        <Ionicons name="print-outline" size={15} color={colors.secondary} />
-                        <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
-                      </Pressable>
-                      <Pressable style={styles.actionBtn} onPress={() => downloadContractHtml(contractHtml || contractText)}>
-                        <Ionicons name="download-outline" size={15} color={colors.secondary} />
-                        <Text style={styles.actionBtnText}>{t("contract.downloadHtml")}</Text>
-                      </Pressable>
-                    </>
-                  )}
-              </View>
-              <Text selectable style={styles.contractText}>{contractText}</Text>
-              <Text style={styles.hint}>
-                {t("contract.pdfHint")}
-              </Text>
-              {mySeat && !mySignature && !myAck && (
-                <>
-                  <Pressable style={styles.methodTab} onPress={() => setReadChecked((v) => !v)}>
-                    <Ionicons name={readChecked ? "checkbox" : "square-outline"} size={20} color={colors.secondary} />
-                    <Text style={styles.methodTabText}>{t("contract.readAckCheck")}</Text>
-                  </Pressable>
-                  <Pressable style={styles.primaryButton} onPress={acknowledgeRead} disabled={acking || !readChecked}>
-                    <Text style={styles.primaryButtonText}>{acking ? t("contract.saving") : t("contract.readAckButton")}</Text>
-                  </Pressable>
-                </>
-              )}
-              {mySeat && myAck && !mySignature && (
-                <Text style={styles.seatDone}>{t("contract.readAckDone")}</Text>
-              )}
-            </>
-          )}
-        </View>
-      )}
-
-
-      {mySeat && ownId?.saved && meetingReady && (mySignature || myAck) && (
+      {mySeat && ownId?.saved && meetingReady && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
             {t("contract.yourSignatureTitle", { role: t(ROLE_META[mySeat].labelKey) })}
@@ -639,12 +540,12 @@ export default function ContractScreen() {
                   date: formatContractDate(mySignature.createdAt),
                 })}
               </Text>
-              <Text style={styles.hint}>{t("contract.signatureLocked")}</Text>
+              <Pressable style={styles.editButton} onPress={() => setMethod(mySignature.signatureType)}>
+                <Text style={styles.editButtonText}>{t("contract.editSignature")}</Text>
+              </Pressable>
             </>
           ) : null}
 
-          {!mySignature && (
-          <>
           <View style={styles.methodTabs}>
             <Pressable style={[styles.methodTab, method === "drawing" && styles.methodTabActive]} onPress={() => setMethod("drawing")}>
               <Ionicons name="pencil-outline" size={16} color={method === "drawing" ? colors.onSecondary : colors.onSurfaceVariant} />
@@ -685,11 +586,64 @@ export default function ContractScreen() {
             disabled={busy || (method === "drawing" && !draftPath.trim()) || !labelText.trim()}
           >
             <Text style={styles.primaryButtonText}>
-              {busy ? t("contract.saving") : t("contract.signNow")}
+              {busy ? t("contract.saving") : mySignature ? t("contract.updateSignature") : t("contract.signNow")}
             </Text>
           </Pressable>
           <Text style={styles.hint}>{t("contract.selfSignatureHint")}</Text>
-          </>
+        </View>
+      )}
+
+      {canViewContract && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{t("contract.finalContractTitle")}</Text>
+          {signatures.length >= 2 ? (
+            <Pressable style={styles.contractButton} onPress={() => setShowContract((v) => !v)} disabled={busy}>
+              <Ionicons name={showContract ? "eye-off-outline" : "document-text-outline"} size={18} color={colors.onSecondary} />
+              <Text style={styles.contractButtonText}>{showContract ? t("contract.hideText") : t("contract.showContractButton")}</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.hint}>{t("contract.contractAfterSignatures")}</Text>
+          )}
+
+          {showContract && (
+            <>
+              <View style={styles.contractActions}>
+                  <Pressable
+                    style={styles.actionBtn}
+                    disabled={busy}
+                    onPress={() => handleShareContract(contractHtml || contractText, setBusy, (m) => notifyAlert(t("common.opFail", { action: t("contract.sharePdf") }), m))}
+                  >
+                    <Ionicons name="share-outline" size={15} color={colors.secondary} />
+                    <Text style={styles.actionBtnText}>{busy ? t("contract.sharingPdf") : t("contract.sharePdf")}</Text>
+                  </Pressable>
+                  {!isWeb() && (
+                    <Pressable style={styles.actionBtn} onPress={() => printContractNative(contractHtml || contractText).catch(() => undefined)}>
+                      <Ionicons name="print-outline" size={15} color={colors.secondary} />
+                      <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
+                    </Pressable>
+                  )}
+                  {isWeb() && (
+                    <>
+                      <Pressable style={styles.actionBtn} onPress={() => copyContract(contractText)}>
+                        <Ionicons name="copy-outline" size={15} color={colors.secondary} />
+                        <Text style={styles.actionBtnText}>{t("contract.copyText")}</Text>
+                      </Pressable>
+                      <Pressable style={styles.actionBtn} onPress={() => printContract(contractHtml || contractText)}>
+                        <Ionicons name="print-outline" size={15} color={colors.secondary} />
+                        <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
+                      </Pressable>
+                      <Pressable style={styles.actionBtn} onPress={() => downloadContractHtml(contractHtml || contractText)}>
+                        <Ionicons name="download-outline" size={15} color={colors.secondary} />
+                        <Text style={styles.actionBtnText}>{t("contract.downloadHtml")}</Text>
+                      </Pressable>
+                    </>
+                  )}
+              </View>
+              <Text selectable style={styles.contractText}>{contractText}</Text>
+              <Text style={styles.hint}>
+                {t("contract.pdfHint")}
+              </Text>
+            </>
           )}
         </View>
       )}
@@ -720,7 +674,7 @@ function createStyles(isArabic: boolean) {
   cardTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   row: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
   rowLabel: { fontSize: 13, color: colors.onSurfaceVariant },
-  rowValue: { flex: 1, textAlign: isArabic ? "left" : "right", fontWeight: "600", color: colors.onSurface, fontSize: 13, paddingRight: spacing.sm },
+  rowValue: { flex: 1, textAlign: isArabic ? "right" : "left", fontWeight: "600", color: colors.onSurface, fontSize: 13, paddingRight: spacing.sm },
   seatRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs },
   seatLabel: { fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   seatDone: { fontSize: 12, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
@@ -734,7 +688,7 @@ function createStyles(isArabic: boolean) {
     padding: spacing.md,
   },
   meetingGateText: { flex: 1, color: colors.onSurfaceVariant, fontSize: 13, textAlign: isArabic ? "right" : "left", lineHeight: 20 },
-  seatIdentity: { fontSize: 12, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
+  seatIdentity: { fontSize: 11, color: colors.secondary, textAlign: isArabic ? "right" : "left", marginTop: 2 },
   seatIdentityWarn: { color: colors.onSurfaceVariant },
   idPreviews: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
   idPreview: {

@@ -9,7 +9,6 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { notifyAlert } from "../../src/lib/dialogs";
 import type { Deal } from "../../src/lib/types";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 /**
  * تقييم محامٍ بعد صفقة موثّقة فعلية — كل شروط الأهلية مفروضة خادميًا
@@ -28,14 +27,13 @@ export default function ReviewLawyerScreen() {
   const [deal, setDeal] = useState<Deal | null>(null);
   const [lawyerId, setLawyerId] = useState<string | null>(null);
   const [lawyerName, setLawyerName] = useState<string>("");
-  const [rating, setRating] = useState(0);
+  const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!dealId) { setLoadError(t("common.loadError")); setLoading(false); return; }
+    if (!dealId) return;
     svc.getDeal(dealId).then(async (d) => {
       if (!d) {
         setLoading(false);
@@ -43,19 +41,19 @@ export default function ReviewLawyerScreen() {
       }
       // حماية الدور: المُقيِّم يجب أن يكون طرفًا في الصفقة (المشتري غالبًا).
       if (svc.currentUserId !== d.buyerId && svc.currentUserId !== d.sellerId) {
-        notifyAlert(t("lawyerreview.unauthorizedTitle"), t("lawyerreview.unauthorizedMsg")); setLoadError(t("lawyerreview.unauthorizedMsg"));
+        notifyAlert(t("lawyerreview.unauthorizedTitle"), t("lawyerreview.unauthorizedMsg"));
         setLoading(false);
         return;
       }
       const existing = await svc.getLawyerReviewForDeal(d.id);
       if (existing) {
-        notifyAlert(t("lawyerreview.alreadyTitle"), t("lawyerreview.alreadyMsg")); setLoadError(t("lawyerreview.alreadyMsg"));
+        notifyAlert(t("lawyerreview.alreadyTitle"), t("lawyerreview.alreadyMsg"));
         setLoading(false);
         return;
       }
       const assigned = await svc.getAssignedLawyerForDeal(d.id);
       if (!assigned) {
-        notifyAlert(t("lawyerreview.noLawyerTitle"), t("lawyerreview.noLawyerMsg")); setLoadError(t("lawyerreview.noLawyerMsg"));
+        notifyAlert(t("lawyerreview.noLawyerTitle"), t("lawyerreview.noLawyerMsg"));
         setLoading(false);
         return;
       }
@@ -64,11 +62,10 @@ export default function ReviewLawyerScreen() {
       setLawyerName(profile?.fullName ?? t("lawyerreview.lawyerFallback"));
       setDeal(d);
       setLoading(false);
-    }).catch(() => { setLoadError(t("common.loadError")); setLoading(false); });
+    });
   }, [dealId]);
 
   const submit = async () => {
-    if (rating < 1) { notifyAlert(t("review.pickRating"), t("review.pickRating")); return; }
     if (!deal || !lawyerId) return;
     setSubmitting(true);
     try {
@@ -82,7 +79,7 @@ export default function ReviewLawyerScreen() {
       notifyAlert(t("common.opDone", { action: t("lawyerreview.submitButton") }), t("lawyerreview.successMsg"));
       router.push(`/lawyer/${lawyerId}`);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("lawyerreview.submitButton") }), humanErrorMessage(e, t, t("lawyerreview.submitFailMsg")));
+      notifyAlert(t("common.opFail", { action: t("lawyerreview.submitButton") }), e instanceof Error ? e.message : t("lawyerreview.submitFailMsg"));
     } finally {
       setSubmitting(false);
     }
@@ -96,15 +93,7 @@ export default function ReviewLawyerScreen() {
     );
   }
 
-  if (!deal || !lawyerId) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={32} color={colors.onSurfaceVariant} />
-        <Text style={styles.subtitle}>{loadError ?? t("common.loadError")}</Text>
-        <PrimaryButton label={t("common.back")} onPress={() => router.back()} />
-      </View>
-    );
-  }
+  if (!deal || !lawyerId) return null;
 
   return (
     <View style={styles.screen}>
@@ -114,7 +103,7 @@ export default function ReviewLawyerScreen() {
 
         <View style={styles.starsRow}>
           {[1, 2, 3, 4, 5].map((n) => (
-            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${n}/5`} accessibilityState={{ selected: rating === n }} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+            <Pressable key={n} onPress={() => setRating(n)} hitSlop={6}>
               <Ionicons name={n <= rating ? "star" : "star-outline"} size={36} color={colors.secondary} />
             </Pressable>
           ))}
@@ -128,7 +117,6 @@ export default function ReviewLawyerScreen() {
           style={styles.textArea}
           textAlign={isArabic ? "right" : "left"}
           multiline
-          maxLength={1000}
           numberOfLines={4}
         />
       </View>
@@ -143,7 +131,7 @@ export default function ReviewLawyerScreen() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, justifyContent: "space-between" },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background, gap: spacing.md, padding: spacing.lg },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
   content: { padding: spacing.containerMargin, gap: spacing.sm },
   title: { fontSize: typography.headlineLg.fontSize, fontWeight: "700", textAlign: isArabic ? "right" : "left", color: colors.onSurface },
   subtitle: { fontSize: typography.bodyLg.fontSize, textAlign: isArabic ? "right" : "left", color: colors.onSurfaceVariant },

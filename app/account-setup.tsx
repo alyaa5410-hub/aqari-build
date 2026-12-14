@@ -24,7 +24,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { colors, fontFamily, radius } from "../src/theme/tokens";
+import { colors, fontFamily, spacing, radius } from "../src/theme/tokens";
 import type { AccountType } from "../src/lib/signupForm";
 import { requiresOfficeName, requiresBankAccount } from "../src/lib/signupForm";
 import { getCurrentSession } from "../src/lib/authService";
@@ -123,8 +123,7 @@ export default function AccountSetupScreen() {
   }, []);
 
   const MIN_PHONE_DIGITS = 9;
-  // أرقام فقط (مع + اختياري) — كانت الحروف تمر كرقم صالح بطول كافٍ.
-  const phoneValid = /^\+?[0-9\s-]{9,}$/.test(phone.trim()) && phone.replace(/[^0-9]/g, "").length >= MIN_PHONE_DIGITS;
+  const phoneValid = phone.trim().length >= MIN_PHONE_DIGITS;
   const nameForIndividual = fullName.trim();
   // اسم المالك إلزامي للمستخدم الفرد فقط؛ أما المكتب فهو موثّق باسم المكتب.
   const needsName = selected === "individual" || selected === "lawyer";
@@ -205,14 +204,10 @@ export default function AccountSetupScreen() {
             return (
               <Pressable
                 key={opt.type}
-                disabled={prefilling || saving}
                 onPress={() => {
                   setSelected(opt.type);
                   setError(null);
                 }}
-                accessibilityRole="radio"
-                accessibilityLabel={`${t(opt.titleKey)} — ${t(opt.descKey)}`}
-                accessibilityState={{ selected: isActive, disabled: prefilling || saving }}
                 style={({ pressed }) => [
                   styles.card,
                   isActive && styles.cardActive,
@@ -230,7 +225,7 @@ export default function AccountSetupScreen() {
                   <Text style={[styles.cardTitle, isActive && styles.cardTitleActive]}>
                     {t(opt.titleKey)}
                   </Text>
-                  <Text style={[styles.cardDesc, isActive && styles.cardDescActive]}>{t(opt.descKey)}</Text>
+                  <Text style={styles.cardDesc}>{t(opt.descKey)}</Text>
                 </View>
                 {isActive && (
                   <Ionicons name="checkmark-circle" size={22} color={colors.onPrimary} />
@@ -337,8 +332,6 @@ export default function AccountSetupScreen() {
             style={styles.input}
             textAlign={isArabic ? "right" : "left"}
             keyboardType="phone-pad"
-            autoComplete="tel"
-            textContentType="telephoneNumber"
             placeholder="05xxxxxxxx"
             placeholderTextColor={colors.outline}
           />
@@ -358,7 +351,6 @@ export default function AccountSetupScreen() {
             {existingBankLast4 ? (
               <Text style={styles.hint}>{t("accountsetup.bankExisting", { last4: existingBankLast4 })}</Text>
             ) : null}
-            <Text style={styles.label}>{t("pays.bankNameField")}</Text>
             <TextInput
               value={bankName}
               onChangeText={setBankName}
@@ -367,7 +359,6 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankNameField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankAccountField")}</Text>
             <TextInput
               value={bankAccount}
               onChangeText={setBankAccount}
@@ -377,7 +368,6 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankAccountField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankHolderField")}</Text>
             <TextInput
               value={bankHolder}
               onChangeText={setBankHolder}
@@ -386,14 +376,11 @@ export default function AccountSetupScreen() {
               placeholder={t("pays.bankHolderField")}
               placeholderTextColor={colors.outline}
             />
-            <Text style={styles.label}>{t("pays.bankIbanField")}</Text>
             <TextInput
               value={bankIban}
-              onChangeText={(v) => setBankIban(v.toUpperCase())}
+              onChangeText={setBankIban}
               style={styles.input}
               textAlign={isArabic ? "right" : "left"}
-              autoCapitalize="characters"
-              autoCorrect={false}
               placeholder={t("pays.bankIbanField")}
               placeholderTextColor={colors.outline}
             />
@@ -416,31 +403,27 @@ export default function AccountSetupScreen() {
                 placeholderTextColor={colors.outline}
               />
             </View>
-            <View style={styles.switchRow}>
-              <Pressable
-                style={styles.switchLabelWrap}
-                onPress={() => setIsLicensedBroker((v) => !v)}
-                accessibilityRole="switch"
-                accessibilityLabel={t("accountsetup.licensedBroker")}
-                accessibilityState={{ checked: isLicensedBroker }}
-              >
+            <Pressable
+              style={styles.switchRow}
+              onPress={() => setIsLicensedBroker((v) => !v)}
+            >
+              <View style={styles.switchLabelWrap}>
                 <Ionicons name="ribbon-outline" size={20} color={colors.secondary} />
                 <Text style={styles.switchLabel}>{t("accountsetup.licensedBroker")}</Text>
-              </Pressable>
+              </View>
               <Switch
                 value={isLicensedBroker}
                 onValueChange={setIsLicensedBroker}
                 thumbColor="#fff"
                 trackColor={{ false: colors.outlineVariant, true: colors.secondary }}
-                accessibilityLabel={t("accountsetup.licensedBroker")}
               />
-            </View>
+            </Pressable>
           </>
         )}
 
         {/* الخطأ */}
         {error && (
-          <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+          <View style={styles.errorBanner}>
             <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
             <Text style={styles.errorText}>{error}</Text>
           </View>
@@ -450,9 +433,6 @@ export default function AccountSetupScreen() {
         <Pressable
           onPress={submit}
           disabled={!canSubmit || saving || prefilling}
-          accessibilityRole="button"
-          accessibilityLabel={t("accountsetup.startNow")}
-          accessibilityState={{ disabled: !canSubmit || saving || prefilling, busy: saving || prefilling }}
           style={({ pressed }) => [
             styles.button,
             pressed && { opacity: 0.9 },
@@ -461,8 +441,8 @@ export default function AccountSetupScreen() {
         >
           <LinearGradient
             colors={[colors.secondary, "#8a6829", colors.secondary]}
-            start={isArabic ? { x: 1, y: 0 } : { x: 0, y: 0 }}
-            end={isArabic ? { x: 0, y: 0 } : { x: 1, y: 0 }}
+            start={{ x: 1, y: 0 }}
+            end={{ x: 0, y: 0 }}
             style={styles.buttonGradient}
           >
             {saving || prefilling ? (
@@ -470,7 +450,7 @@ export default function AccountSetupScreen() {
             ) : (
               <>
                 <Text style={styles.buttonText}>{t("accountsetup.startNow")}</Text>
-                <Ionicons name={isArabic ? "arrow-back" : "arrow-forward"} size={16} color="#fff" />
+                <Ionicons name="arrow-back" size={16} color="#fff" />
               </>
             )}
           </LinearGradient>
@@ -538,7 +518,6 @@ function createStyles(isArabic: boolean) {
     textAlign: isArabic ? "right" : "left",
     lineHeight: 18,
   },
-  cardDescActive: { color: "rgba(255,255,255,0.85)" },
   fieldWrap: { gap: 6 },
   bankHead: {
     flexDirection: isArabic ? "row-reverse" : "row",
@@ -570,7 +549,7 @@ function createStyles(isArabic: boolean) {
   },
   hint: {
     fontFamily: fontFamily.regular,
-    fontSize: 12,
+    fontSize: 11,
     color: colors.onSurfaceVariant,
     textAlign: isArabic ? "right" : "left",
   },
@@ -591,7 +570,6 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     gap: 10,
     flex: 1,
-    minHeight: 44,
   },
   switchLabel: {
     fontFamily: fontFamily.semibold,

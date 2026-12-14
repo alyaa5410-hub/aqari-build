@@ -21,7 +21,6 @@ export default function ConfirmEmailScreen() {
   const t = useT();
   const params = useLocalSearchParams<{ token_hash?: string; type?: string }>();
   const [state, setState] = useState<"loading" | "success" | "invalid">("loading");
-  const [hasSession, setHasSession] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -34,11 +33,7 @@ export default function ConfirmEmailScreen() {
       try {
         const tokenHash = typeof params.token_hash === "string" ? params.token_hash : undefined;
         if (tokenHash) {
-          const allowedTypes = ["email", "recovery", "invite", "magiclink", "signup"] as const;
-          const otpType = allowedTypes.includes(params.type as (typeof allowedTypes)[number])
-            ? (params.type as (typeof allowedTypes)[number])
-            : "email";
-          const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: otpType });
+          const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "email" });
           if (cancelled) return;
           if (error) {
             setState("invalid");
@@ -49,7 +44,6 @@ export default function ConfirmEmailScreen() {
         if (cancelled) return;
         if (session) {
           // الجلسة جاهزة — البوابة ستنقلنا للتطبيق الرئيسي تلقائيًا.
-          setHasSession(true);
           navTimer = setTimeout(() => router.replace("/(tabs)"), 800);
           setState("success");
         } else {
@@ -64,7 +58,7 @@ export default function ConfirmEmailScreen() {
       cancelled = true;
       if (navTimer) clearTimeout(navTimer);
     };
-  }, [router, params.token_hash, params.type]);
+  }, [router, params.token_hash]);
 
   if (state === "loading") {
     return (
@@ -81,7 +75,7 @@ export default function ConfirmEmailScreen() {
         <Ionicons name="alert-circle-outline" size={38} color={colors.error} />
         <Text style={styles.title}>{t("confirm.invalidTitle")}</Text>
         <Text style={styles.foot}>{t("confirm.invalidHint")}</Text>
-        <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/sign-in")} accessibilityRole="button" accessibilityLabel={t("confirm.backToSignIn")}>
+        <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/sign-in")}>
           <Text style={styles.primaryButtonText}>{t("confirm.backToSignIn")}</Text>
         </Pressable>
       </View>
@@ -93,13 +87,9 @@ export default function ConfirmEmailScreen() {
       <Ionicons name="checkmark-circle-outline" size={44} color={colors.success} />
       <Text style={styles.title}>{t("confirm.successTitle")}</Text>
       <Text style={styles.foot}>{t("confirm.successHint")}</Text>
-      {hasSession ? (
-        <ActivityIndicator color={colors.secondary} style={{ marginTop: spacing.sm }} />
-      ) : (
-        <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/sign-in")} accessibilityRole="button" accessibilityLabel={t("confirm.signIn")}>
-          <Text style={styles.primaryButtonText}>{t("confirm.signIn")}</Text>
-        </Pressable>
-      )}
+      <Pressable style={styles.primaryButton} onPress={() => router.replace("/auth/sign-in")}>
+        <Text style={styles.primaryButtonText}>{t("confirm.signIn")}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -116,8 +106,6 @@ const styles = StyleSheet.create({
   title: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
   foot: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center", lineHeight: 20 },
   primaryButton: {
-    minHeight: 52,
-    justifyContent: "center",
     backgroundColor: colors.secondary,
     borderRadius: radius.md,
     paddingVertical: spacing.md,

@@ -7,7 +7,6 @@ import { sendEmailOtp, verifyEmailOtp } from "../../src/lib/authService";
 import { isSupabaseConfigured } from "../../src/lib/supabaseClient";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
@@ -28,8 +27,7 @@ export default function VerifyOtpScreen() {
   const styles = useMemo(() => createStyles(isArabic), [isArabic]);
   const params = useLocalSearchParams<{ email?: string; next?: string }>();
   const email = typeof params.email === "string" ? params.email : "";
-  // next من الرابط — قائمة سماح فقط حتى لا يتحول لتنقل مفتوح.
-  const next = params.next === "/lawyer/apply" ? "/lawyer/apply" : "/(tabs)";
+  const next = typeof params.next === "string" && params.next ? params.next : "/(tabs)";
 
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "sent" | "verifying" | "success">("idle");
@@ -59,14 +57,13 @@ export default function VerifyOtpScreen() {
 
   // إرسال الرمز تلقائيًا عند فتح الشاشة.
   const resend = async () => {
-    if (status === "verifying" || resendIn > 0) return;
     setError(null);
     try {
       await sendEmailOtp(email);
       setStatus("sent");
       startResendCountdown();
     } catch (e) {
-      setError(humanErrorMessage(e, t, t("verify.sendFail")));
+      setError(e instanceof Error ? e.message : t("verify.sendFail"));
     }
   };
 
@@ -147,14 +144,12 @@ export default function VerifyOtpScreen() {
             maxLength={CODE_LENGTH}
             keyboardType="number-pad"
             textContentType="oneTimeCode"
-            autoComplete="one-time-code"
-            accessibilityLabel={t("verify.title")}
             autoFocus
           />
         </View>
 
         {error && (
-          <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+          <View style={styles.errorBanner}>
             <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
             <Text style={styles.errorText}>{error}</Text>
           </View>
@@ -167,10 +162,7 @@ export default function VerifyOtpScreen() {
         <Pressable
           style={[styles.resendBtn, resendIn > 0 && styles.resendBtnDisabled]}
           onPress={resend}
-          disabled={resendIn > 0 || status === "verifying"}
-          accessibilityRole="button"
-          accessibilityLabel={t("verify.resendLabel")}
-          accessibilityState={{ disabled: resendIn > 0 || status === "verifying" }}
+          disabled={resendIn > 0}
         >
           <Ionicons name="refresh" size={16} color={resendIn > 0 ? colors.outline : colors.secondary} />
           <Text style={[styles.resendText, resendIn > 0 && styles.resendTextDisabled]}>
@@ -184,9 +176,6 @@ export default function VerifyOtpScreen() {
           style={[styles.verifyBtn, (code.length < CODE_LENGTH || status === "verifying") && styles.verifyBtnDisabled]}
           onPress={submit}
           disabled={code.length < CODE_LENGTH || status === "verifying"}
-          accessibilityRole="button"
-          accessibilityLabel={t("verify.verifyButton")}
-          accessibilityState={{ disabled: code.length < CODE_LENGTH || status === "verifying", busy: status === "verifying" }}
         >
           {status === "verifying" ? (
             <ActivityIndicator color="#fff" />
@@ -194,7 +183,7 @@ export default function VerifyOtpScreen() {
             <Text style={styles.verifyBtnText}>{t("verify.verifyButton")}</Text>
           )}
         </Pressable>
-        <Pressable onPress={() => router.replace("/auth/sign-up")} style={styles.changeEmailButton} accessibilityRole="button" accessibilityLabel={t("verify.changeEmail")}>
+        <Pressable onPress={() => router.replace("/auth/sign-up")} style={{ marginTop: spacing.md }}>
           <Text style={styles.changeEmail}>{t("verify.changeEmail")}</Text>
         </Pressable>
       </View>
@@ -215,7 +204,7 @@ function createStyles(isArabic: boolean) {
       alignItems: "center",
       justifyContent: "center",
       marginBottom: spacing.md,
-      alignSelf: isArabic ? "flex-end" : "flex-start",
+      alignSelf: isArabic ? "flex-start" : "flex-end",
     },
     title: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     lead: { fontSize: typography.bodyMd.fontSize, color: colors.onSurfaceVariant, marginTop: spacing.sm, lineHeight: 24, textAlign: isArabic ? "right" : "left" },
@@ -249,7 +238,7 @@ function createStyles(isArabic: boolean) {
       color: "transparent",
     },
     errorBanner: {
-      flexDirection: isArabic ? "row-reverse" : "row",
+      flexDirection: "row",
       alignItems: "center",
       gap: 8,
       borderRadius: radius.md,
@@ -262,14 +251,12 @@ function createStyles(isArabic: boolean) {
     },
     errorText: { flex: 1, fontSize: 12, lineHeight: 18, color: colors.error, textAlign: isArabic ? "right" : "left" },
     sentHint: { fontSize: 12, color: colors.outline, marginTop: spacing.md, lineHeight: 18, textAlign: isArabic ? "right" : "left" },
-    resendBtn: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, marginTop: spacing.sm, minHeight: 44, alignSelf: isArabic ? "flex-end" : "flex-start" },
+    resendBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.md, alignSelf: isArabic ? "flex-start" : "flex-end" },
     resendBtnDisabled: { opacity: 0.6 },
     resendText: { fontSize: 13, color: colors.secondary, fontWeight: "600" },
     resendTextDisabled: { color: colors.outline },
     bottomArea: { paddingBottom: spacing.lg },
     verifyBtn: {
-      minHeight: 52,
-      justifyContent: "center",
       backgroundColor: colors.secondary,
       borderRadius: radius.md,
       paddingVertical: spacing.md,
@@ -277,8 +264,7 @@ function createStyles(isArabic: boolean) {
     },
     verifyBtnDisabled: { opacity: 0.5 },
     verifyBtnText: { color: "#fff", fontWeight: "700", fontSize: typography.bodyLg.fontSize },
-    changeEmail: { textAlign: "center", fontSize: 13, color: colors.secondary, fontWeight: "600" },
-    changeEmailButton: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: spacing.sm },
+    changeEmail: { textAlign: "center", fontSize: 12, color: colors.secondary, fontWeight: "600" },
     successTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
     successHint: { fontSize: 13, color: colors.onSurfaceVariant, textAlign: "center", lineHeight: 20 },
   });

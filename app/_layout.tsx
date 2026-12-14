@@ -7,9 +7,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { Asset } from "expo-asset";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { I18nManager, LogBox, View, Text, TextInput, Pressable, Image, ImageBackground, StyleSheet, Animated, KeyboardAvoidingView, Platform } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useIsArabic } from "../src/lib/language";
+import { I18nManager, LogBox, View, Image, ImageBackground, StyleSheet, Animated, KeyboardAvoidingView, Platform } from "react-native";
 import {
   useFonts,
   IBMPlexSansArabic_400Regular,
@@ -19,20 +17,13 @@ import {
 import { colors } from "../src/theme/tokens";
 import { DialogProvider } from "../src/components/DialogHost";
 import { LivePopupHost } from "../src/components/LivePopupHost";
-import { OfflineBanner } from "../src/components/OfflineBanner";
-import { registerPushToken, addPushResponseListener } from "../src/lib/pushNotifications";
 import { isSupabaseConfigured } from "../src/lib/supabaseClient";
 import { setSupabaseCurrentUserId } from "../src/lib/dataService";
 import { getDataService } from "../src/lib/dataService";
 import { getCurrentSession, onAuthStateChange, signOut } from "../src/lib/authService";
 import { REMEMBER_KEY } from "../src/lib/authService";
 import { DEV_BYPASS_AUTH } from "../src/lib/devBypass";
-import { IS_CONFIG_ERROR, IS_MOCK_MODE } from "../src/lib/appConfig";
 import { useT } from "../src/lib/i18n";
-import { initMonitoring } from "../src/lib/monitoring";
-import { ErrorBoundary } from "../src/components/ErrorBoundary";
-
-initMonitoring();
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   isAccountSetupConfirmed,
@@ -55,11 +46,6 @@ import {
 I18nManager.allowRTL(false);
 I18nManager.forceRTL(false);
 
-// خط نظام أكبر: نسمح بالتكبير حتى 1.3× في كل النصوص والحقول دون كسر
-// التخطيطات ذات الارتفاع الثابت (أزرار/شارات) — م18.
-(Text as any).defaultProps = { ...(Text as any).defaultProps, maxFontSizeMultiplier: 1.3 };
-(TextInput as any).defaultProps = { ...(TextInput as any).defaultProps, maxFontSizeMultiplier: 1.3 };
-
 LogBox.ignoreLogs(["Setting a timer"]); // ضجيج معروف من بعض مكتبات polyfill
 
 // أسباب اختفاء شاشة البداية بسرعة على الجوال: كانت تُخفى تلقائيًا عند أول
@@ -76,20 +62,19 @@ export default function RootLayout() {
     IBMPlexSansArabic_700Bold,
   });
   const t = useT();
-  const isArabic = useIsArabic();
 
-  // بوابة المصادقة — مفعّلة عند ضبط Supabase فعليًا. تُتخطّى فقط في وضع
-  // mock الصريح للتطوير (EXPO_PUBLIC_ALLOW_MOCK_DATA=true، انظر appConfig.ts)؛
-  // غياب الإعداد في أي بناء آخر = شاشة خطأ إعداد (Fail-Closed) لا تخطّي صامت.
+  // بوابة المصادقة — مفعّلة فقط عند ضبط Supabase فعليًا. في وضع mock (لا
+  // إعداد Supabase) نتخطّى المصادقة كليًا حفاظًا على قاعدة "يعمل التطبيق
+  // فورًا بلا أي إعداد" الأساسية في هذا المشروع (انظر dataService.ts).
   // ⚠️ وضع تجريبي مؤقت: DEV_BYPASS_AUTH يفتح البوابة بالكامل (تجاوز مؤقت).
-  const [authChecked, setAuthChecked] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
-  const [hasSession, setHasSession] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
+  const [authChecked, setAuthChecked] = useState(DEV_BYPASS_AUTH || !isSupabaseConfigured);
+  const [hasSession, setHasSession] = useState(DEV_BYPASS_AUTH || !isSupabaseConfigured);
   // بوابة إعداد الحساب: الافتراضي true (وضع mock) — يصبح false فقط عند
   // تحقق فعلي من Supabase يكشف أن المستخدم لم يؤكد نوع حسابه بعد.
   const [accountSetupDone, setAccountSetupDone] = useState(true);
   // يُحال true بعد انتهاء التحقق من حالة الإعداد (Cache/DB) — لا نخفي
   // السبلاش ولا ننقل المستخدم الناشئ إلى (tabs) قبل اكتماله.
-  const [setupChecked, setSetupChecked] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
+  const [setupChecked, setSetupChecked] = useState(DEV_BYPASS_AUTH || !isSupabaseConfigured);
   const [accountStatus, setAccountStatus] = useState<"active" | "suspended" | "banned" | null>(null);
   const segments = useSegments() as string[];
   const router = useRouter();
@@ -110,13 +95,14 @@ export default function RootLayout() {
   // الشاشات المسموح بها لكل حالة — أي شاشة خارجها تبقى طبقة السبلاش
   // (الناتيفية + طبقة JS فوق الشاشات) ظاهرة حتى توجّه البوابة إلى الوجهة
   // الصحيحة ثم نُخفيها.
-  // أي مسار داخل التطبيق مسموح بعد اكتمال الإعداد — القائمة البيضاء القديمة
-  // كانت تُبقي السبلاش فوق premium/office-tools/chat… حتى مهلة الـ8 ثوانٍ
-  // عند الفتح المباشر/التحديث على تلك الشاشات.
   const allowedScreen = hasSession
-    ? setupChecked &&
-      (accountSetupDone || onAccountSetupScreen || onRestrictedScreen || onWitnessRoute ||
-        (current === "auth" && onRecoveryScreen))
+    ? ((current === "(tabs)" && setupChecked && accountSetupDone) ||
+      onAccountSetupScreen ||
+      onRestrictedScreen ||
+      current === "lawyer" ||
+      current === "admin" ||
+      onWitnessRoute ||
+      (current === "auth" && onRecoveryScreen))
     : inPreAuthGroup || onWitnessRoute;
 
   // شبكة أمان: مهما حدث، لا يبقى المستخدم على السبلاش إلى الأبد (لمنع أي
@@ -132,7 +118,7 @@ export default function RootLayout() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setAuthChecked(true);
-      setHasSession((prev) => (fontsLoaded ? prev : IS_MOCK_MODE));
+      setHasSession((prev) => (fontsLoaded ? prev : !isSupabaseConfigured));
       setAccountSetupDone(true);
       setSetupChecked(true);
       setAccountStatus("active");
@@ -265,9 +251,6 @@ export default function RootLayout() {
 
       setSupabaseCurrentUserId(session?.user?.id ?? null);
       setHasSession(Boolean(session));
-      // تسجيل رمز Push لهذا الجهاز (المرحلة 4ب) — يتخطى بصمت إن لم تكتمل
-      // حسابات Expo/FCM بعد، ولا يعطّل الإقلاع أبدًا.
-      if (session?.user?.id) registerPushToken(session.user.id).catch(() => {});
 
       if (session?.user?.id) {
         await checkAccountSetup(session.user.id);
@@ -309,7 +292,6 @@ export default function RootLayout() {
       if (cancelled) return;
       setHasSession(Boolean(userId));
       if (userId) {
-        registerPushToken(userId).catch(() => {});
         checkAccountSetup(userId);
         getDataService()
           .getProfile(userId)
@@ -332,15 +314,6 @@ export default function RootLayout() {
       unsubscribe();
     };
   }, []);
-
-  // نقر إشعار Push يفتح الشاشة الصحيحة (مسارات مسموحة فقط — انظر
-  // safeNotificationRoute). يُسلَّح بعد جاهزية التنقل حتى لا يضيع التوجيه.
-  useEffect(() => {
-    if (!rootNavigationState?.key) return;
-    return addPushResponseListener((route) => {
-      router.push(route as never);
-    });
-  }, [rootNavigationState?.key, router]);
 
   // بوابة التنقل الرئيسية — تنقل المستخدم إلى الشاشة الصحيحة.
   useEffect(() => {
@@ -375,20 +348,7 @@ export default function RootLayout() {
   // ما يضمن بقاء rootNavigationState.key جاهزًا للتوجيه (لا إعادة لجمود
   // السبلاش المعلّق) مع تغطية أية "وميض" بشاشة مقصودة خلف السبلاش.
   // ─────────────────────────────────────────────────────────────────
-  // Fail-Closed: بناء بلا إعداد Supabase وبلا علم Mock صريح لا يدخل
-  // التطبيق أصلًا — شاشة خطأ إعداد واضحة بدل بيانات وهمية وتخطّي مصادقة.
-  if (IS_CONFIG_ERROR) {
-    SplashScreen.hideAsync().catch(() => {});
-    return (
-      <View style={styles.configErrorRoot}>
-        <Text style={styles.configErrorTitle}>{t("configError.title")}</Text>
-        <Text style={styles.configErrorBody}>{t("configError.body")}</Text>
-      </View>
-    );
-  }
-
   return (
-    <ErrorBoundary>
     <View style={styles.root}>
       {/* حماية عامة من تغطية الكيبورد لحقول الكتابة في كل الشاشات:
           على Android (edge-to-edge) لا يكفي adjustResize وحده، فنرفع محتوى
@@ -403,33 +363,10 @@ export default function RootLayout() {
         {fontsReady && authChecked && (
           <DialogProvider>
           <LivePopupHost />
-          <OfflineBanner />
           <Stack
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: colors.background },
-              headerStyle: { backgroundColor: colors.background },
-              headerShadowVisible: false,
-              headerTitleAlign: "center",
-              headerTitleStyle: { fontSize: 17, fontWeight: "700", color: colors.onSurface },
-              headerBackVisible: false,
-              // زر رجوع موحّد في بداية اتجاه اللغة: يمينًا بسهم لليمين في
-              // العربية، يسارًا بسهم لليسار في الإنجليزية (ح6).
-              ...(isArabic
-                ? {
-                    headerRight: () => (
-                      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace(hasSession ? "/(tabs)" : "/onboarding"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel={t("signin.back")}>
-                        <Ionicons name="arrow-forward" size={22} color={colors.onSurface} />
-                      </Pressable>
-                    ),
-                  }
-                : {
-                    headerLeft: () => (
-                      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace(hasSession ? "/(tabs)" : "/onboarding"))} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }} accessibilityRole="button" accessibilityLabel={t("signin.back")}>
-                        <Ionicons name="arrow-back" size={22} color={colors.onSurface} />
-                      </Pressable>
-                    ),
-                  }),
             }}
           >
         <Stack.Screen name="(tabs)" />
@@ -478,8 +415,6 @@ export default function RootLayout() {
         <Stack.Screen name="report" options={{ headerShown: true, title: t("route.reportViolation") }} />
         <Stack.Screen name="admin/index" options={{ headerShown: true, title: t("route.adminPanel") }} />
         <Stack.Screen name="staff/whatsapp" options={{ headerShown: true, title: t("route.whatsappConsole") }} />
-        <Stack.Screen name="office-tools" options={{ headerShown: true, title: t("officeTools.title") }} />
-        <Stack.Screen name="support" options={{ headerShown: true, title: t("premium.supportEntry") }} />
         <Stack.Screen
           name="agreement"
           options={{ headerShown: true, title: t("settings.terms"), presentation: "modal" }}
@@ -518,22 +453,11 @@ export default function RootLayout() {
       </SafeAreaProvider>
       </KeyboardAvoidingView>
     </View>
-    </ErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  configErrorRoot: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-    backgroundColor: colors.background,
-  },
-  configErrorTitle: { fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 12, color: colors.onSurface },
-  configErrorBody: { fontSize: 16, lineHeight: 26, textAlign: "center", marginBottom: 16, color: colors.onSurfaceVariant },
-  configErrorCode: { fontSize: 12, textAlign: "center", opacity: 0.6 },
   // backgroundColor يطابق @color/splashscreen_background في app.json (#306799)
   // وهو لون أعلى صورة splash.jpg — فلا يوجد اختلاف لون بين أيقونة النظام
   // وطبقة JS ولا بين الطبقة وبداية الصورة.

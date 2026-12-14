@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, ScrollView, StyleSheet, Pressable, ActivityIndicator, Image } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,13 +10,11 @@ import { PropertyTypeGrid } from "../../src/components/PropertyTypeGrid";
 import { LocationMap } from "../../src/components/LocationPicker";
 import { beginLocationPick } from "../../src/lib/locationPick";
 import { getDataService } from "../../src/lib/dataService";
-import { processListingImage } from "../../src/lib/imageProcessing";
 import { notifyAlert } from "../../src/lib/dialogs";
 import { CURRENCIES, CURRENCY_LABEL } from "../../src/lib/format";
 import type { PropertyType, ListingPurpose, PropertyCondition, Listing, Currency } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
-import { humanErrorMessage } from "../../src/components/humanError";
 
 /**
  * تعديل إعلان قائم — لم تكن هذه الشاشة موجودة إطلاقًا (my-listings.tsx كانت
@@ -82,15 +80,9 @@ export default function EditListingScreen() {
   const [images, setImages] = useState<string[]>([]);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [removedImages, setRemovedImages] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!id) {
-      setLoading(false);
-      notifyAlert(t("editlisting.notFoundTitle"), t("editlisting.notFoundMsg"));
-      router.back();
-      return;
-    }
+    if (!id) return;
     svc
       .getListing(id)
       .then((listing) => {
@@ -138,7 +130,6 @@ export default function EditListingScreen() {
     const lng = Number(exactLng);
     if (!exactLat.trim() || !exactLng.trim()) return null;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
     if (lat === 0 && lng === 0) return null;
     return { lat, lng };
   };
@@ -160,7 +151,6 @@ export default function EditListingScreen() {
       notifyAlert(t("editlisting.missingDataTitle"), t("editlisting.missingFieldsMsg"));
       return;
     }
-    if (images.length === 0) { notifyAlert(t("editlisting.missingDataTitle"), t("addlisting.photoRequired")); return; }
     const priceNum = Number(price);
     const areaNum = Number(areaSqm);
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
@@ -169,12 +159,6 @@ export default function EditListingScreen() {
     }
     if (!Number.isFinite(areaNum) || areaNum <= 0) {
       notifyAlert(t("editlisting.invalidAreaTitle"), t("editlisting.invalidNumberMsg"));
-      return;
-    }
-    const bedroomsNum = bedrooms.trim() ? Number(bedrooms) : 0;
-    const bathroomsNum = bathrooms.trim() ? Number(bathrooms) : 0;
-    if (!Number.isInteger(bedroomsNum) || bedroomsNum < 0 || !Number.isInteger(bathroomsNum) || bathroomsNum < 0) {
-      notifyAlert(t("editlisting.missingDataTitle"), t("editlisting.invalidNumberMsg"));
       return;
     }
     setSaving(true);
@@ -188,22 +172,20 @@ export default function EditListingScreen() {
         propertyType,
         city: city.trim(),
         district: district.trim(),
-        bedrooms: bedroomsNum,
-        bathrooms: bathroomsNum,
+        bedrooms: Number(bedrooms) || 0,
+        bathrooms: Number(bathrooms) || 0,
         areaSqm: areaNum,
         condition,
         officialAdReference: officialAdReference.trim() || undefined,
         utilities: { electricity, water, sewage },
         images: images.length ? images : [],
         coverImage: coverUrl ?? images[0] ?? null,
-        exactLocation: loc ?? null,
+        exactLocation: loc ?? undefined,
       });
-      await Promise.all(removedImages.map((url) => svc.removeListingImage(url).catch(() => {})));
-      setRemovedImages([]);
       notifyAlert(t("common.opDone", { action: t("editlisting.saveButton") }), t("editlisting.savedMsg"));
       router.replace(`/listing/${id}`);
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("editlisting.saveButton") }), humanErrorMessage(e, t, t("editlisting.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("editlisting.saveButton") }), e instanceof Error ? e.message : t("editlisting.tryAgain"));
     } finally {
       setSaving(false);
     }
@@ -227,8 +209,7 @@ export default function EditListingScreen() {
       if (result.canceled) return;
       const uploaded: string[] = [];
       for (const asset of result.assets) {
-        const processed = await processListingImage(asset.uri);
-        uploaded.push(await svc.uploadListingImage(processed.largeUri, processed.thumbUri));
+        uploaded.push(await svc.uploadListingImage(asset.uri));
       }
       setImages((prev) => [...prev, ...uploaded].slice(0, MAX_IMAGES));
     } catch {
@@ -238,10 +219,10 @@ export default function EditListingScreen() {
     }
   };
 
-  const removeImage = (url: string) => {
-    // لا حذف من التخزين قبل الحفظ: الخروج دون حفظ كان يترك الإعلان بصورة مكسورة.
+  const removeImage = async (url: string) => {
     const next = images.filter((u) => u !== url);
-    setRemovedImages((prev) => [...prev, url]);
+    // حذف الملف من التخزين (لا يُمنع حذف الصورة إن فشلت الشبكة).
+    await svc.removeListingImage(url);
     setImages(next);
     if (url === coverUrl) setCoverUrl(next.length ? next[0] : null);
   };
@@ -469,7 +450,7 @@ function createStyles(isArabic: boolean) {
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingVertical: 2,
     color: "#fff",
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: "700",
     textAlign: "center",
   },

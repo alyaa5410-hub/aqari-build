@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+﻿import React, { useMemo } from "react";
 import { Tabs, useRouter } from "expo-router";
 import { View, Pressable, Text, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -43,10 +43,7 @@ function CustomTabBar({ state, navigation, styles }: any) {
           const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
           if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name);
         }}
-        style={({ pressed }) => [styles.tabItem, pressed && { opacity: 0.7 }]}
-        accessibilityRole="tab"
-        accessibilityLabel={t(tab.labelKey)}
-        accessibilityState={{ selected: isFocused }}
+        style={styles.tabItem}
       >
         <Ionicons
           name={isFocused ? tab.icon : (`${tab.icon}-outline` as keyof typeof Ionicons.glyphMap)}
@@ -66,9 +63,9 @@ function CustomTabBar({ state, navigation, styles }: any) {
       {renderTab(TABS[0])}
       {renderTab(TABS[1])}
 
-      <Pressable style={({ pressed }) => [styles.fabWrap, pressed && { opacity: 0.85 }]} onPress={() => router.push("/add-listing")} accessibilityRole="button" accessibilityLabel={t("tabs.add")}>
+      <Pressable style={styles.fabWrap} onPress={() => router.push("/add-listing")}>
         <View style={styles.fab}>
-          <Ionicons name="add" size={30} color={colors.onSecondary} />
+          <Ionicons name="diamond-outline" size={28} color={colors.onSecondary} />
         </View>
         <Text style={[styles.tabLabel, { color: colors.secondary, fontWeight: "700" }]}>{t("tabs.add")}</Text>
       </Pressable>
@@ -98,17 +95,17 @@ export default function TabsLayout() {
 function createStyles(isArabic: boolean) {
   return StyleSheet.create({
   bar: {
-    flexDirection: isArabic ? "row-reverse" : "row",
+    flexDirection: "row",
     justifyContent: "space-around",
-    alignItems: "flex-end",
+    alignItems: isArabic ? "flex-end" : "flex-start",
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.surfaceContainerHighest,
     paddingTop: spacing.sm,
   },
-  tabItem: { alignItems: "center", justifyContent: "center", gap: 2, width: 68, minHeight: 52 },
-  tabLabel: { fontSize: 12, lineHeight: 16, marginTop: 2, textAlign: "center" },
-  fabWrap: { alignItems: "center", width: 76, minHeight: 52, marginTop: -28 },
+  tabItem: { alignItems: "center", gap: 2, width: 64 },
+  tabLabel: { fontSize: typography.labelSm.fontSize, marginTop: 2 },
+  fabWrap: { alignItems: "center", width: 64, marginTop: -28 },
   fab: {
     width: 56,
     height: 56,

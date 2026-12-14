@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, ScrollView, TextInput, StyleSheet, Pressable } from "react-native";
+import { View, Text, ScrollView, TextInput, StyleSheet, Pressable, Image } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ListingsMap, type MapListingPin } from "../../src/components/LocationPicker";
@@ -11,26 +11,22 @@ import { FollowupCard } from "../../src/components/FollowupCard";
 import { getDataService } from "../../src/lib/dataService";
 import { logAuditEvent } from "../../src/lib/auditLog";
 import { isCurrentlyFeatured } from "../../src/lib/featured";
+import { rankSearchResults } from "../../src/lib/search";
 import { useAppLanguage } from "../../src/lib/language";
-import { formatPrice, formatResultsCount } from "../../src/lib/format";
+import { formatPrice } from "../../src/lib/format";
 import { useT, type TKey } from "../../src/lib/i18n";
-import type { Listing, PropertyType } from "../../src/lib/types";
-import { subscribeToNotifications } from "../../src/lib/realtime";
-import { loadCached, saveCached, homeCacheKey } from "../../src/lib/offlineCache";
-import { CachedDataNotice } from "../../src/components/OfflineBanner";
-import { ScreenState, SkeletonList } from "../../src/components/ui";
-import { notifyAlert } from "../../src/lib/dialogs";
+import type { Listing, PropertyType, Profile } from "../../src/lib/types";
 
 const PROPERTY_TYPES: { key: PropertyType; labelKey: TKey; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: "villa", labelKey: "type.villa", icon: "home-outline" },
-  { key: "apartment", labelKey: "type.apartment", icon: "business-outline" },
-  { key: "land", labelKey: "type.land", icon: "map-outline" },
+  { key: "villa", labelKey: "type.villa", icon: "business-outline" },
+  { key: "apartment", labelKey: "type.apartment", icon: "home-outline" },
+  { key: "land", labelKey: "type.land", icon: "grid-outline" },
   { key: "office", labelKey: "type.office", icon: "briefcase-outline" },
   { key: "farm", labelKey: "type.farm", icon: "leaf-outline" },
   { key: "shop", labelKey: "type.shop", icon: "storefront-outline" },
   { key: "showroom", labelKey: "type.showroom", icon: "albums-outline" },
   { key: "warehouse", labelKey: "type.warehouse", icon: "cube-outline" },
-  { key: "building", labelKey: "type.building", icon: "layers-outline" },
+  { key: "building", labelKey: "type.building", icon: "business-outline" },
 ];
 
 export default function HomeScreen() {
@@ -38,15 +34,9 @@ export default function HomeScreen() {
   const [lang, toggleLang] = useAppLanguage();
   const isArabic = lang === "ar";
   const t = useT();
-  const langLabel = lang === "ar" ? "English" : "العربية";
+  const langLabel = lang === "ar" ? "EN" : "AR";
   const styles = useMemo(() => createStyles(isArabic), [isArabic]);
   const [listings, setListings] = useState<Listing[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [purpose, setPurpose] = useState<"sale" | "rent">("sale");
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -54,13 +44,14 @@ export default function HomeScreen() {
   const [homeType, setHomeType] = useState<PropertyType | null>(null);
   const [homeView, setHomeView] = useState<"list" | "grid">("list");
   const [unreadCount, setUnreadCount] = useState(0);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [officePremiumMap, setOfficePremiumMap] = useState<Record<string, boolean>>({});
-  const [cachedAt, setCachedAt] = useState<number | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const svc = getDataService();
-    svc.listFavoriteListingIds(svc.currentUserId).then((ids) => setFavoriteIds(new Set(ids))).catch(() => {});
+    svc.listListings().then(setListings);
+    svc.listFavoriteListingIds(svc.currentUserId).then((ids) => setFavoriteIds(new Set(ids)));
+    svc.getProfile(svc.currentUserId).then(setProfile);
     svc.getOfficePremiumMap().then(setOfficePremiumMap).catch(() => {});
   }, []);
 
@@ -79,82 +70,27 @@ export default function HomeScreen() {
     }, [])
   );
 
-  // لحظي (المرحلة 4أ): شارة غير المقروء تتحدث فور وصول إشعار/قراءته،
-  // لا عند إعادة تركيز الشاشة فقط.
-  useEffect(() => {
-    const svc = getDataService();
-    if (!svc.currentUserId) return;
-    return subscribeToNotifications(svc.currentUserId, () => {
-      svc.unreadNotificationCount().then(setUnreadCount).catch(() => {});
-    });
-  }, []);
-
-  // بحث خادمي بصفحات: الغرض ونص البحث فلاتر خادمية، والفرز مميز ثم أحدث
-  // على الخادم — لا تحميل لكل الإعلانات. الخريطة والمميزة من الصفحات المحمّلة.
-  useEffect(() => {
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      getDataService()
-        .searchListingsPage({ purpose, query: searchQuery.trim() || undefined }, 0, 20)
-        .then((res) => {
-          if (cancelled) return;
-          setListings(res.listings);
-          setTotal(res.total);
-          setPage(0);
-          setHasMore(res.hasMore);
-          setCachedAt(null);
-          setInitialLoading(false);
-          setLoadFailed(false);
-          saveCached(homeCacheKey(purpose, searchQuery), res);
-        })
-        .catch(async () => {
-          // شبكة ضعيفة/مقطوعة: آخر نتيجة ناجحة من الكاش بدل شاشة فارغة.
-          const cached = await loadCached<{ listings: Listing[]; total: number; hasMore: boolean }>(
-            homeCacheKey(purpose, searchQuery)
-          );
-          if (cancelled) return;
-          setInitialLoading(false);
-          if (!cached) { setLoadFailed(true); return; }
-          setListings(cached.data.listings);
-          setTotal(cached.data.total);
-          setPage(0);
-          setHasMore(false);
-          setCachedAt(cached.savedAt);
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [purpose, searchQuery, reloadKey]);
-
-  const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const next = await getDataService().searchListingsPage(
-        { purpose, query: searchQuery.trim() || undefined },
-        page + 1,
-        20
-      );
-      setListings((prev) => {
-        const seen = new Set(prev.map((l) => l.id));
-        return [...prev, ...next.listings.filter((l) => !seen.has(l.id))];
-      });
-      setPage(next.page);
-      setHasMore(next.hasMore);
-      setTotal(next.total);
-    } catch {
-      // يبقى hasMore للمحاولة مجددًا، ويُقال للمستخدم إن التحميل فشل.
-      notifyAlert(t("common.loadError"), t("profile.tryAgain"));
-    } finally {
-      setLoadingMore(false);
+  const filteredListings = listings.filter((l) => {
+    if (l.purpose !== purpose) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const match =
+        l.title.toLowerCase().includes(q) ||
+        l.city.toLowerCase().includes(q) ||
+        l.district.toLowerCase().includes(q);
+      if (!match) return false;
     }
-  };
+    return true;
+  });
 
-  const filteredListings = listings;
   const featured = filteredListings.filter((l) => isCurrentlyFeatured(l.featuredUntil));
-  const rankedListings = listings;
+
+  // نفس ترتيب البحث: مميز أولًا ثم الأحدث — نقطة ارتكاز مشتركة rankSearchResults.
+  const rankedListings = useMemo(
+    () =>
+      rankSearchResults(filteredListings, (l) => Boolean(l.officeId && officePremiumMap[l.officeId])),
+    [filteredListings, officePremiumMap]
+  );
 
   // خريطة "خريطة العقارات": دبابيس تتبع نفس فلتر النتائج (شراء/إيجار + النوع +
   // البحث). تعرض عبر مكوّن Leaflet (WebView) المُجرَّب في شاشة الخريطة الكاملة —
@@ -164,12 +100,12 @@ export default function HomeScreen() {
     () =>
       filteredListings
         .filter(
-          (l) => { const pt = l.approxLocation ?? l.exactLocation; return pt != null && Number.isFinite(pt.lat) && Number.isFinite(pt.lng); }
+          (l) => l.exactLocation != null && Number.isFinite(l.exactLocation.lat) && Number.isFinite(l.exactLocation.lng)
         )
         .map((l) => ({
           id: l.id,
-          lat: (l.approxLocation ?? l.exactLocation)!.lat,
-          lng: (l.approxLocation ?? l.exactLocation)!.lng,
+          lat: l.exactLocation!.lat,
+          lng: l.exactLocation!.lng,
           title: l.title,
           priceLabel: formatPrice(l.price, l.currency),
           typeText: `${t(`type.${l.propertyType}`)} ${l.purpose === "sale" ? t("type.forSale") : t("type.forRent")}`,
@@ -187,13 +123,7 @@ export default function HomeScreen() {
 
   const toggleFavorite = async (listingId: string) => {
     const svc = getDataService();
-    let nowFavorited: boolean;
-    try {
-      nowFavorited = await svc.toggleFavorite(svc.currentUserId, listingId);
-    } catch {
-      notifyAlert(t("common.loadError"), t("profile.tryAgain"));
-      return;
-    }
+    const nowFavorited = await svc.toggleFavorite(svc.currentUserId, listingId);
     setFavoriteIds((prev) => {
       const next = new Set(prev);
       if (nowFavorited) next.add(listingId);
@@ -203,37 +133,118 @@ export default function HomeScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={{ paddingBottom: 128 }}>
+    <ScrollView style={styles.screen} contentContainerStyle={{ paddingBottom: 40 }}>
       <DrawerMenu visible={drawerVisible} onClose={() => setDrawerVisible(false)} />
 
-      {/* شريط علوي مبسّط: القائمة في بداية اتجاه اللغة، العنوان وسطًا،
-          واللغة والإشعارات في النهاية. حُذفت صورة الحساب (تبويب حسابي موجود)
-          فزال الازدحام والصورة الفارغة. */}
+      {/* Top App Bar — اتجاهه يتبع اللغة: عربي → زر القائمة يمين الشاشة */}
       <View style={[styles.topBar, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
-        <Pressable style={styles.topBarButton} onPress={() => setDrawerVisible(true)} accessibilityRole="button" accessibilityLabel={t("drawer.menu")}>
-          <Ionicons name="menu" size={24} color={colors.primary} />
-        </Pressable>
-        <Text style={styles.appTitle} numberOfLines={1}>{t("home.title")}</Text>
-        <View style={[styles.topBarSide, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
-          <Pressable style={styles.langChip} onPress={toggleLang} accessibilityRole="button" accessibilityLabel={langLabel}>
-            <Text style={styles.langChipText}>{langLabel}</Text>
-          </Pressable>
-          <Pressable style={styles.topBarButton} onPress={() => router.push("/notifications")} accessibilityRole="button" accessibilityLabel={t("route.notifications")}>
-            <Ionicons name="notifications-outline" size={22} color={colors.primary} />
-            {unreadCount > 0 ? (
-              <View style={styles.notifBadge}>
-                <Text style={styles.notifBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
-              </View>
-            ) : null}
+        <View style={[styles.topBarSide, { justifyContent: isArabic ? "flex-end" : "flex-start", gap: spacing.md }]}>
+          {isArabic ? (
+            <>
+              <Pressable style={styles.langChip} onPress={toggleLang} hitSlop={10}>
+                <Text style={styles.langChipText}>{langLabel}</Text>
+              </Pressable>
+              <Pressable onPress={() => router.push("/notifications")} hitSlop={10}>
+                <Ionicons name="notifications-outline" size={22} color={colors.primary} />
+                {unreadCount > 0 ? (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              {profile?.avatarUrl ? (
+                <Pressable onPress={() => router.push("/(tabs)/profile")} hitSlop={8} accessibilityLabel="profile">
+                  <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
+                </Pressable>
+              ) : (
+                <Pressable onPress={() => router.push("/(tabs)/profile")} hitSlop={8} accessibilityLabel="profile">
+                  <View style={styles.avatar} />
+                </Pressable>
+              )}
+            </>
+          ) : (
+            <>
+              {profile?.avatarUrl ? (
+                <Pressable onPress={() => router.push("/(tabs)/profile")} hitSlop={8} accessibilityLabel="profile">
+                  <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
+                </Pressable>
+              ) : (
+                <Pressable onPress={() => router.push("/(tabs)/profile")} hitSlop={8} accessibilityLabel="profile">
+                  <View style={styles.avatar} />
+                </Pressable>
+              )}
+              <Pressable onPress={() => router.push("/notifications")} hitSlop={10}>
+                <Ionicons name="notifications-outline" size={22} color={colors.primary} />
+                {unreadCount > 0 ? (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <Pressable style={styles.langChip} onPress={toggleLang} hitSlop={10}>
+                <Text style={styles.langChipText}>{langLabel}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+        <Text style={styles.appTitle} numberOfLines={2}>{t("home.title")}</Text>
+        <View style={[styles.topBarSide, { justifyContent: isArabic ? "flex-start" : "flex-end" }]}>
+          <Pressable onPress={() => setDrawerVisible(true)} hitSlop={12}>
+            <Ionicons name="menu" size={24} color={colors.primary} />
           </Pressable>
         </View>
       </View>
 
       <View style={styles.content}>
         <Text style={styles.hero}>{t("home.hero")}</Text>
-        {cachedAt ? <CachedDataNotice savedAt={cachedAt} /> : null}
 
         <FollowupCard />
+
+        <View style={[styles.quickRow, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
+          <Pressable style={styles.quickCard} onPress={() => router.push("/offices")}>
+            <View style={styles.quickCardIcon}>
+              <Ionicons name="business-outline" size={20} color={colors.onSecondary} />
+            </View>
+            <Text style={styles.quickCardTitle} numberOfLines={1}>{t("home.officesTitle")}</Text>
+            <Text style={styles.quickCardSub} numberOfLines={1}>{t("home.officesSub")}</Text>
+          </Pressable>
+          <Pressable style={styles.quickCard} onPress={() => router.push("/lawyers")}>
+            <View style={styles.quickCardIcon}>
+              <Ionicons name="ribbon-outline" size={20} color={colors.onSecondary} />
+            </View>
+            <Text style={styles.quickCardTitle} numberOfLines={1}>{t("home.lawyersTitle")}</Text>
+            <Text style={styles.quickCardSub} numberOfLines={1}>{t("home.lawyersSub")}</Text>
+          </Pressable>
+          <Pressable style={styles.quickCard} onPress={() => router.push("/deal-guide")}>
+            <View style={styles.quickCardIcon}>
+              <Ionicons name="compass-outline" size={20} color={colors.onSecondary} />
+            </View>
+            <Text style={styles.quickCardTitle} numberOfLines={1}>{t("home.dealsGuideTitle")}</Text>
+            <Text style={styles.quickCardSub} numberOfLines={1}>{t("home.dealsGuideSub")}</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.mapCard}>
+          <ListingsMap
+            pins={mapPins}
+            onTapListing={(id) => router.push(`/listing/${id}`)}
+            height={236}
+            tileUrl={mapTileUrl}
+          />
+          <View style={styles.mapOverlay}>
+            <Ionicons name="map-outline" size={14} color="#fff" />
+            <Text style={styles.mapOverlayText}>{t("home.mapTitle")}</Text>
+            {mapPins.length > 0 ? <View style={styles.mapOverlayCount}><Text style={styles.mapOverlayCountText}>{mapPins.length}</Text></View> : null}
+          </View>
+          <Pressable
+            style={styles.mapExpandButton}
+            onPress={() => router.push({ pathname: "/browse-map", params: { purpose } })}
+            hitSlop={8}
+          >
+            <Ionicons name="expand-outline" size={12} color={colors.primary} />
+            <Text style={styles.mapExpandText}>{t("home.openFullMap")}</Text>
+          </Pressable>
+        </View>
 
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color={colors.outline} />
@@ -244,29 +255,20 @@ export default function HomeScreen() {
             textAlign={isArabic ? "right" : "left"}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            accessibilityLabel={t("home.searchPlaceholder")}
-            returnKeyType="search"
           />
-          {searchQuery ? (
-            <Pressable style={styles.searchClear} onPress={() => setSearchQuery("")} accessibilityRole="button" accessibilityLabel={t("drawer.close")}>
-              <Ionicons name="close-circle" size={20} color={colors.outline} />
-            </Pressable>
-          ) : null}
         </View>
 
         <View style={styles.purposeRow}>
           <Pressable
-            style={({ pressed }) => [styles.purposeButton, purpose === "sale" && styles.purposeButtonActive, pressed && { opacity: 0.85 }]}
+            style={[styles.purposeButton, purpose === "sale" && styles.purposeButtonActive]}
             onPress={() => setPurpose("sale")}
-            accessibilityRole="button" accessibilityLabel={t("home.buy")} accessibilityState={{ selected: purpose === "sale" }}
           >
-            <Ionicons name="pricetag-outline" size={16} color={purpose === "sale" ? colors.onPrimary : colors.onSurface} />
+            <Ionicons name="briefcase-outline" size={16} color={purpose === "sale" ? colors.onPrimary : colors.onSurface} />
             <Text style={[styles.purposeText, purpose === "sale" && styles.purposeTextActive]}>{t("home.buy")}</Text>
           </Pressable>
           <Pressable
-            style={({ pressed }) => [styles.purposeButton, purpose === "rent" && styles.purposeButtonActive, pressed && { opacity: 0.85 }]}
+            style={[styles.purposeButton, purpose === "rent" && styles.purposeButtonActive]}
             onPress={() => setPurpose("rent")}
-            accessibilityRole="button" accessibilityLabel={t("home.rent")} accessibilityState={{ selected: purpose === "rent" }}
           >
             <Ionicons name="key-outline" size={16} color={purpose === "rent" ? colors.onPrimary : colors.onSurface} />
             <Text style={[styles.purposeText, purpose === "rent" && styles.purposeTextActive]}>{t("home.rent")}</Text>
@@ -280,66 +282,12 @@ export default function HomeScreen() {
           onSelect={(key) => router.push({ pathname: "/(tabs)/search", params: { type: key, purpose } })}
         />
 
-        <Text style={styles.sectionTitle}>{t("home.guidesTitle")}</Text>
-        <View style={[styles.quickRow, { flexDirection: isArabic ? "row-reverse" : "row" }]}>
-          <Pressable style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.85 }]} onPress={() => router.push("/offices")} accessibilityRole="button" accessibilityLabel={t("home.officesTitle")}>
-            <View style={styles.quickCardIcon}>
-              <Ionicons name="business-outline" size={20} color={colors.onSecondary} />
-            </View>
-            <Text style={styles.quickCardTitle} numberOfLines={2}>{t("home.officesTitle")}</Text>
-          </Pressable>
-          <Pressable style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.85 }]} onPress={() => router.push("/lawyers")} accessibilityRole="button" accessibilityLabel={t("home.lawyersTitle")}>
-            <View style={styles.quickCardIcon}>
-              <Ionicons name="ribbon-outline" size={20} color={colors.onSecondary} />
-            </View>
-            <Text style={styles.quickCardTitle} numberOfLines={2}>{t("home.lawyersTitle")}</Text>
-          </Pressable>
-          <Pressable style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.85 }]} onPress={() => router.push("/deal-guide")} accessibilityRole="button" accessibilityLabel={t("home.dealsGuideTitle")}>
-            <View style={styles.quickCardIcon}>
-              <Ionicons name="compass-outline" size={20} color={colors.onSecondary} />
-            </View>
-            <Text style={styles.quickCardTitle} numberOfLines={2}>{t("home.dealsGuideTitle")}</Text>
-          </Pressable>
-        </View>
-
-        {mapPins.length === 0 ? (
-          <Pressable style={({ pressed }) => [styles.mapEmpty, pressed && { opacity: 0.85 }]} onPress={() => router.push({ pathname: "/browse-map", params: { purpose } })} accessibilityRole="button" accessibilityLabel={t("home.mapTitle")}>
-            <Ionicons name="map-outline" size={22} color={colors.secondary} />
-            <Text style={styles.mapEmptyText}>{t("home.mapEmpty")}</Text>
-            <Text style={styles.seeAll}>{t("home.openFullMap")}</Text>
-          </Pressable>
-        ) : (
-        <View style={styles.mapCard}>
-          <ListingsMap
-            pins={mapPins}
-            onTapListing={(id) => router.push(`/listing/${id}`)}
-            height={176}
-            tileUrl={mapTileUrl}
-          />
-          <View style={styles.mapOverlay}>
-            <Ionicons name="map-outline" size={14} color="#fff" />
-            <Text style={styles.mapOverlayText}>{t("home.mapTitle")}</Text>
-            {mapPins.length > 0 ? <View style={styles.mapOverlayCount}><Text style={styles.mapOverlayCountText}>{mapPins.length}</Text></View> : null}
-          </View>
-          <Pressable
-            style={styles.mapExpandButton}
-            onPress={() => router.push({ pathname: "/browse-map", params: { purpose } })}
-            accessibilityRole="button" accessibilityLabel={t("home.openFullMap")}
-          >
-            <Ionicons name="expand-outline" size={14} color={colors.primary} />
-            <Text style={styles.mapExpandText}>{t("home.openFullMap")}</Text>
-          </Pressable>
-        </View>
-        )}
-
-        {featured.length > 0 ? (
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>{t("home.featured")}</Text>
-          <Pressable style={styles.seeAllButton} onPress={() => router.push("/(tabs)/search")} accessibilityRole="button" accessibilityLabel={t("home.seeAll")}>
+          <Pressable onPress={() => router.push("/(tabs)/search")}>
             <Text style={styles.seeAll}>{t("home.seeAll")}</Text>
           </Pressable>
         </View>
-        ) : null}
       </View>
 
       <ScrollView
@@ -361,14 +309,12 @@ export default function HomeScreen() {
 
       <View style={[styles.content, { marginTop: spacing.lg }]}>
         <View style={[styles.sectionHeaderRow, { marginTop: spacing.lg }]}>
-          <Text style={styles.sectionTitle}>{formatResultsCount(total, lang)}</Text>
+          <Text style={styles.sectionTitle}>{t("home.allResults", { count: rankedListings.length })}</Text>
           <View style={styles.viewToggle}>
             <Pressable
               style={[styles.viewToggleBtn, homeView === "list" && styles.viewToggleBtnActive]}
               onPress={() => setHomeView("list")}
-              accessibilityRole="button"
               accessibilityLabel={t("search.listView")}
-              accessibilityState={{ selected: homeView === "list" }}
               hitSlop={6}
             >
               <Ionicons name="list-outline" size={17} color={homeView === "list" ? colors.onPrimary : colors.onSurfaceVariant} />
@@ -376,24 +322,16 @@ export default function HomeScreen() {
             <Pressable
               style={[styles.viewToggleBtn, homeView === "grid" && styles.viewToggleBtnActive]}
               onPress={() => setHomeView("grid")}
-              accessibilityRole="button"
               accessibilityLabel={t("search.gridView")}
-              accessibilityState={{ selected: homeView === "grid" }}
               hitSlop={6}
             >
               <Ionicons name="grid-outline" size={17} color={homeView === "grid" ? colors.onPrimary : colors.onSurfaceVariant} />
             </Pressable>
           </View>
         </View>
-        {initialLoading ? (
-          <SkeletonList rows={2} />
-        ) : rankedListings.length === 0 ? (
-          loadFailed ? (
-            <ScreenState icon="cloud-offline-outline" title={t("common.loadError")} actionLabel={t("profile.tryAgain")} onAction={() => { setInitialLoading(true); setReloadKey((k) => k + 1); }} />
-          ) : (
-            <ScreenState icon="search-outline" title={t("home.noResults")} hint={t("search.emptyHint")} actionLabel={t("drawer.requestProperty")} onAction={() => router.push("/request-property")} />
-          )
-        ) : null}
+        {rankedListings.length === 0 && (
+          <Text style={styles.emptyText}>{t("home.noResults")}</Text>
+        )}
       </View>
 
       {homeView === "grid" ? (
@@ -425,11 +363,6 @@ export default function HomeScreen() {
           ))}
         </View>
       )}
-      {hasMore && (
-        <Pressable onPress={loadMore} style={styles.loadMoreButton} accessibilityRole="button" accessibilityLabel={t("common.loadMore")}>
-          <Text style={styles.loadMoreText}>{loadingMore ? t("common.loading") : t("common.loadMore")}</Text>
-        </Pressable>
-      )}
     </ScrollView>
   );
 }
@@ -442,42 +375,41 @@ function createStyles(isArabic: boolean) {
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: spacing.containerMargin,
-    paddingTop: 48,
+    paddingTop: 56,
     paddingBottom: spacing.sm,
   },
-  topBarSide: { alignItems: "center", gap: spacing.xs },
-  topBarButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  topBarSide: { flexDirection: "row", alignItems: "center", width: 128 },
   langChip: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 7,
     paddingVertical: 4,
     borderRadius: radius.full,
     backgroundColor: colors.surfaceContainerHigh,
   },
-  langChipText: { fontSize: 13, fontWeight: "700", color: colors.primary },
-  appTitle: { fontSize: 18, fontWeight: "700", color: colors.primary, flex: 1, textAlign: "center" },
+  langChipText: { fontSize: 11, fontWeight: "700", color: colors.primary },
+  appTitle: { fontSize: 15, fontWeight: "700", color: colors.primary, flex: 1, textAlign: "center", flexShrink: 1 },
   notifBadge: {
     position: "absolute",
-    top: 2,
-    right: 2,
-    minWidth: 20,
-    height: 20,
+    top: -6,
+    right: -8,
+    minWidth: 17,
+    height: 17,
     borderRadius: 9,
     paddingHorizontal: 3,
     backgroundColor: colors.error,
     alignItems: "center",
     justifyContent: "center",
   },
-  notifBadgeText: { color: colors.onError ?? "#fff", fontSize: 12, fontWeight: "700" },
+  notifBadgeText: { color: colors.onError ?? "#fff", fontSize: 10, fontWeight: "700" },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceContainerHigh },
   content: { paddingHorizontal: spacing.containerMargin, gap: spacing.md },
   quickRow: { gap: spacing.sm },
   quickCard: {
     flex: 1,
-    minHeight: 88,
     alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
+    gap: spacing.xs,
     backgroundColor: colors.surfaceContainerLowest,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -498,20 +430,13 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
     textAlign: "center",
   },
-  mapEmpty: {
-    minHeight: 76,
-    flexDirection: isArabic ? "row-reverse" : "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceContainerLow,
+  quickCardSub: {
+    fontSize: 11,
+    color: colors.onSurfaceVariant,
+    textAlign: "center",
   },
-  mapEmptyText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   mapCard: {
-    height: 180,
+    height: 240,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -522,7 +447,7 @@ function createStyles(isArabic: boolean) {
     position: "absolute",
     top: spacing.sm,
     alignSelf: "center",
-    flexDirection: isArabic ? "row-reverse" : "row",
+    flexDirection: "row",
     alignItems: "center",
     gap: 4,
     backgroundColor: "rgba(0,0,0,0.55)",
@@ -540,26 +465,24 @@ function createStyles(isArabic: boolean) {
     justifyContent: "center",
     backgroundColor: colors.secondary,
   },
-  mapOverlayCountText: { color: "#fff", fontSize: 12, fontWeight: "800" },
+  mapOverlayCountText: { color: "#fff", fontSize: 10, fontWeight: "800" },
   mapExpandButton: {
     position: "absolute",
     bottom: spacing.sm,
     right: spacing.sm,
-    flexDirection: isArabic ? "row-reverse" : "row",
+    flexDirection: "row",
     alignItems: "center",
     gap: 4,
     backgroundColor: colors.surface,
     paddingHorizontal: 10,
-    minHeight: 44,
     paddingVertical: 6,
     borderRadius: radius.full,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
   },
-  mapExpandText: { color: colors.primary, fontSize: 13, fontWeight: "700" },
+  mapExpandText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   hero: {
-    fontSize: 26,
-    lineHeight: 36,
+    fontSize: typography.displayHero.fontSize,
     fontWeight: "700",
     color: colors.onBackground,
     textAlign: isArabic ? "right" : "left",
@@ -577,7 +500,6 @@ searchBar: {
     paddingVertical: spacing.sm,
   },
   searchInput: { flex: 1, fontSize: typography.bodyMd.fontSize, color: colors.onSurface },
-  searchClear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   purposeRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm },
   purposeButton: {
     flex: 1,
@@ -595,10 +517,7 @@ searchBar: {
   purposeTextActive: { color: colors.onPrimary },
   sectionTitle: { fontSize: typography.headlineMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   sectionHeaderRow: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between", alignItems: "center" },
-  seeAll: { fontSize: 14, color: colors.secondary, fontWeight: "700" },
-  seeAllButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
-  loadMoreButton: { alignSelf: "center", minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.lg, marginTop: spacing.md, borderRadius: radius.full, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerLowest },
-  loadMoreText: { fontSize: 15, fontWeight: "700", color: colors.secondary },
+  seeAll: { fontSize: typography.labelSm.fontSize, color: colors.secondary, fontWeight: "600" },
   typeGrid: { flexDirection: isArabic ? "row-reverse" : "row", flexWrap: "wrap", gap: spacing.sm },
   typeCard: {
     flexGrow: 1,
@@ -629,8 +548,8 @@ searchBar: {
     padding: 2,
   },
   viewToggleBtn: {
-    width: 44,
-    height: 44,
+    width: 28,
+    height: 28,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.full,
@@ -641,6 +560,6 @@ searchBar: {
     gap: spacing.gutter,
     paddingHorizontal: spacing.containerMargin,
   },
-  gridCell: { flexBasis: "47.5%", flexGrow: 0, minWidth: 140 },
+  gridCell: { flex: 1, minWidth: 140 },
   });
 }

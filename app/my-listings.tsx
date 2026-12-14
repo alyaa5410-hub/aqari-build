@@ -14,7 +14,6 @@ import { confirmAndRun, notifyAlert } from "../src/lib/dialogs";
 import type { Listing, ListingViewStats } from "../src/lib/types";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
-import { humanErrorMessage } from "../src/components/humanError";
 
 /**
  * "إعلاناتي" — لم تكن هذه الشاشة موجودة إطلاقًا: لا وسيلة سابقة لأي بائع
@@ -69,7 +68,6 @@ export default function MyListingsScreen() {
   // أو مدير المنصة، وتُعرض أعلى قائمة الإعلانات في هذه الشاشة.
   const [viewStats, setViewStats] = useState<ListingViewStats | null>(null);
   const [statsEnabled, setStatsEnabled] = useState(false);
-  const [statsLoaded, setStatsLoaded] = useState(false);
 
   // جلب اختياري للاستحقاق والإحصاءات: فشله لا يجوز أن يُفشل شاشة الإعلانات
   // نفسها (ولذلك لا نلمس loadError هنا إطلاقًا).
@@ -89,7 +87,6 @@ export default function MyListingsScreen() {
       }
       const stats = await svc.getListingViewStats(STATS_WINDOW_DAYS).catch(() => null);
       if (stats) setViewStats(stats);
-      setStatsLoaded(true);
     } catch {
       // الإحصاءات إثراء اختياري — نتجاهل الفشل بهدوء.
     }
@@ -149,7 +146,7 @@ export default function MyListingsScreen() {
       setExpiry((prev) => ({ ...prev, [listingId]: agreement.endDate }));
       notifyAlert(t("common.opDone", { action: t("mylistings.republish") }), t("mylistings.republishSuccessMsg", { days: duration }));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("mylistings.republish") }), humanErrorMessage(e, t, t("mylistings.genericError")));
+      notifyAlert(t("common.opFail", { action: t("mylistings.republish") }), e instanceof Error ? e.message : t("mylistings.genericError"));
     } finally {
       setRepublishingId(null);
     }
@@ -158,7 +155,7 @@ export default function MyListingsScreen() {
   const shareListing = async (item: Listing) => {
     try {
       await Share.share({
-        message: `${item.title} — ${formatPrice(item.price, item.currency)} · ${item.city}/${item.district}\nعقاري Aqari\naqari://listing/${item.id}`,
+        message: `${item.title} — ${formatPrice(item.price, item.currency)}\naqari://listing/${item.id}`,
       });
     } catch {
       // المستخدم أغلق ورقة المشاركة — ليس خطأً يستحق تنبيهًا.
@@ -173,7 +170,7 @@ export default function MyListingsScreen() {
         notifyAlert(t("common.opDone", { action: t("mylistings.markSold") }), t("mylistings.markSoldDoneMsg"));
         await load();
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("mylistings.markSold") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+        notifyAlert(t("common.opFail", { action: t("mylistings.markSold") }), e instanceof Error ? e.message : t("profile.tryAgain"));
       } finally {
         setBusyId(null);
       }
@@ -189,7 +186,7 @@ export default function MyListingsScreen() {
       await load();
       notifyAlert(t("common.opDone", { action }), t("mylistings.pauseDoneMsg"));
     } catch (e) {
-      notifyAlert(t("common.opFail", { action }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      notifyAlert(t("common.opFail", { action }), e instanceof Error ? e.message : t("profile.tryAgain"));
     } finally {
       setBusyId(null);
     }
@@ -207,8 +204,7 @@ export default function MyListingsScreen() {
         }
         await load();
       } catch (e) {
-        notifyAlert(t("common.opFail", { action: t("mylistings.menuDelete") }), humanErrorMessage(e, t, t("profile.tryAgain")));
-      } finally {
+        notifyAlert(t("common.opFail", { action: t("mylistings.menuDelete") }), e instanceof Error ? e.message : t("profile.tryAgain"));
         setBusyId(null);
       }
     });
@@ -260,8 +256,6 @@ export default function MyListingsScreen() {
           )}
           <Text style={styles.statsNote}>{t("views.note")}</Text>
         </>
-      ) : statsLoaded ? (
-        <Text style={styles.statsEmpty}>{t("views.empty")}</Text>
       ) : (
         <ActivityIndicator size="small" color={colors.onSurfaceVariant} />
       )}
@@ -298,7 +292,6 @@ export default function MyListingsScreen() {
         <View style={styles.emptyBox}>
           <Ionicons name="home-outline" size={32} color={colors.onSurfaceVariant} />
           <Text style={styles.emptyText}>{t("mylistings.empty")}</Text>
-          <PrimaryButton label={t("drawer.addListing")} onPress={() => router.push("/add-listing")} />
         </View>
       }
       renderItem={({ item }) => {
@@ -315,8 +308,6 @@ export default function MyListingsScreen() {
                   والتجديد فقط. انظر menuOptionsFor أعلاه لكل الخيارات. */}
               <Pressable
                 hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={item.title}
                 onPress={(e) => {
                   e.stopPropagation();
                   setMenuListing(item);
@@ -385,12 +376,12 @@ function createStyles(isArabic: boolean) {
   price: { fontSize: 14, fontWeight: "700", color: colors.secondary, textAlign: isArabic ? "right" : "left" },
   meta: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   badge: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.full },
-  badgeText: { fontSize: 12, fontWeight: "700" },
+  badgeText: { fontSize: 11, fontWeight: "700" },
   republishRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs },
   emptyBox: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xl },
   emptyText: { textAlign: "center", color: colors.onSurfaceVariant },
   retryButton: {
-    minHeight: 48, justifyContent: "center", alignItems: "center", marginTop: spacing.md,
+    marginTop: spacing.md,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
@@ -419,6 +410,6 @@ function createStyles(isArabic: boolean) {
   topRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: spacing.sm },
   topRowTitle: { flex: 1, fontSize: 12, color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
   topRowCount: { fontSize: 12, fontWeight: "600", color: colors.secondary },
-  statsNote: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 16, marginTop: spacing.xs, textAlign: isArabic ? "right" : "left" },
+  statsNote: { fontSize: 11, color: colors.onSurfaceVariant, lineHeight: 16, marginTop: spacing.xs, textAlign: isArabic ? "right" : "left" },
   });
 }

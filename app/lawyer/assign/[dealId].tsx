@@ -10,7 +10,6 @@ import { PLATFORM_FEES_FALLBACK } from "../../../src/lib/freeLimits";
 import type { Deal, LawFirm, PlatformFees, Profile } from "../../../src/lib/types";
 import { useT } from "../../../src/lib/i18n";
 import { useIsArabic } from "../../../src/lib/language";
-import { humanErrorMessage } from "../../../src/components/humanError";
 
 /**
  * تعيين محامٍ لتوثيق مستندات ملكية العقار قبل الانتقال لمرحلة "دفع العربون"
@@ -34,7 +33,6 @@ export default function AssignLawyerScreen() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [priorRejected, setPriorRejected] = useState(false);
-  const [priorExpired, setPriorExpired] = useState(false);
   // سقف الأتعاب ومهلة الردّ يأتيان من platform_fee_config (مرجع القاعدة)،
   // ونحتفظ بالقيم الاحتياطية فقط إن تعذّرت قراءته.
   const [fees, setFees] = useState<PlatformFees>({ ...PLATFORM_FEES_FALLBACK });
@@ -54,15 +52,8 @@ export default function AssignLawyerScreen() {
       svc.listLawFirms(),
       svc.getPlatformFees(),
     ])
-      .then(async ([d, ls, existing, frms, fees]) => {
+      .then(([d, ls, existing, frms, fees]) => {
         setFees(fees);
-        // مهلة ردّ منتهية = مخرج إعادة تعيين، لا جمود: ننهي التعيين
-        // المنتهي خادميًا ثم نكمل لاختيار محامٍ جديد.
-        if (existing?.status === "pending" && existing.expiresAt && new Date(existing.expiresAt).getTime() <= Date.now()) {
-          await svc.expireLawyerAssignment(dealId).catch(() => 0);
-          existing = { ...existing, status: "expired" as const };
-          setPriorExpired(true);
-        }
         // إعادة تعيين بعد رفض سابق مشروعة؛ أما التعيين النشط (بانتظار القبول
         // أو المقبول) فيمنع تعيينًا ثانيًا — يقابلها uq_lawyer_assignment_active.
         if (existing && (existing.status === "pending" || existing.status === "accepted")) {
@@ -92,7 +83,7 @@ export default function AssignLawyerScreen() {
           return;
         }
         setDeal(d);
-        setLawyers(ls.filter((l) => l.id !== svc.currentUserId && l.id !== d.buyerId && l.id !== d.sellerId));
+        setLawyers(ls);
         setFirms(frms);
         setPriorRejected(Boolean(existing && existing.status === "rejected"));
       })
@@ -104,8 +95,7 @@ export default function AssignLawyerScreen() {
 
   const submit = async () => {
     if (!deal || !selectedLawyerId) return;
-    const fee = Number(feePercent.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/٫/g, "."));
-    if (!feePercent.trim()) { notifyAlert(t("lawyerassign.invalidFee"), t("lawyerassign.invalidFeeMsg")); return; }
+    const fee = Number(feePercent);
     if (!Number.isFinite(fee) || fee < 0) {
       notifyAlert(t("lawyerassign.invalidFee"), t("lawyerassign.invalidFeeMsg"));
       return;
@@ -113,7 +103,7 @@ export default function AssignLawyerScreen() {
     if (fee > feeCap) {
       notifyAlert(
         t("lawyerassign.invalidFee"),
-        isArabic ? `أتعاب المحامي لا تتجاوز ${feeCap}% من ثمن الصفقة (سقف المنصة)` : `Lawyer fee must not exceed ${feeCap}% of the deal price (platform cap)`
+        `أتعاب المحامي لا تتجاوز ${feeCap}% من ثمن الصفقة (سقف المنصة)`
       );
       return;
     }
@@ -123,7 +113,7 @@ export default function AssignLawyerScreen() {
       notifyAlert(t("common.opDone", { action: t("lawyerassign.assignButton") }), t("lawyerassign.assignmentCreatedMsg"));
       router.back();
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("lawyerassign.assignButton") }), humanErrorMessage(e, t, t("lawyerassign.assignFail")));
+      notifyAlert(t("common.opFail", { action: t("lawyerassign.assignButton") }), e instanceof Error ? e.message : t("lawyerassign.assignFail"));
     } finally {
       setSubmitting(false);
     }
@@ -147,7 +137,7 @@ export default function AssignLawyerScreen() {
           <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
             <Text style={styles.title}>{t("lawyerassign.title")}</Text>
             <Text style={styles.subtitle}>
-              {priorExpired ? t("lawyerassign.subtitleExpired") : priorRejected ? t("lawyerassign.subtitleRejected") : t("lawyerassign.subtitle")}
+              {priorRejected ? t("lawyerassign.subtitleRejected") : t("lawyerassign.subtitle")}
             </Text>
           </View>
         }
@@ -164,9 +154,6 @@ export default function AssignLawyerScreen() {
             <Pressable
               style={[styles.lawyerRow, selected && styles.lawyerRowSelected]}
               onPress={() => setSelectedLawyerId(item.id)}
-              accessibilityRole="button"
-              accessibilityLabel={item.fullName}
-              accessibilityState={{ selected }}
             >
               <Ionicons
                 name={selected ? "checkmark-circle" : "ellipse-outline"}
@@ -207,7 +194,7 @@ export default function AssignLawyerScreen() {
                 textAlign={isArabic ? "right" : "left"}
               />
               <Text style={styles.hint}>
-                {isArabic ? `الحد الأقصى ${feeCap}% من ثمن الصفقة · مهلة ردّ المحامي ${fees.assignmentExpiryHours} ساعة` : `Maximum ${feeCap}% of the deal price · Lawyer response window ${fees.assignmentExpiryHours} hours`}
+                {`الحد الأقصى ${feeCap}% من ثمن الصفقة · مهلة ردّ المحامي ${fees.assignmentExpiryHours} ساعة`}
               </Text>
             </View>
           ) : null
@@ -257,7 +244,7 @@ function createStyles(isArabic: boolean) {
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
-  premiumBadgeText: { fontSize: 12, fontWeight: "700", color: colors.onPrimary },
+  premiumBadgeText: { fontSize: 10, fontWeight: "700", color: colors.onPrimary },
   label: { fontSize: typography.bodyMd.fontSize, fontWeight: "600", color: colors.onSurface, textAlign: isArabic ? "right" : "left", marginBottom: spacing.xs },
   hint: { fontSize: typography.labelSm.fontSize, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", marginTop: spacing.xs },
   input: {

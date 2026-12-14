@@ -7,7 +7,6 @@ import { getDataService } from "../src/lib/dataService";
 import { notifyAlert } from "../src/lib/dialogs";
 import { useT } from "../src/lib/i18n";
 import { useIsArabic } from "../src/lib/language";
-import { humanErrorMessage } from "../src/components/humanError";
 
 /**
  * شاشة الإبلاغ عن محاولة التفاف (الطبقة 5 — الرصد): يقدر أي طرف في صفقة أن
@@ -47,7 +46,7 @@ export default function ReportScreen() {
       notifyAlert(t("common.opDone", { action: t("report.submit") }), t("report.sentMessage"));
       router.back();
     } catch (e) {
-      notifyAlert(t("common.opFail", { action: t("report.submit") }), humanErrorMessage(e, t, t("profile.tryAgain")));
+      notifyAlert(t("common.opFail", { action: t("report.submit") }), e instanceof Error ? e.message : t("profile.tryAgain"));
     } finally {
       setSubmitting(false);
     }
@@ -63,11 +62,8 @@ export default function ReportScreen() {
         <Text style={styles.subtitle}>
           {t("report.subtitle")}
         </Text>
-        {!hasSubject ? <Text style={styles.subtitle}>{t("report.noSubject")}</Text> : null}
         <TextInput
           style={styles.input}
-          maxLength={1000}
-          accessibilityLabel={t("report.title")}
           placeholder={t("report.placeholder")}
           placeholderTextColor={colors.outline}
           value={reason}
@@ -77,8 +73,7 @@ export default function ReportScreen() {
         />
       </ScrollView>
       <View style={styles.footer}>
-        <Text style={styles.counter}>{reason.trim().length}/1000</Text>
-        <Pressable style={[styles.button, (submitting || !hasSubject) && styles.buttonDisabled]} onPress={submit} disabled={submitting || !hasSubject} accessibilityRole="button" accessibilityState={{ disabled: submitting || !hasSubject, busy: submitting }}>
+        <Pressable style={styles.button} onPress={submit} disabled={submitting}>
           <Text style={styles.buttonText}>{submitting ? t("report.sending") : t("report.submit")}</Text>
         </Pressable>
       </View>
@@ -103,10 +98,7 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurface,
     backgroundColor: colors.surfaceContainerLowest,
     textAlign: isArabic ? "right" : "left",
-    textAlignVertical: "top",
   },
-  counter: { color: colors.onSurfaceVariant, fontSize: 12, textAlign: isArabic ? "left" : "right" },
-  buttonDisabled: { opacity: 0.5 },
   footer: { padding: spacing.containerMargin, borderTopWidth: 1, borderTopColor: colors.surfaceContainerHighest },
   button: {
     backgroundColor: colors.secondary,

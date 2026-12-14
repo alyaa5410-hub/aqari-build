@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
+import { View, Text, ScrollView, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { PrimaryButton } from "../src/components/PrimaryButton";
@@ -23,7 +23,6 @@ export default function AgreementScreen() {
   const [accepting, setAccepting] = useState(false);
 
   const accept = async () => {
-    if (accepting) return;
     setAccepting(true);
     const svc = getDataService();
     try {
@@ -53,25 +52,28 @@ export default function AgreementScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>{t("agreement.title")}</Text>
 
-        <Text style={styles.paragraph}>{t("agreement.intro")}</Text>
+        <Text style={styles.paragraph}>
+          بقبولك هذا البند، فإنك تقرّ بأن منصة سوق العقار الموحد (عقاري) هي القناة الوحيدة المعتمدة للتواصل
+          وإتمام أي صفقة بيع أو إيجار بين المستخدمين المسجَّلين عليها.
+        </Text>
 
         <View style={styles.clauseBox}>
           <Text style={styles.clauseTitle}>{t("agreement.summaryTitle")}</Text>
-          <ClauseItem text={t("agreement.clause1")} />
-          <ClauseItem text={t("agreement.clause2")} />
-          <ClauseItem text={t("agreement.clause3")} />
-          <ClauseItem text={t("agreement.clause4")} />
-          <ClauseItem text={t("agreement.clause5")} />
+          <ClauseItem text="جميع التواصلات بين البائع والمشتري تتم حصريًا عبر المحادثة الداخلية للمنصة." />
+          <ClauseItem text="لا يجوز مشاركة أرقام الهاتف أو البريد الإلكتروني أو أي وسيلة تواصل خارجية داخل المحادثة." />
+          <ClauseItem text="لا يجوز اقتراح إتمام الصفقة أو أي جزء منها خارج المنصة." />
+          <ClauseItem text="في حال تم التعارف بين طرفين عبر المنصة، وأُتمت الصفقة بينهما خارج المنصة خلال 12 شهرًا من أول تواصل موثّق، تبقى عمولة المنصة مستحقة بالكامل." />
+          <ClauseItem text="تحتفظ المنصة بسجل إثبات (تاريخ ووقت كل تفاعل) يُستخدم عند أي نزاع متعلق بهذا البند." />
         </View>
 
-        <Text style={styles.paragraph}>{t("agreement.footer")}</Text>
+        <Text style={styles.paragraph}>
+          هذا ملخّص لأغراض العرض داخل التطبيق. النص القانوني الكامل والملزم متاح ضمن
+          اتفاقية استخدام المنصة الرسمية.
+        </Text>
       </ScrollView>
 
       <View style={styles.footer}>
         <PrimaryButton label={t("agreement.accept")} onPress={accept} loading={accepting} />
-        <Pressable onPress={() => router.back()} disabled={accepting} accessibilityRole="button" style={styles.declineButton}>
-          <Text style={styles.declineText}>{t("common.back")}</Text>
-        </Pressable>
       </View>
     </View>
   );
@@ -95,8 +97,6 @@ function createStyles(isArabic: boolean) {
   clauseItemRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: 8, alignItems: "flex-start" },
   bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.secondary, marginTop: 8 },
   clauseItemText: { flex: 1, fontSize: typography.bodyMd.fontSize, textAlign: isArabic ? "right" : "left", color: colors.onSurface, lineHeight: 22 },
-  declineButton: { minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: spacing.xs },
-  declineText: { color: colors.onSurfaceVariant, fontWeight: "700" },
   footer: {
     padding: spacing.containerMargin,
     borderTopWidth: 1,
