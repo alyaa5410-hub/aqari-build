@@ -52,7 +52,7 @@ export default function ActionSheet({
               }}
             >
               <Ionicons name={opt.icon} size={20} color={opt.destructive ? colors.error : colors.onSurface} />
-              <Text style={[styles.rowLabel, opt.destructive && { color: colors.error }]} numberOfLines={2}>{opt.label}</Text>
+              <Text style={[styles.rowLabel, opt.destructive && { color: colors.error }]}>{opt.label}</Text>
             </Pressable>
           ))}
           <Pressable style={[styles.row, styles.cancelRow]} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("mylistings.cancel")}>
@@ -72,7 +72,7 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     paddingTop: spacing.md,
-    paddingBottom: Math.max(spacing.xl, bottomInset + spacing.md),
+    paddingBottom: spacing.xl,
     paddingHorizontal: spacing.lg,
   },
   title: {
@@ -86,12 +86,11 @@ function createStyles(isArabic: boolean, bottomInset: number) {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: spacing.sm,
-    minHeight: 52,
     paddingVertical: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.outlineVariant,
   },
-  rowLabel: { flex: 1, fontSize: 15, color: colors.onSurface, fontWeight: "600", textAlign: isArabic ? "right" : "left" },
+  rowLabel: { fontSize: 15, color: colors.onSurface, fontWeight: "600" },
   cancelRow: { justifyContent: "center", marginTop: spacing.xs },
   cancelLabel: { fontSize: 15, color: colors.onSurfaceVariant, fontWeight: "700" },
   });

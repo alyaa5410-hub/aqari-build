@@ -311,7 +311,7 @@ function createStyles(isArabic: boolean) {
     },
     bannerAction: { backgroundColor: colors.surfaceContainerLow, borderColor: colors.secondary },
     bannerWait: { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant },
-    bannerLabel: { fontSize: 12, fontWeight: "800", color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    bannerLabel: { fontSize: 11, fontWeight: "800", color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     bannerMain: { fontSize: typography.bodyMd.fontSize, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
     bannerAction2: { fontSize: 12, color: colors.onSurfaceVariant, lineHeight: 18, textAlign: isArabic ? "right" : "left" },
     ownerLine: { fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600", marginTop: 2, textAlign: isArabic ? "right" : "left" },
@@ -373,6 +373,6 @@ function createStyles(isArabic: boolean) {
       paddingHorizontal: spacing.md,
     },
     waitingText: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: "600", flex: 1, textAlign: isArabic ? "right" : "left", lineHeight: 17 },
-    suggestText: { fontSize: 12, color: colors.onSurfaceVariant, fontStyle: "italic", textAlign: isArabic ? "right" : "left" },
+    suggestText: { fontSize: 11, color: colors.onSurfaceVariant, fontStyle: "italic", textAlign: isArabic ? "right" : "left" },
   });
 }

@@ -24,15 +24,15 @@ export interface PropertyTypeCard {
 }
 
 const ICON_BY_KEY: Record<PropertyType, keyof typeof Ionicons.glyphMap> = {
-  villa: "home-outline",
-  apartment: "business-outline",
-  land: "map-outline",
+  villa: "business-outline",
+  apartment: "home-outline",
+  land: "grid-outline",
   office: "briefcase-outline",
   farm: "leaf-outline",
   shop: "storefront-outline",
   showroom: "albums-outline",
   warehouse: "cube-outline",
-  building: "layers-outline",
+  building: "business-outline",
 };
 
 interface PropertyTypeGridProps {
@@ -93,9 +93,9 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     card: {
-      flexBasis: "23%",
-      flexGrow: 0,
-      height: 84,
+      flexGrow: 1,
+      flexBasis: "30%",
+      height: 100,
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
@@ -107,7 +107,7 @@ function createStyles(isArabic: boolean) {
     },
     cardActive: { borderColor: colors.secondary, backgroundColor: colors.secondaryContainer },
     cardLabel: {
-      fontSize: 14,
+      fontSize: typography.bodyMd.fontSize,
       color: colors.onSurfaceVariant,
       textAlign: "center",
       lineHeight: 20,
@@ -119,7 +119,7 @@ function createStyles(isArabic: boolean) {
       backgroundColor: colors.surfaceContainerLow,
     },
     moreLabel: {
-      fontSize: 14,
+      fontSize: typography.labelSm.fontSize,
       color: colors.secondary,
       textAlign: "center",
       lineHeight: 20,

@@ -337,18 +337,18 @@ ${leafletIncludes()}
   /* شارة سعر دبوس العقار — تقف فوق النقطة (رأسها عند الإحداثي)،
      سطر نوع العقار (فيلا للبيع/شقة للإيجار) فوق سطر السعر */
   .pin-badge { position:absolute; top:0; left:0; transform:translate(-50%,-100%);
-    background:#765a26; color:#fff; border:2px solid #fff; border-radius:16px;
+    background:#0d6b4f; color:#fff; border:2px solid #fff; border-radius:16px;
     padding:5px 12px; font:700 13px/1.3 Arial, sans-serif; white-space:nowrap;
     box-shadow:0 2px 6px rgba(0,0,0,.35); text-align:center; letter-spacing:.2px;
     display:flex; flex-direction:column; align-items:center; }
-  .pin-badge .pin-type { font:600 12px/1.2 Arial, sans-serif; opacity:.92; margin-bottom:1px; }
+  .pin-badge .pin-type { font:600 10px/1.2 Arial, sans-serif; opacity:.92; margin-bottom:1px; }
   /* مبدّل أزرار الأوضاع (خريطة/قمر/هجين) — مثل موقع الدريم/جوجل */
   #lc { position:absolute; top:8px; inset-inline-start:8px; z-index:1000;
     display:flex; gap:4px; background:rgba(255,255,255,.92); padding:4px;
     border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.2); direction:rtl; }
   #lc button { border:1px solid #d0cdc7; background:#fff; color:#333;
-    border-radius:7px; padding:8px 10px; min-height:36px; font:600 12px Arial, sans-serif; cursor:pointer; }
-  #lc button.on { background:#765a26; color:#fff; border-color:#765a26; }
+    border-radius:7px; padding:5px 10px; font:600 11px Arial, sans-serif; cursor:pointer; }
+  #lc button.on { background:#0d6b4f; color:#fff; border-color:#0d6b4f; }
 </style>
 </head>
 <body>

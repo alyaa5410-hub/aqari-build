@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     borderWidth: 1,
   },
-  badgeText: { fontSize: 12, fontWeight: "700", textAlign: "center" },
+  badgeText: { fontSize: 11, fontWeight: "700", textAlign: "center" },
   dedicated: { backgroundColor: colors.secondary, borderColor: colors.secondary },
   dedicatedText: { color: colors.onSecondary },
   priority: { backgroundColor: colors.secondaryContainer, borderColor: colors.secondary },

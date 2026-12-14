@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { ForwardChevron } from "./ui";
 import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../theme/tokens";
@@ -207,7 +206,7 @@ export function DealFlowGuide({ deal, role, variant = "full", onOpenFull, titleV
           {onOpenFull ? (
             <Pressable style={styles.openFull} onPress={onOpenFull}>
               <Text style={styles.openFullText}>{t("dealguide.openFull")}</Text>
-              <ForwardChevron size={14} color={colors.secondary} />
+              <Ionicons name="chevron-forward" size={14} color={colors.secondary} />
             </Pressable>
           ) : null}
         </>
@@ -238,14 +237,14 @@ function createStyles(isArabic: boolean, compact: boolean) {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 4,
-    alignSelf: isArabic ? "flex-end" : "flex-start",
+    alignSelf: "flex-start",
     backgroundColor: colors.surface,
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 3,
     marginTop: 4,
   },
-  cancelPillText: { fontSize: 12, fontWeight: "700", color: colors.onErrorContainer },
+  cancelPillText: { fontSize: 11, fontWeight: "700", color: colors.onErrorContainer },
   youHere: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left", fontWeight: "600" },
   steps: { gap: spacing.sm },
   stepRow: { flexDirection: isArabic ? "row-reverse" : "row", gap: spacing.sm, alignItems: "flex-start" },
@@ -266,14 +265,14 @@ function createStyles(isArabic: boolean, compact: boolean) {
     flexDirection: isArabic ? "row-reverse" : "row",
     alignItems: "center",
     gap: 3,
-    alignSelf: isArabic ? "flex-end" : "flex-start",
+    alignSelf: "flex-start",
     backgroundColor: colors.primary,
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 2,
     marginTop: 4,
   },
-  herePillText: { color: colors.onPrimary, fontSize: 12, fontWeight: "700" },
+  herePillText: { color: colors.onPrimary, fontSize: 10, fontWeight: "700" },
   cancelRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6, marginTop: spacing.xs },
   cancelRowText: { color: colors.error, fontSize: 12, fontWeight: "600" },
   trail: { gap: 0, alignItems: "center" },
@@ -299,7 +298,7 @@ function createStyles(isArabic: boolean, compact: boolean) {
   openFullText: { color: colors.secondary, fontSize: 13, fontWeight: "700" },
   stepBlock: { gap: spacing.xs },
   stepTitleRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 6 },
-  detailHint: { fontSize: 12, color: colors.secondary, fontWeight: "700", marginTop: 4, textAlign: isArabic ? "right" : "left" },
+  detailHint: { fontSize: 11, color: colors.secondary, fontWeight: "700", marginTop: 4, textAlign: isArabic ? "right" : "left" },
   detailPanel: {
     marginTop: spacing.xs,
     marginLeft: isArabic ? 0 : 44,
@@ -320,7 +319,7 @@ function createStyles(isArabic: boolean, compact: boolean) {
   detailSectionHead: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "center", gap: 5 },
   detailSectionTitle: { fontSize: 13, fontWeight: "800", color: colors.onSurface, flex: 1, textAlign: isArabic ? "right" : "left" },
   detailWhat: { fontSize: 12, color: colors.onSurface, lineHeight: 19, textAlign: isArabic ? "right" : "left" },
-  detailSubLabel: { fontSize: 12, fontWeight: "800", color: colors.secondary, marginTop: 4, textAlign: isArabic ? "right" : "left" },
+  detailSubLabel: { fontSize: 11, fontWeight: "800", color: colors.secondary, marginTop: 4, textAlign: isArabic ? "right" : "left" },
   detailStepRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "flex-start", gap: 6 },
   detailNum: {
     width: 18,
@@ -331,7 +330,7 @@ function createStyles(isArabic: boolean, compact: boolean) {
     justifyContent: "center",
     marginTop: 1,
   },
-  detailNumText: { fontSize: 12, fontWeight: "800", color: colors.onSecondaryContainer },
+  detailNumText: { fontSize: 10, fontWeight: "800", color: colors.onSecondaryContainer },
   detailStepText: { fontSize: 12, color: colors.onSurfaceVariant, flex: 1, lineHeight: 19, textAlign: isArabic ? "right" : "left" },
   detailReqRow: { flexDirection: isArabic ? "row-reverse" : "row", alignItems: "flex-start", gap: 5 },
   detailReqText: { fontSize: 12, color: colors.onSurfaceVariant, flex: 1, lineHeight: 19, textAlign: isArabic ? "right" : "left" },

@@ -168,8 +168,9 @@ export function FollowupCard() {
             accessibilityRole="button"
             accessibilityLabel={title}
             accessibilityState={{ expanded: dropdownVisible }}
+            hitSlop={10}
           >
-            <Ionicons name="chevron-down" size={20} color={colors.secondary} />
+            <Ionicons name="chevron-down" size={16} color={colors.secondary} />
           </Pressable>
         </View>
         {overallProgress ? (
@@ -242,7 +243,7 @@ function createStyles(isArabic: boolean) {
     header: {
       flexDirection: isArabic ? "row-reverse" : "row",
       alignItems: "center",
-      gap: spacing.xs,
+      gap: spacing.sm,
     },
     headerMain: {
       flex: 1,
@@ -261,7 +262,7 @@ function createStyles(isArabic: boolean) {
     },
     body: { flex: 1, gap: 2 },
     title: { fontSize: 14, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    sub: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    sub: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     badge: {
       minWidth: 22,
       height: 22,
@@ -271,10 +272,10 @@ function createStyles(isArabic: boolean) {
       justifyContent: "center",
       backgroundColor: colors.secondaryContainer,
     },
-    badgeText: { fontSize: 12, fontWeight: "800", color: colors.onSecondaryContainer },
+    badgeText: { fontSize: 11, fontWeight: "800", color: colors.onSecondaryContainer },
     chevronBtn: {
-      width: 44,
-      height: 44,
+      paddingHorizontal: 6,
+      paddingVertical: 4,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -313,7 +314,7 @@ function createStyles(isArabic: boolean) {
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: colors.secondaryContainer,
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: "800",
       color: colors.onSecondaryContainer,
       overflow: "hidden",
@@ -330,8 +331,8 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     dropdownItemTitle: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.onSurface, textAlign: isArabic ? "right" : "left" },
-    dropdownItemPercent: { fontSize: 12, fontWeight: "800", color: colors.secondary },
-    dropdownItemStep: { fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
+    dropdownItemPercent: { fontSize: 11, fontWeight: "800", color: colors.secondary },
+    dropdownItemStep: { fontSize: 11, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
     dropdownProgressWrap: { paddingTop: 2 },
     separator: { height: 1, backgroundColor: colors.outlineVariant, marginHorizontal: spacing.md },
   });

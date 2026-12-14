@@ -130,7 +130,7 @@ export function DrawerMenu({ visible, onClose }: DrawerMenuProps) {
   ) => (
     <Pressable
       key={key}
-      style={({ pressed }) => [styles.menuItem, opts.active && styles.menuItemActive, pressed && { opacity: 0.85 }]}
+      style={({ pressed }) => [styles.menuItem, pressed && { opacity: 0.85 }]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -139,11 +139,10 @@ export function DrawerMenu({ visible, onClose }: DrawerMenuProps) {
       {/* عمود أيقونة بعرض ثابت: كل الأيقونات على خط واحد، وكل النصوص
           تبدأ من نفس النقطة وبنفس المسافة عن أيقونتها — لا نص أبعد من غيره. */}
       <View style={styles.menuIcon}>
-        <Ionicons name={icon} size={22} color={opts.color ?? (opts.active ? colors.primary : colors.onSurfaceVariant)} />
+        <Ionicons name={icon} size={22} color={opts.color ?? colors.onSurfaceVariant} />
       </View>
       <Text
-        style={[styles.menuLabel, opts.active && styles.menuLabelActive, opts.color ? { color: opts.color } : null]}
-        numberOfLines={1}
+        style={[styles.menuLabel, opts.color ? { color: opts.color } : null]}
       >
         {label}
       </Text>
@@ -163,15 +162,6 @@ export function DrawerMenu({ visible, onClose }: DrawerMenuProps) {
             { paddingTop: isSignedIn && office?.coverUrl && !coverFailed ? 0 : insets.top + spacing.md, paddingBottom: insets.bottom + spacing.lg },
           ]}
         >
-          <Pressable
-            style={[styles.closeButton, isArabic ? styles.closeOnLeft : styles.closeOnRight]}
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel={t("drawer.close")}
-          >
-            <Ionicons name="close" size={22} color={colors.onSurfaceVariant} />
-          </Pressable>
-
           <ScrollView showsVerticalScrollIndicator={false}>
             {/* رأس الحساب: إن كان للمستخدم مكتب/شركة نعرض غلافه وشعاره واسمه
                 (offices.cover_url/logo_url/name) كما كان يظهر لاحمد، وإلا
@@ -183,11 +173,9 @@ export function DrawerMenu({ visible, onClose }: DrawerMenuProps) {
               {isSignedIn && (office?.logoUrl || profile?.avatarUrl) && !avatarFailed ? (
                 <Image source={{ uri: (office?.logoUrl || profile?.avatarUrl) as string }} style={[styles.avatarLarge, styles.avatarRing]} onError={() => setAvatarFailed(true)} />
               ) : (
-                <View style={[styles.avatarLarge, styles.avatarFallback]}>
-                  <Ionicons name="person-outline" size={34} color={colors.onSurfaceVariant} />
-                </View>
+                <View style={[styles.avatarLarge, styles.avatarFallback]} />
               )}
-              <Text style={styles.userName} numberOfLines={2}>
+              <Text style={styles.userName}>
                 {isSignedIn ? (office?.name || profile?.fullName || t("drawer.defaultName")) : t("drawer.guest")}
               </Text>
               {!isSignedIn ? <Text style={styles.guestHint}>{t("drawer.guestHint")}</Text> : null}
@@ -239,14 +227,15 @@ function createStyles(isArabic: boolean) {
       backgroundColor: "rgba(0,0,0,0.5)",
     },
     drawer: {
-      position: "absolute",
-      top: 0,
-      bottom: 0,
-      width: 280,
-      maxWidth: "85%",
-      backgroundColor: colors.surface,
-      elevation: 8,
-    },
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 280,
+    backgroundColor: colors.surface,
+    paddingTop: 60,
+    paddingBottom: spacing.lg,
+    elevation: 8,
+  },
     drawerOnRight: {
       right: 0,
       borderTopLeftRadius: radius.lg,
@@ -291,13 +280,12 @@ function createStyles(isArabic: boolean) {
       justifyContent: "center",
     },
     userName: {
-      fontSize: typography.headlineMd.fontSize,
-      fontWeight: "700",
-      color: colors.onSurface,
-      textAlign: "center",
-    },
+    fontSize: typography.headlineMd.fontSize,
+    fontWeight: "700",
+    color: colors.onSurface,
+  },
     guestHint: {
-      fontSize: 13,
+      fontSize: 12,
       color: colors.onSurfaceVariant,
       textAlign: "center",
     },

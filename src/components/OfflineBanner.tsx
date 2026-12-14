@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: colors.errorContainer,
   },
-  text: { flex: 1, fontSize: 12, fontWeight: "600", color: colors.onErrorContainer },
+  text: { flex: 1, fontSize: 11, fontWeight: "600", color: colors.onErrorContainer },
   cached: {
     alignItems: "center",
     gap: 6,
@@ -63,5 +63,5 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: colors.secondaryContainer,
   },
-  cachedText: { flex: 1, fontSize: 12, color: colors.onSecondaryContainer },
+  cachedText: { flex: 1, fontSize: 11, color: colors.onSecondaryContainer },
 });

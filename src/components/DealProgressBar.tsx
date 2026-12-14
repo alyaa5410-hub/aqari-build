@@ -105,7 +105,7 @@ function createStyles(isArabic: boolean, compact: boolean) {
       paddingHorizontal: 8,
       paddingVertical: 2,
     },
-    badgeText: { fontSize: 12, fontWeight: "800" },
+    badgeText: { fontSize: 10, fontWeight: "800" },
     percent: { fontSize: compact ? 13 : 15, fontWeight: "800", minWidth: 38, textAlign: isArabic ? "left" : "right" },
     track: {
       height: compact ? 7 : 10,
@@ -121,12 +121,12 @@ function createStyles(isArabic: boolean, compact: boolean) {
       gap: spacing.sm,
     },
     meta: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.onSurfaceVariant,
       textAlign: isArabic ? "right" : "left",
     },
     note: {
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: "600",
       lineHeight: 17,
       textAlign: isArabic ? "right" : "left",

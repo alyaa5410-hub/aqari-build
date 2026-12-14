@@ -40,7 +40,7 @@ export class ErrorBoundary extends React.Component<
 const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.lg, backgroundColor: colors.background },
   title: { fontSize: 18, fontWeight: "700", color: colors.onSurface, textAlign: "center" },
-  body: { fontSize: 15, lineHeight: 23, color: colors.onSurfaceVariant, textAlign: "center" },
+  body: { fontSize: 14, lineHeight: 22, color: colors.onSurfaceVariant, textAlign: "center" },
   button: { minHeight: 48, justifyContent: "center", backgroundColor: colors.primary, borderRadius: radius.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   buttonText: { color: colors.onPrimary, fontWeight: "700" },
 });

@@ -16,7 +16,6 @@ import { getDataService } from "../lib/dataService";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
 import { subscribePopup, type LivePopupPayload } from "../lib/popups";
 import { useT } from "../lib/i18n";
-import { useIsArabic } from "../lib/language";
 import { colors, spacing, radius, typography } from "../theme/tokens";
 import { formatServerNotification } from "../lib/serverNotificationTemplates";
 import type { AppNotification } from "../lib/types";
@@ -27,7 +26,6 @@ export function LivePopupHost() {
   const router = useRouter();
   const pathname = usePathname();
   const t = useT();
-  const isArabic = useIsArabic();
   const svc = getDataService();
 
   const [popup, setPopup] = useState<LivePopupPayload | null>(null);
@@ -188,7 +186,7 @@ export function LivePopupHost() {
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Pressable
-            style={[styles.close, isArabic ? { left: 12 } : { right: 12 }]}
+            style={styles.close}
             onPress={dismiss}
             hitSlop={10}
             accessibilityRole="button"
@@ -238,6 +236,7 @@ const styles = StyleSheet.create({
   close: {
     position: "absolute",
     top: 10,
+    right: 12,
     width: 28,
     height: 28,
     alignItems: "center",
@@ -252,7 +251,6 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
     textAlign: "center",
     marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
   },
   bodyScroll: { maxHeight: 240, alignSelf: "stretch" },
   body: {
@@ -266,8 +264,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     backgroundColor: colors.primary,
     borderRadius: radius.md,
-    minHeight: 48,
-    justifyContent: "center",
     paddingVertical: spacing.md,
     alignItems: "center",
   },

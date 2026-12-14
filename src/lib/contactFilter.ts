@@ -199,13 +199,28 @@ function detectPhoneNumbers(rawText: string): ContactFilterMatch[] {
 const EMAIL_REGEX = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const URL_REGEX = /(https?:\/\/[^\s]+)|(\bwww\.[^\s]+)|(\b[a-z0-9-]+\.(com|net|sa|org|io|co)\b)/gi;
 
+/**
+ * بريد مموَّه لفظيًا: «ahmed at gmail dot com» / «ahmed (at) gmail [dot] com» /
+ * «ahmed آت جيميل دوت كوم». كان يمرّ من العميل والخادم معًا (اختبار staging
+ * 2026-12-14). نشترط نطاقًا معروفًا أو «dot com/net/org» حتى لا نُسقط جملًا
+ * عادية فيها كلمة at.
+ */
+const OBFUSCATED_EMAIL_REGEX =
+  /[a-z0-9._%+-]+\s*(?:\(at\)|\[at\]|\bat\b|آت|ات)\s*(?:gmail|yahoo|hotmail|outlook|icloud|جيميل|ياهو|هوتميل)\b|[a-z0-9._%+-]+\s*(?:\(at\)|\[at\]|\bat\b)\s*[a-z0-9-]+\s*(?:\(dot\)|\[dot\]|\bdot\b)\s*(?:com|net|org|sa|io)\b/gi;
+
 function detectEmails(rawText: string): ContactFilterMatch[] {
   const normalized = baseNormalize(rawText);
-  return [...normalized.matchAll(EMAIL_REGEX)].map((m) => ({
+  const direct = [...normalized.matchAll(EMAIL_REGEX)].map((m) => ({
     reason: "email_address" as const,
     severity: "hard" as const,
     snippet: m[0],
   }));
+  const obfuscated = [...normalized.matchAll(OBFUSCATED_EMAIL_REGEX)].map((m) => ({
+    reason: "email_address" as const,
+    severity: "hard" as const,
+    snippet: m[0],
+  }));
+  return [...direct, ...obfuscated];
 }
 
 function detectUrls(rawText: string): ContactFilterMatch[] {
@@ -251,7 +266,9 @@ function detectMessagingAppMentions(rawText: string): ContactFilterMatch[] {
     }
   }
 
-  // (ب) تطابق بعد ضغط كل الفواصل — يكتشف "و ا ت س ا ب" لكنه أقل ثقة → SOFT
+  // (ب) تطابق بعد ضغط كل الفواصل — يكتشف "و ا ت س ا ب". كلمة طويلة (6+)
+  //     مفصولة الحروف لا تفسير بريئًا لها → HARD؛ القصيرة (واتس/سناب/ايمو)
+  //     قد تتكوّن عبر حدود كلمات عادية → SOFT للمراجعة.
   //     (نتجاهل أي كلمة سبق اكتشافها بالفعل كـ hard لتفادي ازدواج نفس السبب)
   const compact = normalizeArabicLetters(normalizeCompact(rawText));
   const alreadyHard = new Set(matches.map((m) => normalizeArabicLetters(m.snippet)));
@@ -260,7 +277,11 @@ function detectMessagingAppMentions(rawText: string): ContactFilterMatch[] {
     const original = MESSAGING_KEYWORDS_EXPLICIT[i];
     if (alreadyHard.has(normalizeArabicLetters(original))) continue;
     if (compactKw.length >= 4 && compact.includes(compactKw)) {
-      matches.push({ reason: "obfuscated_keyword", severity: "soft", snippet: original });
+      matches.push({
+        reason: "obfuscated_keyword",
+        severity: compactKw.length >= 6 ? "hard" : "soft",
+        snippet: original,
+      });
     }
   }
 
@@ -293,6 +314,7 @@ const CONTACT_REQUEST_PHRASES_RAW = [
   "رقم الواتس",
   // التصريح بإكمال الصفقة خارج المنصة
   "خارج المنصه", "برا المنصه", "غير المنصه", "نكمل برا",
+  "برا التطبيق", "خارج التطبيق", "نطلع برا", "نخرج برا", "نكمل خارج", "بره التطبيق",
   // مقابلات إنجليزية
   "call me", "text me", "contact me", "reach me", "dm me", "message me",
   "whatsapp me", "hit me up",
@@ -334,10 +356,11 @@ const ARABIC_DIGIT_WORDS_RAW = [
 const ARABIC_DIGIT_WORDS = ARABIC_DIGIT_WORDS_RAW.map((w) => normalizeArabicLetters(w));
 
 /**
- * إن ظهرت 5 كلمات أرقام عربية متتالية (بينها فواصل عادية فقط) فهذا اشتباه قوي
- * بأن المستخدم يملي رقم جوال بالكلمات للتحايل على فلترة الأرقام. لا نحجب تلقائيًا
- * لأن هذا استدلال (قد يكون المستخدم يصف عدد الغرف أو الطابق مثلاً)، بل نرفعه
- * كـ SOFT للمراجعة.
+ * إن ظهرت 5 كلمات أرقام عربية متتالية فهذا اشتباه قوي بإملاء رقم جوال
+ * بالكلمات: 5–6 كلمات تُرفع SOFT للمراجعة (قد تصف غرفًا/طوابق)، أما 7 فأكثر
+ * فلا تفسير بريئًا لها عمليًا — رقم جوال منطوق شبه كامل — فتُحجب HARD
+ * (اختبار staging 2026-12-14: رقم كامل بالكلمات كان يمرّ ويرفع فقط،
+ * والخادم لا يرفعه أصلًا عند الإرسال المباشر عبر API).
  */
 function detectSpelledOutDigitSequences(rawText: string): ContactFilterMatch[] {
   const words = normalizeArabicLetters(baseNormalize(rawText))
@@ -346,29 +369,26 @@ function detectSpelledOutDigitSequences(rawText: string): ContactFilterMatch[] {
 
   let consecutive = 0;
   let start = -1;
-  for (let i = 0; i < words.length; i++) {
-    if (ARABIC_DIGIT_WORDS.includes(words[i])) {
+  let best = 0;
+  let bestStart = -1;
+  for (let i = 0; i <= words.length; i++) {
+    if (i < words.length && ARABIC_DIGIT_WORDS.includes(words[i])) {
       if (consecutive === 0) start = i;
       consecutive++;
     } else {
-      if (consecutive >= 5) {
-        return [{
-          reason: "spelled_out_digits",
-          severity: "soft",
-          snippet: words.slice(start, i).join(" "),
-        }];
+      if (consecutive > best) {
+        best = consecutive;
+        bestStart = start;
       }
       consecutive = 0;
     }
   }
-  if (consecutive >= 5) {
-    return [{
-      reason: "spelled_out_digits",
-      severity: "soft",
-      snippet: words.slice(start).join(" "),
-    }];
-  }
-  return [];
+  if (best < 5) return [];
+  return [{
+    reason: "spelled_out_digits",
+    severity: best >= 7 ? "hard" : "soft",
+    snippet: words.slice(bestStart, bestStart + best).join(" "),
+  }];
 }
 
 // ----------------------------------------------------------------------------

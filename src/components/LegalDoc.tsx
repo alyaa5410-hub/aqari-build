@@ -40,7 +40,7 @@ export function LegalDoc({ title, intro, sections }: LegalDocProps) {
 
       <View style={styles.metaBox}>
         <Text style={styles.metaText}>{t("legaldoc.lastUpdated", { date: LEGAL_META.lastUpdated })}</Text>
-        {LEGAL_META.disclaimer ? <Text style={styles.disclaimerText}>{LEGAL_META.disclaimer}</Text> : null}
+        {LEGAL_META.disclaimer ? <Text style={styles.metaText}>{LEGAL_META.disclaimer}</Text> : null}
       </View>
     </ScrollView>
   );
@@ -61,7 +61,7 @@ function createStyles(isArabic: boolean) {
     fontSize: typography.bodyMd.fontSize,
     color: colors.onSurfaceVariant,
     lineHeight: 24,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   section: { marginTop: spacing.lg },
@@ -69,14 +69,14 @@ function createStyles(isArabic: boolean) {
     fontSize: typography.headlineMd.fontSize,
     fontWeight: "700",
     color: colors.secondary,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   body: {
     fontSize: typography.bodyMd.fontSize,
     color: colors.onSurface,
     lineHeight: 24,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   metaBox: {

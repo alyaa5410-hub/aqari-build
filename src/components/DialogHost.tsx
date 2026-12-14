@@ -180,7 +180,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
 
             {current.kind === "notify" ? (
               <Pressable
-                style={({ pressed }) => [styles.button, styles.buttonPrimary, styles.buttonFull, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.button, styles.buttonPrimary, pressed && styles.pressed]}
                 onPress={() => dismiss()}
                 accessibilityRole="button"
                 accessibilityLabel={t("dialog.ok")}
@@ -269,6 +269,8 @@ function createStyles(isArabic: boolean) {
       lineHeight: typography.bodyLg.lineHeight,
       color: colors.onSurfaceVariant,
       textAlign: isArabic ? "right" : "left",
+      alignSelf: "stretch",
+      marginBottom: spacing.md,
     },
     actionsRow: {
       flexDirection: ltr ? "row" : "row-reverse",
@@ -278,7 +280,6 @@ function createStyles(isArabic: boolean) {
     },
     button: {
       flex: 1,
-      minHeight: 48,
       paddingVertical: 13,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,

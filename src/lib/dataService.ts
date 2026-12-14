@@ -892,6 +892,8 @@ export interface DataService {
   revokeLawyer(targetUserId: string): Promise<Profile>;
   /** إغلاق إعلان محدد (بدون حظر صاحبه) مع إشعار للمالك — إعادة الفتح للمالك. */
   adminCloseListing(listingId: string, reason?: string): Promise<Listing>;
+  /** وسم إعلان محجوز (under_offer) كمباع عبر المنصة بعد صرف موثّق — إداري فقط. */
+  markListingSold(listingId: string, note: string): Promise<Listing>;
   /** استعادة إعلان أغلقتْه الإدارة/الإشراف (لا استعادة لإعلان مباع). */
   adminRestoreListing(listingId: string): Promise<Listing>;
   /** حذف إداري آمن: حذف إن لا تبعيات، وإلا أرشفة — يرجع ما حدث. */
@@ -2596,6 +2598,33 @@ class MockDataService implements DataService {
       type: "admin",
       title: "أُغلق إعلانك",
       body: `أغلقت إدارة المنصة إعلان "${listing.title}"${reason.trim() ? ` (${reason.trim()}).` : "."}`,
+    } as const);
+    return listing;
+  }
+
+  async markListingSold(listingId: string, note: string): Promise<Listing> {
+    // مرآة fn_mark_listing_sold: محجوز بعقد + صرف موثّق + تأكيد إداري.
+    this.requireAdmin();
+    if (!note.trim()) throw new Error("sold_confirmation_required: يلزم تأكيد تنفيذ الصرف");
+    const listing = mockListings.find((l) => l.id === listingId);
+    if (!listing) throw new Error("الإعلان غير موجود");
+    if (listing.status === "closed" && listing.closedReason === "sold") return listing;
+    if (listing.status !== "under_offer") {
+      throw new Error("listing_not_reserved: وسم المباع متاح فقط لإعلان محجوز بعقد صفقة");
+    }
+    const disbursed = mockDeals.some(
+      (d) => d.listingId === listingId && d.escrowStatus === "disbursed"
+    );
+    if (!disbursed) {
+      throw new Error("listing_no_disbursement: لا صرف موثّق لهذا الإعلان بعد");
+    }
+    listing.status = "closed";
+    listing.closedReason = "sold";
+    pushMockNotification({
+      userId: listing.ownerId,
+      type: "admin",
+      title: "تم بيع إعلانك عبر المنصة",
+      body: `وُسم إعلان "${listing.title}" كمباع بعد تأكيد تنفيذ الصرف. ${note.trim()}`,
     } as const);
     return listing;
   }
@@ -6847,7 +6876,9 @@ class SupabaseDataService implements DataService {
       .from("listings")
       .update({ status: "active", closed_reason: null })
       .eq("id", listingId)
-      .select()
+      // أعمدة عامة فقط: select() لكل الأعمدة يفشل 42501 منذ سحب صلاحية
+      // exact_lat/exact_lng خادميًا (مرحلة 15) — كان يكسر النشر كليًا.
+      .select(LISTING_PUBLIC_COLUMNS)
       .single();
     if (error) {
       // fn_guard_listing_activation على الخادم يرفض التفعيل بدون عقد موقَّع.
@@ -8468,6 +8499,23 @@ class SupabaseDataService implements DataService {
     return rowToListing(data);
   }
 
+  async markListingSold(listingId: string, note: string): Promise<Listing> {
+    // fn_mark_listing_sold خادميًا: إداري فقط، إعلان محجوز (under_offer) وله
+    // صرف موثّق (escrow disbursed) — بدونها يرفض الخادم برسالة واضحة.
+    const { error } = await supabase.rpc("fn_mark_listing_sold", {
+      p_listing: listingId,
+      p_note: note,
+    });
+    if (error) throw error;
+    const { data, error: readError } = await supabase
+      .from("listings")
+      .select(LISTING_PUBLIC_COLUMNS)
+      .eq("id", listingId)
+      .single();
+    if (readError) throw readError;
+    return rowToListing(data);
+  }
+
   async adminRestoreListing(listingId: string): Promise<Listing> {
     const { error } = await supabase.rpc("fn_admin_restore_listing", { p_listing: listingId });
     if (error) throw error;
@@ -9308,7 +9356,8 @@ class SupabaseDataService implements DataService {
       .from("listings")
       .update({ featured_until: featuredUntil })
       .eq("id", listingId)
-      .select()
+      // أعمدة عامة فقط (انظر activateListing): select() الشامل يفشل 42501.
+      .select(LISTING_PUBLIC_COLUMNS)
       .single();
     if (error) {
       if (error.message?.includes("featured_field_locked")) {

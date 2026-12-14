@@ -39,9 +39,7 @@ export function Chip({ label, active, onPress, badge }: Props) {
         },
       ]}
     >
-      <Text
-        numberOfLines={1}
-        style={[styles.label, { color: active ? colors.onSecondaryContainer : colors.onSurfaceVariant }]}
+      <Text style={[styles.label, { color: active ? colors.onSecondaryContainer : colors.onSurfaceVariant }]}
       >
         {label}
       </Text>
@@ -56,32 +54,31 @@ export function Chip({ label, active, onPress, badge }: Props) {
 
 const styles = StyleSheet.create({
   chip: {
-    maxWidth: "100%",
-    minHeight: 44,
-    justifyContent: "center",
-    gap: spacing.xs,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.full,
     borderWidth: 1,
+    // صفّ واحد: العنوان ثم الشارة. بدون row تنزل الشارة سطراً وتكسر ارتفاع
+    // كل الشرائط في صفّ التبويبات.
+    flexDirection: "row",
     alignItems: "center",
   },
   label: {
-    flexShrink: 1,
     fontSize: typography.labelSm.fontSize,
     fontWeight: "600",
   },
   badge: {
-    minWidth: 20,
-    height: 20,
+    minWidth: 18,
+    height: 18,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
+    marginLeft: spacing.xs,
   },
   badgeText: {
     color: colors.onError,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
   },
 });

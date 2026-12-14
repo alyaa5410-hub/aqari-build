@@ -134,8 +134,6 @@ function createStyles(isArabic: boolean) {
   },
   hint: { flex: 1, fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   clearButton: {
-    minHeight: 44,
-    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.error,
     borderRadius: radius.sm,
