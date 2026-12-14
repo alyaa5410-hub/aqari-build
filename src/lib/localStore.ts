@@ -26,10 +26,3 @@ export async function localSet(key: string, value: string): Promise<void> {
     memoryFallback[key] = value;
   }
 }
-export async function localRemove(key: string): Promise<void> {
-  try {
-    await AsyncStorage.removeItem(key);
-  } catch {
-    delete memoryFallback[key];
-  }
-}

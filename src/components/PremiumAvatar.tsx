@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { View, Image, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "../theme/tokens";
@@ -35,8 +35,6 @@ export function PremiumAvatar({
   shape = "circle",
   style,
 }: Props) {
-  const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => { setImageFailed(false); }, [uri]);
   const radius = shape === "circle" ? size / 2 : Math.round(size * 0.22);
   const badgeSize = Math.max(16, Math.round(size * 0.3));
 
@@ -54,8 +52,8 @@ export function PremiumAvatar({
           premium && { borderWidth: 3, borderColor: PREMIUM_GOLD },
         ]}
       >
-        {uri && !imageFailed ? (
-          <Image source={{ uri }} style={styles.image} onError={() => setImageFailed(true)} />
+        {uri ? (
+          <Image source={{ uri }} style={styles.image} />
         ) : (
           <Ionicons
             name={icon}

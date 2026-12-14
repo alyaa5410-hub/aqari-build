@@ -41,11 +41,10 @@ export function LocationPicker({ value, onPick, height = 300 }: LocationPickerPr
   const [expanded, setExpanded] = useState(false);
   const webViewRef = React.useRef<WebView | null>(null);
 
-  const initialRef = React.useRef<GeoPoint | null>(value);
   const html = useMemo(
     () =>
       buildLocationPickerHtml({
-        initial: initialRef.current,
+        initial: value,
         hint: t("locationpicker.hint"),
         modeLabels: {
           street: t("browsemap.modeStreet"),
@@ -54,7 +53,7 @@ export function LocationPicker({ value, onPick, height = 300 }: LocationPickerPr
         },
         tileErrorText: t("locationpicker.tileError"),
       }),
-    [t]
+    [value, t]
   );
 
   // عند التكبير/التصغير نعيد تمركز الخريطة على نفس النقطة (لتحديث إطار العرض).
@@ -224,7 +223,7 @@ function WebFrameInteractive({
     if (recerterTo) {
       iframeRef.current?.contentWindow?.postMessage(
         JSON.stringify({ type: "setView", lat: recerterTo.lat, lng: recerterTo.lng, zoom: 15 }),
-        window.location.origin
+        "*"
       );
     }
   }, [recerterTo]);
@@ -299,8 +298,7 @@ function buildListingsMapHtml(
   pins: MapListingPin[],
   center: GeoPoint,
   tiles: { street: string; satellite?: string; ref?: string },
-  layerLabels?: { street: string; satellite: string; hybrid: string },
-  tileErrorText?: string
+  layerLabels?: { street: string; satellite: string; hybrid: string }
 ): string {
   // هروب HTML لكل ما سيدخل نص HTML (عنوان/سعر/نوع الدبوس وتسميات الطبقات) —
   // إصلاح XSS: بيانات الإعلانات (أسماء يكتبها المستخدمون) كانت تُحقن خامًا
@@ -315,7 +313,7 @@ function buildListingsMapHtml(
       id: p.id,
       lat: p.lat,
       lng: p.lng,
-      title: esc(p.title),
+      title: p.title,
       priceHtml: esc(p.priceLabel),
       typeHtml: esc(p.typeText ?? ""),
     }))
@@ -337,18 +335,18 @@ ${leafletIncludes()}
   /* شارة سعر دبوس العقار — تقف فوق النقطة (رأسها عند الإحداثي)،
      سطر نوع العقار (فيلا للبيع/شقة للإيجار) فوق سطر السعر */
   .pin-badge { position:absolute; top:0; left:0; transform:translate(-50%,-100%);
-    background:#765a26; color:#fff; border:2px solid #fff; border-radius:16px;
+    background:#0d6b4f; color:#fff; border:2px solid #fff; border-radius:16px;
     padding:5px 12px; font:700 13px/1.3 Arial, sans-serif; white-space:nowrap;
     box-shadow:0 2px 6px rgba(0,0,0,.35); text-align:center; letter-spacing:.2px;
     display:flex; flex-direction:column; align-items:center; }
-  .pin-badge .pin-type { font:600 12px/1.2 Arial, sans-serif; opacity:.92; margin-bottom:1px; }
+  .pin-badge .pin-type { font:600 10px/1.2 Arial, sans-serif; opacity:.92; margin-bottom:1px; }
   /* مبدّل أزرار الأوضاع (خريطة/قمر/هجين) — مثل موقع الدريم/جوجل */
   #lc { position:absolute; top:8px; inset-inline-start:8px; z-index:1000;
     display:flex; gap:4px; background:rgba(255,255,255,.92); padding:4px;
     border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.2); direction:rtl; }
   #lc button { border:1px solid #d0cdc7; background:#fff; color:#333;
-    border-radius:7px; padding:8px 10px; min-height:36px; font:600 12px Arial, sans-serif; cursor:pointer; }
-  #lc button.on { background:#765a26; color:#fff; border-color:#765a26; }
+    border-radius:7px; padding:5px 10px; font:600 11px Arial, sans-serif; cursor:pointer; }
+  #lc button.on { background:#0d6b4f; color:#fff; border-color:#0d6b4f; }
 </style>
 </head>
 <body>
@@ -362,16 +360,6 @@ ${hasLayers ? `<div id="lc">
   var map = L.map('map').setView([${center.lat}, ${center.lng}], 12);
   var streetLayer = L.tileLayer(${JSON.stringify(tiles.street)}, {});
   streetLayer.addTo(map);
-  var tileErrors = 0;
-  streetLayer.on('tileerror', function() {
-    tileErrors++;
-    if (tileErrors === 4 && ${JSON.stringify(tileErrorText ?? "")}) {
-      var d = document.createElement('div');
-      d.textContent = ${JSON.stringify(tileErrorText ?? "")};
-      d.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;background:rgba(0,0,0,.78);color:#fff;padding:10px 14px;border-radius:10px;font:600 13px Arial,sans-serif;text-align:center;max-width:80%';
-      document.body.appendChild(d);
-    }
-  });
 
   ${hasLayers ? `
   var satBase = L.tileLayer(${JSON.stringify(tiles.satellite)}, {});
@@ -471,11 +459,9 @@ export function ListingsMap({
         pins,
         center,
         { street: resolvedTileUrl, satellite: satelliteTileUrl, ref: refTileUrl },
-        layerLabels,
-        t("locationpicker.tileError")
+        layerLabels
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pins, center, resolvedTileUrl, satelliteTileUrl, refTileUrl, layerLabels?.street, layerLabels?.satellite, layerLabels?.hybrid]
+    [pins, center, resolvedTileUrl, satelliteTileUrl, refTileUrl, layerLabels]
   );
 
   return (

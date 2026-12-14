@@ -28,14 +28,9 @@ export interface Listing {
   propertyType: PropertyType;
   city: string;
   district: string;
-  /** الموقع الدقيق — قرار احمد 2026-12-13: لا يظهر إلا بعد حجز المعاينة
-   *  داخل التطبيق (للمالك/الإدارة دائمًا). خادميًا لا يُقرأ من الجدول
-   *  إطلاقًا؛ يصل فقط عبر fn_listing_exact_location لمن يستحقه، فغيابه
-   *  هنا يعني «غير مستحَق بعد» لا «غير موجود». */
-  exactLocation?: { lat: number; lng: number } | null;
-  /** منطقة تقريبية (مركز خلية ~2.2كم مشتقة خادميًا) — تُعرض قبل المعاينة
-   *  مع الحي/المدينة بدل الموقع الدقيق. */
-  approxLocation?: { lat: number; lng: number } | null;
+  /** الموقع الدقيق (خط الطول/العرض) — يُعرض للمشترين مباشرة في الإعلان (لا
+   *  يُربط بدفع العربون — قرار صاحب المنتج؛ انظر gating.canSeeExactLocation). */
+  exactLocation?: { lat: number; lng: number };
   bedrooms: number;
   bathrooms: number;
   areaSqm: number;
@@ -244,8 +239,6 @@ export interface ContractSignature {
   signatureType: ContractSignatureType;
   signatureData: string;
   signerLabel: string;
-  /** بصمة SHA-256 لنص العقد الكامل الذي أقرّ الموقّع بقراءته قبل التوقيع. */
-  contractHash?: string | null;
   createdAt: string;
 }
 
@@ -322,84 +315,10 @@ export interface Office {
   coverUrl: string | null;
   isPremium: boolean;
   premiumUntil: string | null;
-  /** رابط المكتب المخصص (offices_public.slug) — ميزة باقة المكتب المؤسسي؛
-   *  يُحلّ عبر fn_office_by_slug إلى معرّف المكتب. null = لم يُضبط بعد. */
-  slug?: string | null;
-  /** باقة التميز الفعّالة كما يعرضها offices_public.premium_plan
-   *  ('pro' | 'office' | null) — تحدد مزايا الدعم/الفريق/التحليلات. */
-  premiumPlan?: string | null;
   /** يُدار خادميًا: يعرضه الأدمن فقط (offices_select_all المعدّلة) ويراه
    *  الجميع عندما false. يُفعل تلقائيًا عند حظر/تعليق مالك المكتب. */
   isHidden?: boolean;
   createdAt: string;
-}
-
-/** باقة التميز الفعّالة للحساب الحالي (fn_my_premium_tier) — null = مجاني. */
-export type PremiumTier = "office" | "pro" | "lawyer";
-
-/** أولوية تذكرة الدعم كما يحددها الخادم من الباقة عند الإنشاء. */
-export type SupportTicketPriority = "standard" | "priority" | "dedicated";
-export type SupportTicketStatus = "open" | "answered" | "closed";
-
-/**
- * تذكرة دعم (مرحلة 12): الأولوية وهدف الرد (slaHours) يُشتقان خادميًا من
- * باقة صاحب التذكرة وقت إنشائها — dedicated للمكتب المؤسسي (4 ساعات)،
- * priority للمميز/المحامي (12 ساعة)، standard للمجاني. userName يأتي فقط
- * في طابور الإدارة (fn_admin_support_queue).
- */
-export interface SupportTicket {
-  id: string;
-  userId: string;
-  subject: string;
-  body: string;
-  category: string;
-  priority: SupportTicketPriority;
-  tier: PremiumTier | null;
-  status: SupportTicketStatus;
-  slaHours: number;
-  createdAt: string;
-  updatedAt: string;
-  userName?: string | null;
-}
-
-export interface SupportTicketReply {
-  id: string;
-  ticketId: string;
-  authorId: string;
-  isAdmin: boolean;
-  body: string;
-  createdAt: string;
-}
-
-/** عضو فريق مكتب مؤسسي — المالك صفّ role='owner' والأعضاء حتى سقف 10 حسابات إجمالًا. */
-export interface OfficeTeamMember {
-  userId: string;
-  fullName: string;
-  role: "owner" | "member";
-  joinedAt: string;
-}
-
-/**
- * تحليلات متقدمة لمكتب مؤسسي (fn_office_advanced_analytics): مجاميع آخر
- * `days` يومًا + سلسلة مشاهدات يومية + تفصيل لكل إعلان.
- * conversionRate نسبة صفقات/محادثات (0..1) كما يرجعها الخادم.
- */
-export interface OfficeAdvancedAnalytics {
-  days: number;
-  totalViews: number;
-  totalFavorites: number;
-  totalConversations: number;
-  totalDeals: number;
-  conversionRate: number;
-  daily: { date: string; views: number }[];
-  listings: {
-    listingId: string;
-    title: string;
-    views: number;
-    favorites: number;
-    conversations: number;
-    deals: number;
-  }[];
 }
 
 /**
@@ -520,9 +439,6 @@ export interface Deal {
   meetingHeld?: boolean;
   meetingHeldAt?: string | null;
   meetingHeldBy?: string | null;
-  /** تاريخ إصدار العقد المجمّد خادميًا عند بلوغ contract_generated — لا
-   *  يتغيّر بعدها، فنسخة العقد وبصمتها ثابتتان لكل الموقّعين. */
-  contractGeneratedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -719,22 +635,8 @@ export interface PropertyRequest {
   currency: Currency;
   message?: string;
   contactPhone: string;
-  bedroomsMin?: number;
-  areaMinSqm?: number;
-  expiresAt?: string;
-  status: "open" | "closed" | "expired";
+  status: "open" | "closed";
   createdAt: string;
-}
-
-export interface PropertyRequestMatch {
-  requestId: string;
-  listingId: string;
-  title: string;
-  price: number;
-  currency: Currency;
-  city: string;
-  district?: string;
-  matchedAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -888,8 +790,7 @@ export interface DealCancellationRequest {
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
-}
-
+}
 // ---------------------------------------------------------------------------
 // السجل المالي / Escrow-Ledger (financial_ledger.sql)
 // ---------------------------------------------------------------------------
@@ -914,8 +815,6 @@ export type FinancialTxnStatus =
   | "approved_for_release"
   | "released"
   | "rejected"
-  | "expired"
-  | "cancelled"
   | "refund_pending"
   | "refunded"
   | "forfeit_pending"
@@ -934,14 +833,6 @@ export interface FinancialTransaction {
   status: FinancialTxnStatus;
   proofPath: string | null;
   proofSha256: string | null;
-  /** رمز مرجعي فريد يكتبه المشتري في التحويل البنكي (AQ + 8 أرقام). */
-  paymentReference?: string | null;
-  /** مهلة انتهاء طلب الدفع المعلّق. */
-  paymentExpiresAt?: string | null;
-  /** مرجع التحويل البنكي كما أدخله المشتري (مطبّع خادميًا). */
-  bankReference?: string | null;
-  /** مزوّد الدفع: manual_bank_transfer حاليًا، syberpay مستقبلًا. */
-  provider?: string | null;
   /** إثبات استلام البائع للمبلغ (كشف حساب/صورة) قبل تحرير العقد النهائي. */
   sellerReceiptPath: string | null;
   sellerReceiptSha256: string | null;

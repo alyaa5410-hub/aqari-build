@@ -47,7 +47,6 @@ export function DealProgressBar({ progress, compact = false }: Props) {
   const isArabic = useIsArabic();
   const styles = useMemo(() => createStyles(isArabic, compact), [isArabic, compact]);
   const tone = toneFor(progress.status);
-  const percent = Math.max(0, Math.min(100, Math.round(progress.percent) || 0));
   const noteKey = STATUS_NOTE_KEY[progress.status];
   const blockKey = progress.status === "blocked" ? progress.blockReasonKeys[0] : undefined;
 
@@ -58,14 +57,14 @@ export function DealProgressBar({ progress, compact = false }: Props) {
         <View style={[styles.badge, { backgroundColor: tone.bg }]}>
           <Text style={[styles.badgeText, { color: tone.text }]}>{t(STATUS_KEY[progress.status])}</Text>
         </View>
-        <Text style={[styles.percent, { color: tone.text }]}>{`${percent}%`}</Text>
+        <Text style={[styles.percent, { color: tone.text }]}>{`${progress.percent}%`}</Text>
       </View>
 
       <View style={styles.track}>
         <View
           style={[
             styles.fill,
-            { width: `${percent}%` as `${number}%`, backgroundColor: tone.fill },
+            { width: `${progress.percent}%` as `${number}%`, backgroundColor: tone.fill },
           ]}
         />
       </View>
@@ -105,7 +104,7 @@ function createStyles(isArabic: boolean, compact: boolean) {
       paddingHorizontal: 8,
       paddingVertical: 2,
     },
-    badgeText: { fontSize: 12, fontWeight: "800" },
+    badgeText: { fontSize: 10, fontWeight: "800" },
     percent: { fontSize: compact ? 13 : 15, fontWeight: "800", minWidth: 38, textAlign: isArabic ? "left" : "right" },
     track: {
       height: compact ? 7 : 10,
@@ -121,12 +120,12 @@ function createStyles(isArabic: boolean, compact: boolean) {
       gap: spacing.sm,
     },
     meta: {
-      fontSize: 12,
+      fontSize: 11,
       color: colors.onSurfaceVariant,
       textAlign: isArabic ? "right" : "left",
     },
     note: {
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: "600",
       lineHeight: 17,
       textAlign: isArabic ? "right" : "left",

@@ -17,7 +17,6 @@
  */
 
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
-import { unregisterPushToken } from "./pushNotifications";
 import { getDataService, setSupabaseCurrentUserId } from "./dataService";
 import { isRoyaOfficeOwner, ROYA_OFFICE_NAME } from "./featured";
 import type { AccountType } from "./signupForm";
@@ -451,7 +450,7 @@ async function signOutGoogleNative(opts: { revoke?: boolean } = {}): Promise<voi
  *
  * متطلبات إعداد خارجية لازم تتحقق مرة واحدة في Google Cloud Console (نفس مشروع
  * معرّف عميل الويب أدناه)، وإلا ظهر خطأ DEVELOPER_ERROR (رمز 10):
- *   - OAuth client من نوع Android باسم الحزمة com.aqari.app وبصمة SHA-1 الخاصة
+ *   - OAuth client من نوع Android باسم الحزمة sa.aqari.app وبصمة SHA-1 الخاصة
  *     بمفتاح التوقيع الثابت f90a8a13106dc6ca4dd8cec6fcf81fb325d0a508.
  *   - أن يكون GOOGLE_WEB_CLIENT_ID هو نفسه المُسجَّل في مزوّد Google بـSupabase.
  */
@@ -568,9 +567,6 @@ export async function signOut() {
     return;
   }
 
-  // حذف رمز Push لهذا الجهاز قبل إنهاء الجلسة (RLS تحتاج الجلسة قائمة) —
-  // لا يرمي أبدًا ولا يمنع الخروج إن فشل.
-  await unregisterPushToken();
   // محلي فقط: تسجيل الخروج من هذا الجهاز لا يطرد المستخدم من أجهزته الأخرى
   // (كان scope:"global" يُبطل كل جلساته، بما فيها تدفّق «تذكّرني» عند الإقلاع).
   const { error } = await supabase.auth.signOut({ scope: "local" });

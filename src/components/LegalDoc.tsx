@@ -19,19 +19,19 @@ export function LegalDoc({ title, intro, sections }: LegalDocProps) {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.title} selectable>{title}</Text>
+      <Text style={styles.title}>{title}</Text>
 
       {intro.map((p, i) => (
-        <Text key={`intro-${i}`} style={styles.intro} selectable>
+        <Text key={`intro-${i}`} style={styles.intro}>
           {p}
         </Text>
       ))}
 
       {sections.map((section, i) => (
         <View key={i} style={styles.section}>
-          <Text style={styles.heading} selectable>{`\u2066${i + 1}.\u2069 ${section.title}`}</Text>
+          <Text style={styles.heading}>{`${i + 1}. ${section.title}`}</Text>
           {section.paragraphs.map((p, j) => (
-            <Text key={j} style={styles.body} selectable>
+            <Text key={j} style={styles.body}>
               {p}
             </Text>
           ))}
@@ -40,7 +40,7 @@ export function LegalDoc({ title, intro, sections }: LegalDocProps) {
 
       <View style={styles.metaBox}>
         <Text style={styles.metaText}>{t("legaldoc.lastUpdated", { date: LEGAL_META.lastUpdated })}</Text>
-        {LEGAL_META.disclaimer ? <Text style={styles.disclaimerText}>{LEGAL_META.disclaimer}</Text> : null}
+        <Text style={styles.metaText}>{LEGAL_META.disclaimer}</Text>
       </View>
     </ScrollView>
   );
@@ -61,7 +61,7 @@ function createStyles(isArabic: boolean) {
     fontSize: typography.bodyMd.fontSize,
     color: colors.onSurfaceVariant,
     lineHeight: 24,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   section: { marginTop: spacing.lg },
@@ -69,14 +69,14 @@ function createStyles(isArabic: boolean) {
     fontSize: typography.headlineMd.fontSize,
     fontWeight: "700",
     color: colors.secondary,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   body: {
     fontSize: typography.bodyMd.fontSize,
     color: colors.onSurface,
     lineHeight: 24,
-    textAlign: "right",
+    textAlign: isArabic ? "right" : "left",
     marginBottom: spacing.sm,
   },
   metaBox: {
@@ -91,12 +91,6 @@ function createStyles(isArabic: boolean) {
     color: colors.onSurfaceVariant,
     lineHeight: 20,
     textAlign: isArabic ? "right" : "left",
-  },
-  disclaimerText: {
-    fontSize: typography.labelSm.fontSize,
-    color: colors.onSurfaceVariant,
-    lineHeight: 20,
-    textAlign: "right",
   },
   });
 }

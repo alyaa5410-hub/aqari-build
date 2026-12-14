@@ -15,8 +15,8 @@ export const supabaseUrl = supabaseUrlValue;
 /**
  * لن يعمل هذا العميل فعليًا حتى تضبط EXPO_PUBLIC_SUPABASE_URL و
  * EXPO_PUBLIC_SUPABASE_ANON_KEY في ملف .env (انظر .env.example).
- * غيابهما لا يعني وضع "mock" تلقائيًا: القرار Fail-Closed في
- * src/lib/appConfig.ts (mock للتطوير بعلم صريح فقط، وخطأ إعداد في الإنتاج).
+ * التطبيق يعمل افتراضيًا بوضع "mock" بدون الحاجة لهذا الملف إطلاقًا —
+ * راجع src/lib/dataService.ts.
  */
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {

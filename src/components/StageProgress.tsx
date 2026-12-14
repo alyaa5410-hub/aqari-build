@@ -25,25 +25,20 @@ export function StageProgress({ stage }: { stage: DealStage }) {
   const currentIndex = stageIndex(stage);
 
   return (
-    <View>
-    {(stage === "cancelled" || stage === "offer_rejected") ? (
-      <Text style={styles.branchLabel}>{t(STAGE_LABEL_KEYS[stage])}</Text>
-    ) : null}
     <View style={styles.row}>
       {STAGE_ORDER.map((s, i) => {
-        const done = stage !== "cancelled" && i <= currentIndex;
+        const done = i <= currentIndex;
         return (
           <View key={s} style={styles.step}>
             <View style={[styles.circle, done && styles.circleDone]}>
               <Text style={[styles.circleText, done && styles.circleTextDone]}>{i + 1}</Text>
             </View>
-            <Text style={[styles.label, i === currentIndex && styles.labelCurrent]} numberOfLines={2}>
+            <Text style={styles.label} numberOfLines={1}>
               {t(STAGE_LABEL_KEYS[s])}
             </Text>
           </View>
         );
       })}
-    </View>
     </View>
   );
 }
@@ -53,18 +48,16 @@ function createStyles(isArabic: boolean) {
   row: { flexDirection: isArabic ? "row-reverse" : "row", justifyContent: "space-between" },
   step: { alignItems: "center", flex: 1, gap: 4 },
   circle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: colors.surfaceContainerHigh,
     alignItems: "center",
     justifyContent: "center",
   },
   circleDone: { backgroundColor: colors.secondary },
-  circleText: { fontSize: 12, fontWeight: "700", color: colors.onSurfaceVariant },
+  circleText: { fontSize: 11, fontWeight: "700", color: colors.onSurfaceVariant },
   circleTextDone: { color: colors.onSecondary },
-  label: { fontSize: 12, lineHeight: 16, color: colors.onSurfaceVariant, textAlign: "center" },
-  labelCurrent: { color: colors.onSurface, fontWeight: "700" },
-  branchLabel: { fontSize: 13, fontWeight: "800", color: colors.error, textAlign: "center", marginBottom: 6 },
+  label: { fontSize: 10, color: colors.onSurfaceVariant, textAlign: "center" },
   });
 }

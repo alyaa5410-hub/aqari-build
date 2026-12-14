@@ -88,8 +88,8 @@ ${leafletIncludes()}
     display:flex; gap:4px; background:rgba(255,255,255,.92); padding:4px;
     border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.2); direction:rtl; }
   #lc button { border:1px solid #d0cdc7; background:#fff; color:#333;
-    border-radius:7px; padding:8px 10px; min-height:36px; font:600 12px Arial, sans-serif; cursor:pointer; }
-  #lc button.on { background:#765a26; color:#fff; border-color:#765a26; }
+    border-radius:7px; padding:5px 10px; font:600 11px Arial, sans-serif; cursor:pointer; }
+  #lc button.on { background:#0d6b4f; color:#fff; border-color:#0d6b4f; }
   .leaflet-pane, .leaflet-control { z-index:auto !important; }
 </style>
 </head>
@@ -171,7 +171,7 @@ ${leafletIncludes()}
     border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,.2); direction:rtl; }
   #lc button { border:1px solid #d0cdc7; background:#fff; color:#333;
     border-radius:7px; padding:6px 12px; font:600 12px Arial, sans-serif; cursor:pointer; }
-  #lc button.on { background:#765a26; color:#fff; border-color:#765a26; }
+  #lc button.on { background:#0d6b4f; color:#fff; border-color:#0d6b4f; }
   /* طبقة تنبيه فشل تحميل البلاطات (شبكة ضعيفة/محجوبة) — لا تُعطّل الأدوات */
   #net { display:none; position:absolute; z-index:1002; top:50%; left:50%;
     transform:translate(-50%,-50%); background:rgba(0,0,0,.78); color:#fff;

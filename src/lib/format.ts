@@ -87,21 +87,3 @@ export function formatPrice(amount: number, currency: Currency = "USD"): string 
 }
 
 export const CURRENCIES: readonly Currency[] = ["USD", "SDG", "EGP", "SAR", "QAR", "GBP", "EUR"];
-
-/** تاريخ ميلادي دائمًا بلغة الواجهة — ar-SA وحدها تعطي هجريًا في Intl. */
-export function formatDate(iso: string, lang: AppLanguage = "ar"): string {
-  return new Date(iso).toLocaleDateString(lang === "ar" ? "ar-SD-u-ca-gregory" : "en-GB");
-}
-export function formatDateTime(iso: string, lang: AppLanguage = "ar"): string {
-  return new Date(iso).toLocaleString(lang === "ar" ? "ar-SD-u-ca-gregory" : "en-GB");
-}
-
-/** عدد النتائج بصياغة عربية سليمة: نتيجة/نتيجتان/نتائج/نتيجة. */
-export function formatResultsCount(count: number, lang: AppLanguage = "ar"): string {
-  if (lang === "en") return count === 1 ? "1 result" : `${count.toLocaleString("en-US")} results`;
-  if (count === 0) return "لا نتائج";
-  if (count === 1) return "نتيجة واحدة";
-  if (count === 2) return "نتيجتان";
-  if (count >= 3 && count <= 10) return `${count} نتائج`;
-  return `${count.toLocaleString("en-US")} نتيجة`;
-}

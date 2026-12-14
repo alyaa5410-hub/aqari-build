@@ -1,6 +1,4 @@
 import { Platform, Alert } from "react-native";
-import { translate } from "./i18n";
-import { getCurrentLanguage } from "./language";
 
 /**
  * dialogs.ts — جسر الحوارات الموحّد للتطبيق.
@@ -38,11 +36,6 @@ export function registerDialogBridge(b: DialogBridge): void {
   bridge = b;
 }
 
-/** فكّ الربط عند إزالة المزوّد — حتى لا تذهب الحوارات لمكوّن ميت. */
-export function unregisterDialogBridge(b: DialogBridge): void {
-  if (bridge === b) bridge = null;
-}
-
 /**
  * تأكيد إجراء من المستخدم.
  * مع المزوّد: نافذة بتصميم التطبيق (زرا إلغاء + تأكيد). بدونه: window.confirm
@@ -52,13 +45,10 @@ export function confirmAndRun(
   title: string,
   message: string,
   confirmLabel: string,
-  onConfirm: () => void,
-  // افتراضيًا مدمّر (توافق مع المستدعين القدامى: حذف/حظر…)؛ مرّر false
-  // صراحةً للإجراءات الإيجابية (اعتماد/استعادة/منح) حتى لا تظهر حمراء.
-  destructive: boolean = true
+  onConfirm: () => void
 ) {
   if (bridge) {
-    bridge.confirm(title, message, confirmLabel, onConfirm, destructive);
+    bridge.confirm(title, message, confirmLabel, onConfirm, true);
     return;
   }
   if (Platform.OS === "web") {
@@ -68,8 +58,8 @@ export function confirmAndRun(
     return;
   }
   Alert.alert(title, message, [
-    { text: translate(getCurrentLanguage(), "dialog.cancel"), style: "cancel" },
-    { text: confirmLabel, style: destructive ? "destructive" : "default", onPress: onConfirm },
+    { text: "إلغاء", style: "cancel" },
+    { text: confirmLabel, style: "destructive", onPress: onConfirm },
   ]);
 }
 

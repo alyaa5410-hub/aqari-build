@@ -18,8 +18,6 @@
 import type { Currency, Listing, ListingPurpose, PropertyType } from "./types";
 
 export interface ListingFilters {
-  /** نص حر يطابق العنوان/المدينة/الحي (شاشة الرئيسية). */
-  query?: string;
   purpose?: ListingPurpose;
   propertyType?: PropertyType;
   city?: string;
@@ -86,16 +84,6 @@ function normalizeKey(city: string, district: string): string {
 
 function matchesFilters(listing: Listing, filters: ListingFilters): boolean {
   if (listing.status !== "active") return false;
-  if (filters.query) {
-    const q = filters.query.trim().toLowerCase();
-    if (
-      q &&
-      !listing.title.toLowerCase().includes(q) &&
-      !listing.city.toLowerCase().includes(q) &&
-      !listing.district.toLowerCase().includes(q)
-    )
-      return false;
-  }
   if (filters.purpose && listing.purpose !== filters.purpose) return false;
   if (filters.propertyType && listing.propertyType !== filters.propertyType) return false;
   if (filters.city && listing.city !== filters.city) return false;
@@ -209,137 +197,4 @@ export function searchListings(
 
   // --- لا نتائج نهائيًا بعد كل المحاولات — لا نتائج مصطنعة ---
   return { exactListings: [], relaxation: null };
-}
-
-// ---------------------------------------------------------------------------
-// بحث خادمي بصفحات (المرحلة 3): نفس الفلاتر أعلاه تُطبَّق على الخادم عبر
-// RPC `search_listings_page` (Supabase) أو مرآتها هنا (Mock/اختبارات)، فلا
-// تُحمَّل كل الإعلانات النشطة إلى الجهاز. الترتيب الموحّد: إعلان مميز سارٍ
-// أولًا، ثم مكتب مميز، ثم الأحدث.
-// ---------------------------------------------------------------------------
-
-export const DEFAULT_LISTING_PAGE_SIZE = 20;
-export const MAX_LISTING_PAGE_SIZE = 50;
-
-export interface ListingPage {
-  listings: Listing[];
-  /** إجمالي المطابق للفلاتر (لا حجم الصفحة). */
-  total: number;
-  page: number;
-  pageSize: number;
-  hasMore: boolean;
-}
-
-/** تطبيع الفلاتر قبل إرسالها للخادم/تطبيقها محليًا: قصّ النصوص وإسقاط
- *  القيم غير الصالحة (NaN/سالب) بدل إرسالها لتفشل أو تُرجع صفرًا بصمت. */
-export function normalizeListingFilters(filters: ListingFilters): ListingFilters {
-  const out: ListingFilters = {};
-  const text = (v?: string) => {
-    const t = v?.trim();
-    return t ? t : undefined;
-  };
-  const num = (v?: number) => (v !== undefined && Number.isFinite(v) && v >= 0 ? v : undefined);
-  out.query = text(filters.query);
-  out.purpose = filters.purpose;
-  out.propertyType = filters.propertyType;
-  out.city = text(filters.city);
-  out.district = text(filters.district);
-  out.currency = filters.currency;
-  out.minPrice = num(filters.minPrice);
-  out.maxPrice = num(filters.maxPrice);
-  if (out.minPrice !== undefined && out.maxPrice !== undefined && out.minPrice > out.maxPrice) {
-    [out.minPrice, out.maxPrice] = [out.maxPrice, out.minPrice];
-  }
-  const bed = num(filters.minBedrooms);
-  out.minBedrooms = bed !== undefined ? Math.floor(bed) : undefined;
-  const bath = num(filters.minBathrooms);
-  out.minBathrooms = bath !== undefined ? Math.floor(bath) : undefined;
-  out.minAreaSqm = num(filters.minAreaSqm);
-  for (const k of Object.keys(out) as (keyof ListingFilters)[]) {
-    if (out[k] === undefined) delete out[k];
-  }
-  return out;
-}
-
-export function normalizePage(page = 0, pageSize = DEFAULT_LISTING_PAGE_SIZE): { page: number; pageSize: number } {
-  const p = Number.isFinite(page) ? Math.max(0, Math.floor(page)) : 0;
-  const size = Number.isFinite(pageSize)
-    ? Math.min(MAX_LISTING_PAGE_SIZE, Math.max(1, Math.floor(pageSize)))
-    : DEFAULT_LISTING_PAGE_SIZE;
-  return { page: p, pageSize: size };
-}
-
-function isFeaturedNow(l: Listing, nowMs: number): boolean {
-  return l.featuredUntil != null && new Date(l.featuredUntil).getTime() >= nowMs;
-}
-
-/** مرآة Mock/اختبارات لبحث الخادم بصفحات — نفس الفلاتر والترتيب والصفحات. */
-export function paginateListings(
-  listings: Listing[],
-  filters: ListingFilters,
-  page = 0,
-  pageSize = DEFAULT_LISTING_PAGE_SIZE,
-  isPremium: PremiumJudge = () => false,
-  nowISO: string = new Date().toISOString()
-): ListingPage {
-  const f = normalizeListingFilters(filters);
-  const { page: p, pageSize: size } = normalizePage(page, pageSize);
-  const nowMs = new Date(nowISO).getTime();
-  const matched = filterListings(listings, f).sort((a, b) => {
-    const fa = isFeaturedNow(a, nowMs) ? 1 : 0;
-    const fb = isFeaturedNow(b, nowMs) ? 1 : 0;
-    if (fa !== fb) return fb - fa;
-    const pa = isPremium(a) ? 1 : 0;
-    const pb = isPremium(b) ? 1 : 0;
-    if (pa !== pb) return pb - pa;
-    const byDate = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    return byDate !== 0 ? byDate : a.id.localeCompare(b.id);
-  });
-  const start = p * size;
-  return {
-    listings: matched.slice(start, start + size),
-    total: matched.length,
-    page: p,
-    pageSize: size,
-    hasMore: start + size < matched.length,
-  };
-}
-
-export interface RelaxationAttempt {
-  type: RelaxationType;
-  /** حي الاقتراح لنوع nearby_district فقط. */
-  district?: string;
-  filters: ListingFilters;
-}
-
-/**
- * محاولات الاقتراح عند صفر نتائج خادمية، بنفس ترتيب searchListings المحلي:
- * أحياء مجاورة (محاولة لكل حي) → المدينة كاملة → سعر أوسع ±20%. الشاشة
- * تنفّذها كاستعلامات خادمية متتابعة وتقف عند أول محاولة فيها نتائج، فلا
- * حاجة لتحميل كل الإعلانات لبناء الاقتراحات.
- */
-export function buildRelaxationAttempts(
-  filters: ListingFilters,
-  adjacency: AdjacencyMap = SEED_ADJACENCY_MAP
-): RelaxationAttempt[] {
-  const f = normalizeListingFilters(filters);
-  const attempts: RelaxationAttempt[] = [];
-  if (f.city && f.district) {
-    for (const nearbyDistrict of adjacency[normalizeKey(f.city, f.district)] ?? []) {
-      attempts.push({ type: "nearby_district", district: nearbyDistrict, filters: { ...f, district: nearbyDistrict } });
-    }
-    const { district: _district, ...withoutDistrict } = f;
-    attempts.push({ type: "same_city_any_district", filters: withoutDistrict });
-  }
-  if (f.minPrice !== undefined || f.maxPrice !== undefined) {
-    attempts.push({
-      type: "wider_price_range",
-      filters: {
-        ...f,
-        minPrice: f.minPrice !== undefined ? f.minPrice * (1 - PRICE_WIDEN_FACTOR) : undefined,
-        maxPrice: f.maxPrice !== undefined ? f.maxPrice * (1 + PRICE_WIDEN_FACTOR) : undefined,
-      },
-    });
-  }
-  return attempts;
 }

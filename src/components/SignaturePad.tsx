@@ -10,10 +10,7 @@ type Point = { x: number; y: number };
 function pathOf(strokes: Point[][]): string {
   return strokes
     .filter((s) => s.length > 0)
-    .map((s) => {
-      const pts = s.length === 1 ? [s[0], { x: s[0].x + 1, y: s[0].y + 1 }] : s;
-      return pts.map((p, i) => `${i === 0 ? "M" : "L"}${Math.round(p.x)},${Math.round(p.y)}`).join(" ");
-    })
+    .map((s) => s.map((p, i) => `${i === 0 ? "M" : "L"}${Math.round(p.x)},${Math.round(p.y)}`).join(" "))
     .join(" ");
 }
 
@@ -47,11 +44,11 @@ export function SignaturePad({
   }, []);
 
   const extendStroke = useCallback((x: number, y: number) => {
-    if (x < 0 || y < 0 || y > height) return;
+    if (x < 0 || y < 0) return;
     currentRef.current.push({ x, y });
     strokesRef.current[strokesRef.current.length - 1] = [...currentRef.current];
     setStrokes(strokesRef.current.map((s) => [...s]));
-  }, [height]);
+  }, []);
 
   const endStroke = useCallback(() => {
     if (strokesRef.current.length === 0) return;
@@ -134,8 +131,6 @@ function createStyles(isArabic: boolean) {
   },
   hint: { flex: 1, fontSize: 12, color: colors.onSurfaceVariant, textAlign: isArabic ? "right" : "left" },
   clearButton: {
-    minHeight: 44,
-    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.error,
     borderRadius: radius.sm,

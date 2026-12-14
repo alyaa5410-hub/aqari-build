@@ -10,13 +10,12 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Modal, View, Text, Pressable, ScrollView, StyleSheet, AppState, Platform } from "react-native";
+import { Modal, View, Text, Pressable, StyleSheet, AppState, Platform } from "react-native";
 import { useRouter, usePathname } from "expo-router";
 import { getDataService } from "../lib/dataService";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
 import { subscribePopup, type LivePopupPayload } from "../lib/popups";
 import { useT } from "../lib/i18n";
-import { useIsArabic } from "../lib/language";
 import { colors, spacing, radius, typography } from "../theme/tokens";
 import { formatServerNotification } from "../lib/serverNotificationTemplates";
 import type { AppNotification } from "../lib/types";
@@ -27,18 +26,9 @@ export function LivePopupHost() {
   const router = useRouter();
   const pathname = usePathname();
   const t = useT();
-  const isArabic = useIsArabic();
   const svc = getDataService();
 
   const [popup, setPopup] = useState<LivePopupPayload | null>(null);
-  const popupQueueRef = useRef<LivePopupPayload[]>([]);
-  const popupRef = useRef<LivePopupPayload | null>(null);
-  // طابور بدل الاستبدال: نافذة ثانية أثناء العرض كانت تمسح الأولى بلا أثر.
-  const enqueuePopup = useCallback((p: LivePopupPayload) => {
-    if (popupRef.current) { popupQueueRef.current.push(p); return; }
-    popupRef.current = p;
-    setPopup(p);
-  }, []);
   const [appActive, setAppActive] = useState(
     () => AppState.currentState === "active" || AppState.currentState == null
   );
@@ -46,27 +36,23 @@ export function LivePopupHost() {
   const shownIdsRef = useRef<Set<string>>(new Set());
 
   // عرض الرسائل المُعَلَّمة من أي شاشة عبر showPopup.
-  useEffect(() => subscribePopup(enqueuePopup), [enqueuePopup]);
+  useEffect(() => subscribePopup((p) => setPopup(p)), []);
 
-  const dismiss = useCallback(() => {
-    const next = popupQueueRef.current.shift() ?? null;
-    popupRef.current = next;
-    setPopup(next);
-  }, []);
+  const dismiss = useCallback(() => setPopup(null), []);
 
   const openLink = useCallback(
     (p: LivePopupPayload) => {
       if (p.onCta) {
         p.onCta();
-        dismiss();
+        setPopup(null);
         return;
       }
       if (p.link && p.link.startsWith("/")) {
         router.push(p.link as never);
       }
-      dismiss();
+      setPopup(null);
     },
-    [router, dismiss]
+    [router]
   );
 
   // عرض إشعار واحد كنافذة مركزية، مع احترام الشاشات التي يعرضها المستخدم
@@ -78,18 +64,18 @@ export function LivePopupHost() {
       if (n.isRead || (n.type !== "deal" && n.type !== "message")) return;
       if (shownIdsRef.current.has(n.id)) return;
       const p = pathname || "";
-      if (p.startsWith("/chat") || p.startsWith("/offer") || p.startsWith("/deal") || p.startsWith("/contract") || p.startsWith("/notifications")) return;
+      if (p.startsWith("/chat") || p.startsWith("/offer") || p.startsWith("/notifications")) return;
       if (!n.link || !n.link.startsWith("/")) return;
       shownIdsRef.current.add(n.id);
       const display = formatServerNotification(n, t);
-      enqueuePopup({
+      setPopup({
         title: display.title || n.title,
         body: display.body || n.body || undefined,
         ctaLabel: t("livepopup.open"),
         link: n.link,
       });
     },
-    [pathname, t, enqueuePopup]
+    [pathname, t]
   );
 
   // الاشتراك اللحظي (Realtime): يستبدل الاستطلاع الدقيق في وضع Supabase
@@ -141,6 +127,7 @@ export function LivePopupHost() {
   // وعند العودة إلى active نلتقط ما فات فورًا.
   useEffect(() => {
     if (!svc.currentUserId) return;
+    if (Platform.OS === "web") return;
     if (isSupabaseConfigured) return;
     if (!appActive) return;
 
@@ -155,12 +142,14 @@ export function LivePopupHost() {
         return;
       }
       if (stopped || !items?.length) return;
+      const newest = items[0];
+      const newestAt = newest.createdAt;
       const prev = lastSeenAtRef.current;
-      lastSeenAtRef.current = items[0].createdAt;
+      lastSeenAtRef.current = newestAt;
       // أول فحص بعد الفتح: يُثبّت المعيار فقط (لا ننبج قائمة قديمة).
       if (prev === null) return;
-      // كل ما هو أحدث من المعيار، الأقدم أولًا — لا الأحدث فقط.
-      items.filter((n) => n.createdAt > prev).reverse().forEach(present);
+      if (newestAt <= prev) return;
+      present(newest);
     };
 
     const boot = setTimeout(poll, 1200);
@@ -187,23 +176,13 @@ export function LivePopupHost() {
     >
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Pressable
-            style={[styles.close, isArabic ? { left: 12 } : { right: 12 }]}
-            onPress={dismiss}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={t("dialog.cancel")}
-          >
+          <Pressable style={styles.close} onPress={dismiss} hitSlop={10} accessibilityRole="button">
             <Text style={styles.closeText}>✕</Text>
           </Pressable>
           <Text style={styles.title}>{popup?.title}</Text>
-          {popup?.body ? (
-            <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.body}>{popup.body}</Text>
-            </ScrollView>
-          ) : null}
-          {popup?.ctaLabel && (popup.link || popup.onCta) ? (
-            <Pressable style={styles.cta} onPress={() => popup && openLink(popup)} accessibilityRole="button" accessibilityLabel={popup.ctaLabel}>
+          {popup?.body ? <Text style={styles.body}>{popup.body}</Text> : null}
+          {popup?.ctaLabel ? (
+            <Pressable style={styles.cta} onPress={() => popup && openLink(popup)} accessibilityRole="button">
               <Text style={styles.ctaText}>{popup.ctaLabel}</Text>
             </Pressable>
           ) : null}
@@ -238,6 +217,7 @@ const styles = StyleSheet.create({
   close: {
     position: "absolute",
     top: 10,
+    right: 12,
     width: 28,
     height: 28,
     alignItems: "center",
@@ -252,9 +232,7 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
     textAlign: "center",
     marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
   },
-  bodyScroll: { maxHeight: 240, alignSelf: "stretch" },
   body: {
     fontSize: typography.bodyMd.fontSize,
     color: colors.onSurfaceVariant,
@@ -266,8 +244,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     backgroundColor: colors.primary,
     borderRadius: radius.md,
-    minHeight: 48,
-    justifyContent: "center",
     paddingVertical: spacing.md,
     alignItems: "center",
   },

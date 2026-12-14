@@ -18,26 +18,14 @@
 import { scanMessageForCircumvention } from "./contactFilter";
 import { isValidTransition, STAGE_ORDER } from "./gating";
 import { computeEndDate, isAgreementExpired } from "./exclusiveAgreement";
-import { splitEscrowDisbursement, splitRentEscrowDisbursement } from "./escrowSplit";
-import { hasCompleteLeaseTerms, leaseEndDate, rentRequiredHeld, rentSecurityAmount, validateLeaseTerms, type LeaseTerms } from "./rentTerms";
-import { supabase, supabaseUrl } from "./supabaseClient";
-import { CONFIG_ERROR_MESSAGE, DATA_MODE } from "./appConfig";
+import { splitEscrowDisbursement } from "./escrowSplit";
+import { isSupabaseConfigured, supabase, supabaseUrl } from "./supabaseClient";
 import { DEV_BYPASS_AUTH, DEV_USER_ID } from "./devBypass";
 import { FREE_ACTIVE_LISTING_LIMIT, LIFETIME_DURATION_DAYS, PLATFORM_FEES_FALLBACK } from "./freeLimits";
 import { resolveEffectivePremium } from "./featured";
-import {
-  normalizeListingFilters,
-  normalizePage,
-  paginateListings,
-  type ListingFilters,
-  type ListingPage,
-} from "./search";
 import { PLATFORM_WHATSAPP_NUMBER } from "./platformContact";
 import { rankOffices, type OfficeDirectoryItem } from "./officeRanking";
 import { localGet, localSet } from "./localStore";
-import { thumbnailStoragePath } from "./offlineCore";
-import { normalizeBankReference, sha256Hex, verificationChecklistComplete } from "./payments";
-import { validateDocumentFile } from "./documentUpload";
 import {
   listMockNotifications,
   markAllMockNotificationsRead,
@@ -106,7 +94,6 @@ import type {
   ReportedAccount,
   AppNotification,
   PropertyRequest,
-  PropertyRequestMatch,
   PropertyDocument,
   PropertyDocumentKind,
   DocumentViewSession,
@@ -131,12 +118,6 @@ import type {
   PartyIdentitySlot,
   ContractIdentity,
   PendingApprovalCounts,
-  PremiumTier,
-  SupportTicket,
-  SupportTicketPriority,
-  SupportTicketReply,
-  OfficeTeamMember,
-  OfficeAdvancedAnalytics,
 } from "./types";
 
 export class CircumventionBlockedError extends Error {
@@ -199,54 +180,6 @@ export function clearMockWitnessRows(): void {
   mockWitnessRows.splice(0, mockWitnessRows.length);
 }
 
-export type { ListingFilters, ListingPage };
-
-/** صفحة رسائل شات: الأحدث أولًا عند الجلب، لكن `messages` مرتبة تصاعديًا
- *  للعرض كما كانت. `nextBefore` مؤشر تمريره في الطلب التالي لجلب الأقدم. */
-export interface MessagePage {
-  messages: Message[];
-  hasMoreOlder: boolean;
-  nextBefore: string | null;
-}
-
-export const DEFAULT_MESSAGE_PAGE_SIZE = 50;
-
-export function encodeMessageCursor(m: Pick<Message, "createdAt" | "id">): string {
-  return `${m.createdAt}|${m.id}`;
-}
-
-export function decodeMessageCursor(cursor: string): { createdAt: string; id: string } | null {
-  const i = cursor.lastIndexOf("|");
-  if (i <= 0 || i === cursor.length - 1) return null;
-  return { createdAt: cursor.slice(0, i), id: cursor.slice(i + 1) };
-}
-
-function compareMessages(a: Message, b: Message): number {
-  const byDate = a.createdAt.localeCompare(b.createdAt);
-  return byDate !== 0 ? byDate : a.id.localeCompare(b.id);
-}
-
-/** مرآة Mock/اختبارات لصفحات الرسائل الخادمية. */
-export function paginateMessages(
-  all: Message[],
-  limit: number = DEFAULT_MESSAGE_PAGE_SIZE,
-  before?: string | null
-): MessagePage {
-  const size = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : DEFAULT_MESSAGE_PAGE_SIZE;
-  const cursor = before ? decodeMessageCursor(before) : null;
-  const sorted = all.slice().sort(compareMessages);
-  const eligible = cursor
-    ? sorted.filter((m) => compareMessages(m, { createdAt: cursor.createdAt, id: cursor.id } as Message) < 0)
-    : sorted;
-  const page = eligible.slice(-size);
-  const hasMoreOlder = eligible.length > page.length;
-  return {
-    messages: page,
-    hasMoreOlder,
-    nextBefore: hasMoreOlder && page.length > 0 ? encodeMessageCursor(page[0]) : null,
-  };
-}
-
 export interface DataService {
   currentUserId: string;
   createOffice(input: {
@@ -281,17 +214,14 @@ export interface DataService {
   /** أسرع من جلب Listing كاملة — يُستخدم لتلوين قلوب البطاقات في شاشة كاملة دفعة واحدة. */
   listFavoriteListingIds(userId: string): Promise<string[]>;
   listFavoriteListings(userId: string): Promise<Listing[]>;
-  /** @deprecated للتوافق فقط — الشاشات تستخدم searchListingsPage بصفحات. */
   listListings(): Promise<Listing[]>;
-  /** بحث/تصفح خادمي بصفحات: فلاتر + صفحة، بلا تحميل كل الإعلانات للجهاز. */
-  searchListingsPage(filters: ListingFilters, page?: number, pageSize?: number): Promise<ListingPage>;
   getListing(id: string): Promise<Listing | null>;
   /**
    * يرفع صورة من الجهاز إلى تخزين المنصة (Supabase Storage bucket
    * "listing-images") ويعيد رابطها العام. في وضع المحاكاة (بلا Supabase)
    * يُرجع المسار المحلي كما هو — لا شبكة إطلاقًا.
    */
-  uploadListingImage(localUri: string, thumbLocalUri?: string | null): Promise<string>;
+  uploadListingImage(localUri: string): Promise<string>;
   /** يحذف ملف صورة إعلان من التخزين (يُستخرج مسار الباكت من رابطها العام).
    *  لا يُمانع إن فشل الحذف (لا يكسر الواجهة) — تنظيف البقايا منفصل لاحقًا. */
   removeListingImage(publicUrl: string): Promise<void>;
@@ -356,8 +286,6 @@ export interface DataService {
   /** طلبات مستخدم مُعيَّن (إدارة ذاتية) — للباحث نفسه أو للمدير. */
   listMyPropertyRequests(userId: string): Promise<PropertyRequest[]>;
   closePropertyRequest(id: string): Promise<void>;
-  deletePropertyRequest(id: string): Promise<void>;
-  listMyPropertyRequestMatches(): Promise<PropertyRequestMatch[]>;
   /** بلاغ عام عن إعلان (ينفصل عن /report الذي يخص محاولات الالتفاف داخل صفقة). */
   reportListing(input: {
     listingId: string;
@@ -414,13 +342,7 @@ export interface DataService {
   /** محادثة الصفقة (deal_id) — لازمة لتوجيه خطوات تُنفَّذ من الشات فقط. */
   getConversationForDeal(dealId: string): Promise<Conversation | null>;
   getOrCreateConversation(listingId: string, buyerId: string, sellerId: string): Promise<Conversation>;
-  /** أحدث صفحة رسائل فقط (توافق) — الشاشة تستخدم listMessagesPage. */
   listMessages(conversationId: string): Promise<Message[]>;
-  /** صفحة رسائل: بلا `before` الأحدث، وبـ `before` الأقدم منها. */
-  listMessagesPage(
-    conversationId: string,
-    options?: { limit?: number; before?: string | null }
-  ): Promise<MessagePage>;
   /** يُلقي CircumventionBlockedError إن حوت الرسالة معلومة تواصل محظورة. */
   sendMessage(conversationId: string, senderId: string, body: string): Promise<Message>;
   getDeal(dealId: string): Promise<Deal | null>;
@@ -450,9 +372,6 @@ export interface DataService {
    * هذا الإصلاح، خلل حقيقي تم اكتشافه أثناء المراجعة).
    */
   advanceDealStage(dealId: string, to: DealStage, offerAmount?: number): Promise<Deal>;
-  /** شروط إيجار حقيقية يدخلها المستأجر مع عرضه (fn_deal_set_lease_terms):
-   *  بدء/مدة/أشهر تأمين/إشعار — قبل تقديم العرض فقط، وتُقفل بعده. */
-  setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal>;
   recordAuditEvent(event: { actorId: string; type: string; metadata: Record<string, unknown> }): Promise<void>;
   listAuditEventsForUser(userId: string): Promise<AuditEvent[]>;
   /** سجل زمني للصفقة من deal_events (append-only، قراءة فقط): RLS يسمح للأطراف
@@ -750,21 +669,7 @@ export interface DataService {
     signatureType: ContractSignatureType;
     signatureData: string;
     signerLabel: string;
-    /** بصمة نص العقد الكامل الذي قرأه الموقّع — الخادم يرفض التوقيع دونها. */
-    contractHash: string;
   }): Promise<ContractSignature>;
-  /** إقرار قراءة نص العقد الكامل (خادمي) — شرط قبل التوقيع، لا يُستبدل. */
-  acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string>;
-  /** إقرارات قراءة العقد المسجلة لصفقة (دور ← بصمة/وقت). */
-  listContractReadAcks(dealId: string): Promise<{ role: ContractSignatureRole; contractHash: string; acknowledgedAt: string }[]>;
-  /** إنهاء تعيين محامٍ انتهت مهلته (مخرج جمود) — يعيد عدد المنتهية. */
-  expireLawyerAssignment(dealId: string): Promise<number>;
-  /** إلغاء طلب دفع معلّق بلا إثبات بيد منشئه (مخرج جمود). */
-  cancelPendingTransaction(txnId: string): Promise<void>;
-  /** كنس طلبات دفع المنشئ المنتهية على صفقة — يعيد العدد. */
-  expireMyStaleTransactions(dealId: string): Promise<number>;
-  /** الموقع الدقيق لمن يستحقه فقط (مالك/إدارة/مشترٍ حجز معاينة) وإلا null. */
-  getListingExactLocation(listingId: string): Promise<{ lat: number; lng: number } | null>;
   /** تواقيع صفقة مُعيَّنة — لأطرافها والمحامي المُعيَّن والإدارة. */
   listContractSignatures(dealId: string): Promise<ContractSignature[]>;
 
@@ -1105,13 +1010,13 @@ export interface DataService {
     currency?: string;
   }): Promise<string>;
   /** رفع إثبات التحويل (المستند) — منشئ السطر فقط وهو pending. */
-  uploadTransactionProof(txnId: string, proofPath: string, sha: string, bankReference: string): Promise<void>;
+  uploadTransactionProof(txnId: string, proofPath: string, sha?: string | null): Promise<void>;
   /** رابط مراجعة/عرض مستند إثبات تحويل من "transaction-proofs" (HTTPS مؤقت عبر
    *  createSignedUrl) — null إن لم يُرفع بعد أو لم يُسمح بالعرض. */
   getTransactionProofUrl(filePath: string | null, ttlSeconds?: number): Promise<string | null>;
   /** يرفع صورة الإثبات (base64) إلى نطاق "transaction-proofs" الخاص ثم يسجّل
    *  المسار عبر uploadTransactionProof — في وضع المحاكاة يعمل فورًا. */
-  storeTransactionProof(txnId: string, base64: string, mime: string | undefined, bankReference: string): Promise<void>;
+  storeTransactionProof(txnId: string, base64: string, mime?: string): Promise<void>;
   /** تسجيل مسار إثبات استلام البائع للمبلغ (كشف/صورة) + نص إقرار قانوني
    *  **موقَّع** — البائع فقط، وللحالات المحفوظة قبل العقد النهائي. */
   uploadSellerReceipt(txnId: string, receiptPath: string, ackText: string, sha?: string | null, ackSignature?: string | null): Promise<void>;
@@ -1123,7 +1028,7 @@ export interface DataService {
   /** يرفع إثبات التحويل الخارجي (base64) إلى "transaction-proofs" ثم يسجّل الإرسال. */
   storeDepositSent(txnId: string, base64: string, note?: string | null, mime?: string): Promise<void>;
   /** تحقق المشغّل (قبول أو رفض بالإثبات). */
-  verifyTransaction(txnId: string, accept: boolean, note?: string | null, checklist?: { amountMatches: boolean; referenceMatches: boolean; accountMatches: boolean }): Promise<void>;
+  verifyTransaction(txnId: string, accept: boolean, note?: string | null): Promise<void>;
   /** موافقة الدور (مشتري/بائع/محامٍ/أدمن) — عند اكتمال الأدوار → approved_for_release. */
   approveRelease(txnId: string, role: DealApprovalRole, note?: string | null): Promise<void>;
   /** الإفراج الفعلي (خارج المنصة) — الأدمن/verifier. */
@@ -1157,47 +1062,12 @@ export interface DataService {
   getOpenCancellationRequest(dealId: string): Promise<DealCancellationRequest | null>;
   /** موظف المنصة يحسم طلبًا متنازَعًا عليه: استرداد أو مصادرة. */
   decideCancellationRequest(requestId: string, outcome: "refund" | "forfeit", note?: string): Promise<void>;
-  /** كل طلبات الإلغاء المتنازعة بانتظار حسم المنصة (للوحة الإدارة). */
-  listContestedCancellations(): Promise<DealCancellationRequest[]>;
   /** سجل الصفقة الكامل — للمشغّل والمشتري. */
   dealLedger(dealId: string): Promise<FinancialDealLedgerRow[]>;
   /** كل عوامل الصفقة (للواجهة المالية). */
   listTransactionsForDeal(dealId: string): Promise<FinancialTransaction[]>;
   /** موافقات سطر معيّن — للأطراف والمشغّلين. */
   listApprovalsForTxn(txnId: string): Promise<DealApproval[]>;
-
-  // --------------------------------------------------------------------------
-  // مرحلة 12: مزايا بريميوم الست — دعم بالأولوية، فريق مكتب، تحليلات متقدمة،
-  // رابط مخصص. كلها RPC خادمية (fn_*) تفرض الباقة فعليًا؛ هذه الطبقة تمرر
-  // العقد حرفيًا ولا تستنتج الأولوية/الصلاحية من الواجهة.
-  // --------------------------------------------------------------------------
-
-  /** باقة التميز الفعّالة للحساب الحالي (fn_my_premium_tier) — null = مجاني. */
-  getMyPremiumTier(): Promise<PremiumTier | null>;
-  /** إنشاء تذكرة دعم — الأولوية وهدف الرد يُشتقان خادميًا من الباقة. */
-  createSupportTicket(input: { subject: string; body: string; category: string }): Promise<SupportTicket>;
-  /** تذاكر الحساب الحالي (fn_my_support_tickets). */
-  listMySupportTickets(): Promise<SupportTicket[]>;
-  /** خيط تذكرة: التذكرة + ردودها (لصاحبها أو الإدارة). */
-  getSupportTicketThread(ticketId: string): Promise<{ ticket: SupportTicket; replies: SupportTicketReply[] }>;
-  /** رد على تذكرة — رد الإدارة يجعلها answered ورد صاحبها يعيدها open. */
-  replySupportTicket(ticketId: string, body: string): Promise<SupportTicketReply>;
-  /** إغلاق تذكرة (صاحبها أو الإدارة). */
-  closeSupportTicket(ticketId: string): Promise<SupportTicket>;
-  /** طابور الإدارة مرتبًا خادميًا بالأولوية، مع userName لكل تذكرة. */
-  adminSupportQueue(): Promise<SupportTicket[]>;
-  /** فريق مكتب (المالك + الأعضاء). */
-  listOfficeTeam(officeId: string): Promise<OfficeTeamMember[]>;
-  /** إضافة عضو ببريده المسجل — أخطاء premium_required:/team_limit_reached:. */
-  addOfficeTeamMember(officeId: string, email: string): Promise<OfficeTeamMember>;
-  /** إزالة عضو فريق (لا المالك). */
-  removeOfficeTeamMember(officeId: string, userId: string): Promise<boolean>;
-  /** تحليلات متقدمة لآخر `days` يومًا (الافتراضي 90) — باقة مكتب مؤسسي. */
-  getOfficeAdvancedAnalytics(officeId: string, days?: number): Promise<OfficeAdvancedAnalytics>;
-  /** ضبط رابط المكتب المخصص — أخطاء slug_invalid:/slug_taken:/premium_required:. */
-  setOfficeSlug(officeId: string, slug: string): Promise<string>;
-  /** حلّ رابط مخصص إلى معرّف مكتب (fn_office_by_slug) — null إن لم يوجد. */
-  resolveOfficeSlug(slug: string): Promise<string | null>;
 }
 
 // ----------------------------------------------------------------------------
@@ -1291,87 +1161,6 @@ function applyMockTrustScore(userId: string): void {
     mockProfiles[userId].trustScore = computeMockTrustScore(userId);
   }
 }
-
-
-// ----------------------------------------------------------------------------
-// مرحلة 12 (mock): تذاكر دعم + فرق مكاتب. مرآة عقد RPC الخادمي حرفيًا.
-// باقة المكتب في mock: offices.premiumPlan إن ضُبطت ('office'|'pro')؛ والمكتب
-// المميز الفعّال بلا premiumPlan (بيانات قديمة/منحة إدارية) يُعامل 'pro'
-// افتراضيًا — لا تُمنح مزايا المؤسسي (فريق/تحليلات/رابط/دعم مخصص) إلا بباقة
-// 'office' صريحة. المحامي المميز الفعّال على حسابه = 'lawyer'، ومدير المنصة
-// يُعامل 'office' اتساقًا مع معاملته مميزًا في بقية الشاشات.
-// ----------------------------------------------------------------------------
-
-const mockSupportTickets: SupportTicket[] = [];
-const mockSupportReplies: SupportTicketReply[] = [];
-const mockOfficeTeams = new Map<string, OfficeTeamMember[]>();
-export const OFFICE_TEAM_LIMIT = 10;
-
-/** تصفير حالة مرحلة 12 في mock — للاختبارات (نمط __resetMockPartyReminders). */
-export function __resetMockPremiumFeatures(): void {
-  mockSupportTickets.length = 0;
-  mockSupportReplies.length = 0;
-  mockOfficeTeams.clear();
-}
-
-function mockPremiumActive(isPremium: boolean | undefined, premiumUntil: string | null | undefined): boolean {
-  return Boolean(isPremium && premiumUntil && new Date(premiumUntil).getTime() >= Date.now());
-}
-
-/** باقة مكتب واحد الفعّالة في mock (انظر تعليق القسم أعلاه). */
-function mockOfficePlan(office: Office): "office" | "pro" | null {
-  if (!mockPremiumActive(office.isPremium, office.premiumUntil)) return null;
-  return office.premiumPlan === "office" ? "office" : "pro";
-}
-
-function mockTierFor(userId: string): PremiumTier | null {
-  if (mockProfiles[userId]?.isAdmin) return "office";
-  let tier: PremiumTier | null = null;
-  for (const office of mockOffices) {
-    const plan = mockOfficePlan(office);
-    if (!plan) continue;
-    if (office.ownerId === userId) {
-      if (plan === "office") return "office";
-      tier = "pro";
-    } else if (plan === "office" && (mockOfficeTeams.get(office.id) ?? []).some((m) => m.userId === userId)) {
-      // عضو فريق مكتب مؤسسي يشارك لوحته وتحليلاته ودعمه المخصص.
-      return "office";
-    }
-  }
-  if (tier) return tier;
-  const me = mockProfiles[userId];
-  if (me?.isLawyer && mockPremiumActive(me.isPremium, me.premiumUntil)) return "lawyer";
-  return null;
-}
-
-/** أولوية/هدف رد التذكرة من الباقة — نفس اشتقاق الخادم. */
-function mockTicketPriority(tier: PremiumTier | null): { priority: SupportTicketPriority; slaHours: number } {
-  if (tier === "office") return { priority: "dedicated", slaHours: 4 };
-  if (tier === "pro" || tier === "lawyer") return { priority: "priority", slaHours: 12 };
-  return { priority: "standard", slaHours: 72 };
-}
-
-const OFFICE_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
-const RESERVED_OFFICE_SLUGS = new Set([
-  "admin", "premium", "support", "office", "offices", "office-tools", "api",
-  "auth", "login", "settings", "lawyers", "deals", "notifications", "aqari",
-]);
-
-function mockRequireOfficePlan(office: Office): void {
-  if (mockOfficePlan(office) !== "office") {
-    throw new Error("premium_required: هذه الميزة لباقة المكتب المؤسسي — رقِّ مكتبك أولًا");
-  }
-}
-
-/** نسخة عامة من إعلان المحاكاة: بلا موقع دقيق، بمنطقة تقريبية فقط. */
-function mockPublicListing(l: Listing): Listing {
-  const approx = l.exactLocation
-    ? { lat: Math.floor(l.exactLocation.lat / 0.02) * 0.02 + 0.01, lng: Math.floor(l.exactLocation.lng / 0.02) * 0.02 + 0.01 }
-    : null;
-  return { ...l, exactLocation: undefined, approxLocation: approx };
-}
-
-const mockContractReadAcks: { dealId: string; userId: string; role: ContractSignatureRole; contractHash: string; acknowledgedAt: string }[] = [];
 
 class MockDataService implements DataService {
   /**
@@ -1470,7 +1259,7 @@ class MockDataService implements DataService {
 
   async listFavoriteListings(userId: string): Promise<Listing[]> {
     const ids = await this.listFavoriteListingIds(userId);
-    return mockListings.filter((l) => ids.includes(l.id)).map(mockPublicListing);
+    return mockListings.filter((l) => ids.includes(l.id));
   }
 
   async listListings(): Promise<Listing[]> {
@@ -1482,30 +1271,38 @@ class MockDataService implements DataService {
       const agreement = mockExclusiveAgreements.find((a) => a.listingId === l.id);
       if (!agreement) return true; // لا يُفترض حدوثه لإعلان نشط، لكن لا نُخفي احترازيًا
       return !isAgreementExpired(agreement.endDate, now);
-    }).map(mockPublicListing);
-  }
-
-  async searchListingsPage(filters: ListingFilters, page = 0, pageSize?: number): Promise<ListingPage> {
-    const active = await this.listListings();
-    return paginateListings(active, filters, page, pageSize, (l) =>
-      Boolean(l.officeId && mockOffices.find((o) => o.id === l.officeId)?.isPremium)
-    );
+    });
   }
 
   async getListing(id: string): Promise<Listing | null> {
-    const found = mockListings.find((l) => l.id === id) ?? null;
-    if (!found) return null;
-    const pub = mockPublicListing(found);
-    pub.exactLocation = await this.getListingExactLocation(id).catch(() => null);
-    return pub;
+    return mockListings.find((l) => l.id === id) ?? null;
   }
 
-    async uploadListingImage(localUri: string, _thumbLocalUri?: string | null): Promise<string> {
-    // وضع المحاكاة: لا تخزين ولا شبكة — يُعاد المسار المحلي كما هو
-    // (نفس سلوك uploadProfileAvatar/removeListingImage في Mock).
-    // النسخة السابقة كانت منسوخة من تنفيذ Supabase وترفع فعليًا إلى
-    // Storage حتى في وضع المحاكاة، فتكسر اختبارات listingImages.
-    return localUri;
+    async uploadListingImage(localUri: string): Promise<string> {
+    const lower = (localUri || "").toLowerCase();
+    let ext = "jpg";
+    let contentType = "image/jpeg";
+    if (lower.endsWith(".png")) { ext = "png"; contentType = "image/png"; }
+    else if (lower.endsWith(".webp")) { ext = "webp"; contentType = "image/webp"; }
+    else if (lower.endsWith(".heic")) { ext = "heic"; contentType = "image/heic"; }
+    else if (lower.endsWith(".heif")) { ext = "heif"; contentType = "image/heif"; }
+    else if (lower.endsWith(".gif")) { ext = "gif"; contentType = "image/gif"; }
+    else if (lower.endsWith(".bmp")) { ext = "bmp"; contentType = "image/bmp"; }
+    const path = this.currentUserId + "/" + Date.now() + "-" + Math.random().toString(36).slice(2) + "." + ext;
+    const response = await fetch(localUri);
+    const blob = await response.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error("storage_upload_failed: empty_file");
+    }
+    if ((blob.type && blob.type.startsWith("text/")) || blob.type === "text/plain") {
+      throw new Error("storage_upload_failed: mime type text/plain is not supported");
+    }
+    const ct = (blob.type && blob.type.startsWith("image/")) ? blob.type : contentType;
+    const { error } = await supabase.storage.from("listing-images").upload(path, blob, { contentType: ct });
+    if (error) {
+      throw new Error("storage_upload_failed: " + error.message);
+    }
+    return supabase.storage.from("listing-images").getPublicUrl(path).data.publicUrl;
   }
 
   async removeListingImage(_publicUrl: string): Promise<void> {
@@ -1553,9 +1350,8 @@ class MockDataService implements DataService {
     signatureType: ContractSignatureType;
     signatureData: string;
     signerLabel: string;
-    contractHash: string;
   }): Promise<ContractSignature> {
-    // مرآة fn_guard_contract_signature (مرحلة 15: قراءة كاملة + لا استبدال).
+    // مرآة fn_guard_contract_signature (contract_signature_guard.sql).
     if (input.signatureType !== "drawing" && input.signatureType !== "typed") {
       throw new Error("نوع التوقيع غير معروف");
     }
@@ -1592,13 +1388,11 @@ class MockDataService implements DataService {
       (s) => s.dealId === input.dealId && s.role === input.role
     );
     if (existing) {
-      throw new Error("contract_signature_immutable: التوقيع المحفوظ لا يُستبدل أبدًا");
-    }
-    const ack = mockContractReadAcks.find(
-      (a) => a.dealId === input.dealId && a.role === input.role && a.userId === this.currentUserId
-    );
-    if (!ack || ack.contractHash !== input.contractHash) {
-      throw new Error("contract_read_required: اقرأ نص العقد الكامل وأقرّ بقراءته قبل التوقيع");
+      existing.signatureType = input.signatureType;
+      existing.signatureData = input.signatureData;
+      existing.signerLabel = input.signerLabel;
+      existing.createdAt = new Date().toISOString();
+      return existing;
     }
     const signature: ContractSignature = {
       id: nextId("contract_signature"),
@@ -1608,7 +1402,6 @@ class MockDataService implements DataService {
       signatureType: input.signatureType,
       signatureData: input.signatureData,
       signerLabel: input.signerLabel,
-      contractHash: input.contractHash,
       createdAt: new Date().toISOString(),
     };
     mockContractSignatures.push(signature);
@@ -1617,63 +1410,6 @@ class MockDataService implements DataService {
 
   async listContractSignatures(dealId: string): Promise<ContractSignature[]> {
     return mockContractSignatures.filter((s) => s.dealId === dealId);
-  }
-
-  async acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string> {
-    const deal = mockDeals.find((d) => d.id === dealId);
-    if (!deal || deal.stage !== "contract_generated") throw new Error("contract_stage_required");
-    const existing = mockContractReadAcks.find((a) => a.dealId === dealId && a.role === role);
-    if (existing) return existing.acknowledgedAt;
-    const ack = { dealId, userId: this.currentUserId, role, contractHash, acknowledgedAt: new Date().toISOString() };
-    mockContractReadAcks.push(ack);
-    return ack.acknowledgedAt;
-  }
-
-  async listContractReadAcks(dealId: string) {
-    return mockContractReadAcks
-      .filter((a) => a.dealId === dealId)
-      .map((a) => ({ role: a.role, contractHash: a.contractHash, acknowledgedAt: a.acknowledgedAt }));
-  }
-
-  async expireLawyerAssignment(dealId: string): Promise<number> {
-    let n = 0;
-    for (const a of mockLawyerAssignments) {
-      if (a.dealId === dealId && a.status === "pending" && a.expiresAt && new Date(a.expiresAt).getTime() <= Date.now()) {
-        a.status = "expired";
-        n++;
-      }
-    }
-    return n;
-  }
-
-  async cancelPendingTransaction(txnId: string): Promise<void> {
-    const t = mockTxns.find((x) => x.id === txnId);
-    if (!t || t.createdBy !== this.currentUserId) throw new Error("txn_cancel_creator_only");
-    if (t.status !== "pending" || t.proofPath) throw new Error("txn_cancel_state");
-    t.status = "cancelled";
-  }
-
-  async expireMyStaleTransactions(dealId: string): Promise<number> {
-    let n = 0;
-    for (const t of mockTxns) {
-      if (t.dealId === dealId && t.createdBy === this.currentUserId && t.status === "pending"
-          && t.paymentExpiresAt && new Date(t.paymentExpiresAt).getTime() < Date.now()) {
-        t.status = "expired";
-        n++;
-      }
-    }
-    return n;
-  }
-
-  async getListingExactLocation(listingId: string): Promise<{ lat: number; lng: number } | null> {
-    const listing = mockListings.find((l) => l.id === listingId);
-    if (!listing?.exactLocation) return null;
-    if (listing.ownerId === this.currentUserId) return listing.exactLocation;
-    const entitled = mockDeals.some(
-      (d) => d.listingId === listingId && d.buyerId === this.currentUserId &&
-        ["viewing_requested", "offer_submitted", "offer_accepted", "deposit_paid", "contract_generated"].includes(d.stage)
-    );
-    return entitled ? listing.exactLocation : null;
   }
 
   async listNotifications(): Promise<AppNotification[]> {
@@ -1804,7 +1540,6 @@ class MockDataService implements DataService {
       id: nextId("request"),
       status: "open",
       createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString(),
     };
     mockPropertyRequests.unshift(request);
     return request;
@@ -1821,28 +1556,6 @@ class MockDataService implements DataService {
   async closePropertyRequest(id: string): Promise<void> {
     const request = mockPropertyRequests.find((r) => r.id === id);
     if (request) request.status = "closed";
-  }
-
-  async deletePropertyRequest(id: string): Promise<void> {
-    const i = mockPropertyRequests.findIndex((r) => r.id === id);
-    if (i >= 0) mockPropertyRequests.splice(i, 1);
-  }
-
-  async listMyPropertyRequestMatches(): Promise<PropertyRequestMatch[]> {
-    const mine = mockPropertyRequests.filter((r) => r.requesterId === this.currentUserId && r.status === "open");
-    const out: PropertyRequestMatch[] = [];
-    for (const r of mine) for (const l of mockListings) {
-      if (l.status !== "active" || l.ownerId === r.requesterId || l.purpose !== r.purpose ||
-          l.propertyType !== r.propertyType || l.city.trim().toLowerCase() !== r.city.trim().toLowerCase() ||
-          (r.district && l.district.trim().toLowerCase() !== r.district.trim().toLowerCase()) ||
-          l.currency !== r.currency || (r.minBudget != null && l.price < r.minBudget) ||
-          (r.maxBudget != null && l.price > r.maxBudget) ||
-          (r.bedroomsMin != null && l.bedrooms < r.bedroomsMin) ||
-          (r.areaMinSqm != null && l.areaSqm < r.areaMinSqm)) continue;
-      out.push({ requestId: r.id, listingId: l.id, title: l.title, price: l.price,
-        currency: l.currency, city: l.city, district: l.district, matchedAt: r.createdAt });
-    }
-    return out;
   }
 
   async reportListing(input: {
@@ -2036,18 +1749,9 @@ class MockDataService implements DataService {
   }
 
   async listMessages(conversationId: string): Promise<Message[]> {
-    return (await this.listMessagesPage(conversationId)).messages;
-  }
-
-  async listMessagesPage(
-    conversationId: string,
-    options?: { limit?: number; before?: string | null }
-  ): Promise<MessagePage> {
-    return paginateMessages(
-      mockMessages.filter((m) => m.conversationId === conversationId),
-      options?.limit,
-      options?.before
-    );
+    return mockMessages
+      .filter((m) => m.conversationId === conversationId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async sendMessage(conversationId: string, senderId: string, body: string): Promise<Message> {
@@ -2153,14 +1857,12 @@ class MockDataService implements DataService {
       updatedAt: new Date().toISOString(),
     };
     if (listing.purpose === "rent") {
-      // مرحلة 13: لا تواريخ مختلقة — شروط الإيجار يدخلها المستأجر صراحة
-      // مع عرضه (setLeaseTerms)، والصفقة تُنشأ بلا تواريخ حتى ذلك الحين.
+      const leaseStart = new Date();
+      const leaseEnd = new Date();
+      leaseEnd.setUTCMonth(leaseEnd.getUTCMonth() + 12);
       deal.dealType = "rent";
-      deal.leaseStart = null;
-      deal.leaseEnd = null;
-      deal.rentMonths = null;
-      deal.depositMonths = null;
-      deal.noticeDays = null;
+      deal.leaseStart = leaseStart.toISOString().slice(0, 10);
+      deal.leaseEnd = leaseEnd.toISOString().slice(0, 10);
     } else {
       deal.dealType = "sale";
       deal.leaseStart = null;
@@ -2188,10 +1890,6 @@ class MockDataService implements DataService {
         throw new InvalidStageTransitionError(deal.stage, to);
       }
     }
-    // مرآة fn_guard_deal_type: عرض إيجار بلا شروط كاملة مرفوض خادميًا.
-    if (to === "offer_submitted" && deal.dealType === "rent" && !hasCompleteLeaseTerms(deal)) {
-      throw new Error("rent_terms_required: أدخل شروط الإيجار (البدء والمدة والتأمين والإشعار) قبل تقديم العرض");
-    }
     // نسخة المحاكاة من شرط fn_guard_deal_stage: لا بلوغ "عربون مدفوع" بلا
     // توثيق محامٍ معتمد لمستندات ملكية الإعلان — نفس القيد الذي يفرضه الخادم.
     if (to === "deposit_paid") {
@@ -2201,68 +1899,75 @@ class MockDataService implements DataService {
       if (!verified) {
         throw new Error("لا يمكن دفع العربون قبل اعتماد محامٍ لمستندات الملكية");
       }
-      // ورابط الدفع بالمرحلة: لا "عربون مدفوع" بلا مال محفوظ ومحقق فعلًا —
-      // بيع: عربون موثّق؛ إيجار: تأمين موثّق بكامله (depositMonths × الشهري)
-      // أو مقدم الشهر الأول إن كان التأمين صفرًا (مرآة بوابة الخادم مرحلة 13).
-      const verifiedSum = (kind: string) =>
-        mockTxns
-          .filter(
-            (t) =>
-              t.dealId === deal.id &&
-              t.direction === "in" &&
-              !t.isVoid &&
-              t.kind === kind &&
-              (t.status === "verified" || t.status === "approved_for_release")
-          )
-          .reduce((sum, t) => sum + t.amount, 0);
-      if (deal.dealType === "rent") {
-        const monthly = deal.offerAmount ?? 0;
-        const required =
-          (deal.depositMonths ?? 0) > 0
-            ? rentSecurityAmount(monthly, deal.depositMonths)
-            : monthly;
-        const held =
-          (deal.depositMonths ?? 0) > 0
-            ? verifiedSum("rent_security_deposit")
-            : verifiedSum("rent_advance");
-        if (!hasCompleteLeaseTerms(deal) || held < required) {
-          throw new Error("deposit_funds_missing: لا يمكن بلوغ هذه المرحلة قبل وصول تأمين الإيجار كاملًا وتوثيقه في حساب الأمانة");
-        }
-      } else if (verifiedSum("deposit") <= 0) {
+      // ورابط الدفع بالمرحلة: لا "عربون مدفوع" بلا مال عربون محفوظ ومحقق فعلًا.
+      const depositHeld = mockTxns.some(
+        (t) =>
+          t.dealId === deal.id &&
+          t.direction === "in" &&
+          !t.isVoid &&
+          t.kind === "deposit" &&
+          (t.status === "verified" || t.status === "approved_for_release")
+      );
+      if (!depositHeld) {
         throw new Error("لا يمكن بلوغ دفع العربون قبل وصول عربون وتحقيقه في حساب الأمانة");
       }
     }
-    // Mirror fn_guard_deal_stage: contract generation requires the verified deposit,
-    // not the full sale price or a seller receipt. The balance is paid after signatures.
+    // مرآة fn_guard_deal_stage: لا يُحرَّر العقد النهائي قبل أن يرفع البائع عما
+    // استلمه فعليًا إثباتًا (كشف/صورة) مع إقرار قانوني — يحمي المنصة من اتهامها
+    // بعدم إرسال الحقوق. المال المحفوظ الورود فقط (verified/approved_for_release
+    // غير المعدول) هو ما يتطلب الشهادة؛ بلا أموال محفوظة يمر الشرط تلقائيًا.
     if (to === "contract_generated") {
+      // مرآة بوابة الدور في fn_guard_deal_stage: توليد العقد النهائي للبائع أو
+      // المحامي المعيَّن على الصفقة أو إدارة المنصة. الوصول إلى هذه المرحلة
+      // يفتح أدوات payout للبائع، فالمشتري لا يصل إليها بمفرده.
       const me = mockProfiles[this.currentUserId];
       const isAssignedLawyer = mockLawyerAssignments.some(
-        (a) => a.dealId === deal.id && a.lawyerId === this.currentUserId && a.status === "accepted"
+        (a) => a.dealId === deal.id && a.lawyerId === this.currentUserId
       );
-      if (this.currentUserId !== deal.sellerId && !isAssignedLawyer && !me?.isAdmin) {
+      if (
+        this.currentUserId !== deal.sellerId &&
+        !isAssignedLawyer &&
+        !me?.isAdmin
+      ) {
         throw new InvalidStageTransitionError(deal.stage, to);
       }
-      const verifiedKindSum = (kind: string) =>
-        mockTxns
+      const heldInbound = mockTxns.some(
+        (t) =>
+          t.dealId === deal.id &&
+          t.direction === "in" &&
+          !t.isVoid &&
+          (t.status === "verified" || t.status === "approved_for_release")
+      );
+      if (heldInbound) {
+        const allCertified = mockTxns
           .filter(
             (t) =>
               t.dealId === deal.id &&
               t.direction === "in" &&
-              t.kind === kind &&
               !t.isVoid &&
               (t.status === "verified" || t.status === "approved_for_release")
           )
-          .reduce((sum, t) => sum + t.amount, 0);
-      if (deal.dealType === "rent") {
-        if (
-          (deal.depositMonths ?? 0) > 0 &&
-          verifiedKindSum("rent_security_deposit") <
-            rentSecurityAmount(deal.offerAmount ?? 0, deal.depositMonths)
-        ) {
-          throw new Error("rent_security_missing: لا يمكن إنشاء عقد الإيجار قبل التحقق من وصول التأمين كاملًا إلى حساب المنصة");
+          .every((t) => t.sellerReceiptPath && t.sellerAckAt && (t.sellerAckSignature ?? "").trim());
+        if (!allCertified) {
+          throw new Error("لا يمكن توليد العقد النهائي قبل إثبات استلام البائع للمبلغ وإقراره القانوني الموقَّع");
         }
-      } else if (verifiedKindSum("deposit") <= 0) {
-        throw new Error("لا يمكن إنشاء العقد قبل التحقق من وصول عربون المشتري إلى حساب المنصة");
+      }
+      // ومع اكتمال الدفع (بيع): لا عقد نهائي قبل اكتمال مال المشتري بالثمن المقبول.
+      if (deal.dealType === "sale") {
+        const heldCurrency = mockListings.find((l) => l.id === deal.listingId)?.currency ?? "";
+        const held = mockTxns
+          .filter(
+            (t) =>
+              t.dealId === deal.id &&
+              t.direction === "in" &&
+              !t.isVoid &&
+              (t.status === "verified" || t.status === "approved_for_release") &&
+              (heldCurrency === "" || t.currency === heldCurrency)
+          )
+          .reduce((s, t) => s + t.amount, 0);
+        if (held < (deal.offerAmount ?? 0)) {
+          throw new Error("لا يمكن توليد العقد النهائي قبل اكتمال مبلغ البيع محفوظًا ومحققًا في الأمانة");
+        }
       }
     }
     deal.stage = to;
@@ -2283,26 +1988,6 @@ class MockDataService implements DataService {
     // المشتري دومًا — وإلا يسجّل سجل الإثبات هوية خاطئة لأي انتقال ينفّذه
     // البائع (قبول عرض مثلاً)، وهذا السجل هو الدليل القانوني المفترض دقّته.
     await this.recordAuditEvent({ actorId: this.currentUserId, type: to, metadata: { dealId, offerAmount } });
-    return deal;
-  }
-
-  async setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal> {
-    // مرآة fn_deal_set_lease_terms: المستأجر وحده، قبل تقديم العرض فقط.
-    const deal = mockDeals.find((d) => d.id === dealId);
-    if (!deal) throw new Error("rent_no_deal: الصفقة غير موجودة");
-    if (deal.dealType !== "rent") throw new Error("rent_terms_sale_deal: شروط الإيجار لصفقات الإيجار فقط");
-    if (this.currentUserId !== deal.buyerId) throw new Error("rent_terms_wrong_role: المستأجر وحده يحدد شروط إيجاره");
-    if (!["browsing", "interested", "viewing_requested", "offer_rejected"].includes(deal.stage)) {
-      throw new Error("rent_terms_locked: شروط الإيجار تُحدد مع العرض وتُقفل بعد تقديمه");
-    }
-    const invalid = validateLeaseTerms(terms, new Date().toISOString().slice(0, 10));
-    if (invalid) throw new Error(`${invalid}: شروط إيجار غير صالحة`);
-    deal.leaseStart = terms.leaseStart;
-    deal.leaseEnd = leaseEndDate(terms.leaseStart, terms.rentMonths);
-    deal.rentMonths = terms.rentMonths;
-    deal.depositMonths = terms.depositMonths;
-    deal.noticeDays = terms.noticeDays;
-    deal.updatedAt = new Date().toISOString();
     return deal;
   }
 
@@ -2793,25 +2478,11 @@ class MockDataService implements DataService {
       throw new Error("escrow_already_disbursed: هذه الصفقة وُزِّعت من قبل مرة واحدة");
     }
     const profile = mockProfiles[this.currentUserId];
-    const services = await this.myStaffServices();
-    if (!profile?.isAdmin && !services.includes("financial")) {
-      throw new Error("escrow_wrong_role: إعداد توزيع المستحقات متاح لموظف المالية أو مدير المنصة فقط");
+    if (!profile?.isAdmin && this.currentUserId !== deal.sellerId) {
+      throw new Error("escrow_wrong_role: البائع (أو مدير المنصة) فقط يفتح توزيع الضمان");
     }
     if (mockEscrowDisbursements.some((e) => e.dealId === dealId)) {
       throw new Error("توزيع هذه الصفقة سبق تسجيله (لا توزيع مرتين)");
-    }
-    const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
-    const hasSignature = (role: "buyer" | "seller" | "lawyer", signerId: string) =>
-      mockContractSignatures.some((s) => s.dealId === dealId && s.role === role && s.signerId === signerId);
-    if (
-      !hasSignature("buyer", deal.buyerId) ||
-      !hasSignature("seller", deal.sellerId) ||
-      (lawyer != null && !hasSignature("lawyer", lawyer.lawyerId))
-    ) {
-      throw new Error("contract_signatures_incomplete: يجب اكتمال توقيعات المشتري والبائع والمحامي المعيّن قبل إعداد التوزيع");
-    }
-    if (deal.disputeReason && !deal.disputeResolvedAt) {
-      throw new Error("escrow_disputed: لا يمكن إعداد التوزيع أثناء وجود نزاع");
     }
     // مرآة مطابقة الأموال (Reconciliation): لا توزيع قبل وصول مال المشتري وتوثيقه.
     const disbursementCurrency = mockListings.find((l) => l.id === deal.listingId)?.currency ?? "";
@@ -2825,20 +2496,15 @@ class MockDataService implements DataService {
           (disbursementCurrency === "" || t.currency === disbursementCurrency),
       )
       .reduce((s, t) => s + t.amount, 0);
-    // المطلوب احتجازه: بيع = كامل الثمن؛ إيجار = التأمين + الشهر الأول.
-    const requiredHeld =
-      deal.dealType === "rent"
-        ? rentRequiredHeld(deal.offerAmount, deal.depositMonths)
-        : deal.offerAmount;
-    if (heldInbound < requiredHeld) {
+    if (heldInbound < deal.offerAmount) {
       throw new Error(
-        `escrow_unmatched_funds: المحفوظ ${heldInbound} أقل من المطلوب ${requiredHeld} (يجب وصول مال المشتري وتوثيقه قبل التوزيع)`,
+        `escrow_unmatched_funds: المحفوظ ${heldInbound} أقل من سعر العرض (يجب وصول مال المشتري وتوثيقه قبل التوزيع)`,
       );
     }
-    // مرآة escrow_surplus: المال المحفوظ لا يجوز أن يتجاوز المطلوب.
-    if (heldInbound > requiredHeld) {
+    // مرآة escrow_surplus: المال المحفوظ لا يجوز أن يتجاوز سعر العرض المقبول.
+    if (heldInbound > deal.offerAmount) {
       throw new Error(
-        `escrow_surplus: المحفوظ ${heldInbound} يتجاوز المطلوب ${requiredHeld} (استردَّ الفائض قبل التوزيع)`,
+        `escrow_surplus: المحفوظ ${heldInbound} يتجاوز سعر العرض المقبول ${deal.offerAmount} (استردَّ الفائض قبل التوزيع)`,
       );
     }
     const agreement = mockExclusiveAgreements.find((a) => a.listingId === deal.listingId);
@@ -2847,19 +2513,12 @@ class MockDataService implements DataService {
     }
     // مرآة escrow_guard: الأتعاب من التعيين المقبول النشط حاليًا (الأحدث)؛
     // صفوف الرفض/المحامين السابقين لا تُحتسب.
-    const split =
-      deal.dealType === "rent"
-        ? splitRentEscrowDisbursement({
-            monthlyRent: deal.offerAmount,
-            depositMonths: deal.depositMonths ?? 0,
-            commissionPercent: agreement.commissionPercent,
-            lawyerFeePercent: lawyer?.feePercent ?? 0,
-          })
-        : splitEscrowDisbursement({
-            salePrice: deal.offerAmount,
-            commissionPercent: agreement.commissionPercent,
-            lawyerFeePercent: lawyer?.feePercent ?? 0,
-          });
+    const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
+    const split = splitEscrowDisbursement({
+      salePrice: deal.offerAmount,
+      commissionPercent: agreement.commissionPercent,
+      lawyerFeePercent: lawyer?.feePercent ?? 0,
+    });
     const now = new Date().toISOString();
     const disbursement: EscrowDisbursement = {
       id: nextId("escrow"),
@@ -2870,12 +2529,11 @@ class MockDataService implements DataService {
       lawyerFeePercent: lawyer?.feePercent ?? 0,
       lawyerFeeAmount: split.lawyerFeeAmount,
       sellerNetAmount: split.sellerNetAmount,
-      disbursedAt: null,
+      disbursedAt: now,
       createdAt: now,
     };
     mockEscrowDisbursements.push(disbursement);
-    // إنشاء سجل التوزيع لا يعني أن التحويل البنكي تم؛ تبقى الحالة hold
-    // حتى يرفع المشغّل إيصالات التحويل ويؤكد كل مستفيد الاستلام.
+    deal.escrowStatus = "disbursed";
     return disbursement;
   }
 
@@ -2894,9 +2552,8 @@ class MockDataService implements DataService {
     if (!proofPath || !proofPath.trim()) {
       throw new Error("payout_proof_required: attach the outgoing transfer proof");
     }
-    const services = await this.myStaffServices();
-    if (mockProfiles[this.currentUserId]?.isAdmin !== true && !services.includes("financial")) {
-      throw new Error("payout_staff_only: only designated financial staff may record an outgoing transfer");
+    if (mockProfiles[this.currentUserId]?.isAdmin !== true) {
+      throw new Error("payout_staff_only: only platform staff may record an outgoing transfer");
     }
     if (deal.stage !== "contract_generated") {
       throw new Error(`payout_stage_locked: outgoing transfers are only recorded after contract_generated`);
@@ -2907,44 +2564,27 @@ class MockDataService implements DataService {
     if (payee === "lawyer" && !mockLawyerAssignments.some((a) => a.dealId === dealId && a.status === "accepted")) {
       throw new Error(`payout_no_lawyer: no accepted lawyer assigned to deal ${dealId}`);
     }
-    if (deal.escrowStatus === "disbursed") {
-      throw new Error("payout_already_completed: all required recipients have confirmed receipt");
-    }
-    const hasSignature = (role: "buyer" | "seller" | "lawyer", signerId: string) =>
-      mockContractSignatures.some((s) => s.dealId === dealId && s.role === role && s.signerId === signerId);
-    const acceptedLawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
-    if (
-      !hasSignature("buyer", deal.buyerId) ||
-      !hasSignature("seller", deal.sellerId) ||
-      (acceptedLawyer != null && !hasSignature("lawyer", acceptedLawyer.lawyerId))
-    ) {
-      throw new Error("contract_signatures_incomplete: all required contract signatures are needed before payout");
-    }
+    let amount: number | null = null;
     const dist = mockEscrowDisbursements.find((e) => e.dealId === dealId);
-    if (!dist) {
-      throw new Error("payout_distribution_required: create the server-calculated distribution before recording a bank transfer");
-    }
-    const amount = payee === "seller" ? dist.sellerNetAmount : dist.lawyerFeeAmount;
-    if (amount == null || amount <= 0) {
-      throw new Error("payout_amount_invalid: no positive amount is due to this payee");
-    }
-    const currency = mockListings.find((l) => l.id === deal.listingId)?.currency ?? "";
-    const heldInbound = mockTxns
-      .filter((t) =>
-        t.dealId === dealId &&
-        t.direction === "in" &&
-        !t.isVoid &&
-        (t.status === "verified" || t.status === "approved_for_release") &&
-        (currency === "" || t.currency === currency)
-      )
-      .reduce((sum, t) => sum + t.amount, 0);
-    if (heldInbound !== dist.salePrice) {
-      throw new Error("payout_funds_mismatch: verified inbound funds must exactly match the distribution sale price");
+    if (dist) {
+      amount = payee === "seller" ? dist.sellerNetAmount : dist.lawyerFeeAmount;
+    } else {
+      if (!deal.offerAmount || deal.offerAmount <= 0) {
+        throw new Error(`payout_no_amount: deal ${dealId} has no offer_amount`);
+      }
+      const agreement = mockExclusiveAgreements.find((a) => a.listingId === deal.listingId);
+      if (!agreement) {
+        throw new Error(`payout_no_agreement: deal ${dealId} has no exclusive agreement (commission undefined)`);
+      }
+      const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
+      const split = splitEscrowDisbursement({
+        salePrice: deal.offerAmount,
+        commissionPercent: agreement.commissionPercent,
+        lawyerFeePercent: lawyer?.feePercent ?? 0,
+      });
+      amount = payee === "seller" ? split.sellerNetAmount : split.lawyerFeeAmount;
     }
     const existing = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === payee);
-    if (existing?.receivedAt && existing.receivedVersion === existing.version) {
-      throw new Error("payout_already_received: a confirmed payout cannot be recorded again");
-    }
     const now = new Date().toISOString();
     if (existing) {
       // استبدال الإيصال = إصدار جديد: أرشِف الإصدار السابق بإقراره، ثم ارفع
@@ -2999,11 +2639,8 @@ class MockDataService implements DataService {
 
   async confirmPayoutReceipt(dealId: string, payee: PayoutPayee): Promise<void> {
     const row = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === payee);
-    if (!row || !row.sentAt || !row.proofPath) {
-      throw new Error("payout_not_sent: the operator must record a proven transfer before receipt can be confirmed");
-    }
-    if (!mockEscrowDisbursements.some((d) => d.dealId === dealId)) {
-      throw new Error("payout_distribution_required: the server-calculated distribution must exist before receipt can be confirmed");
+    if (!row || !row.sentAt) {
+      throw new Error("payout_not_sent: the operator must record the transfer before receipt can be confirmed");
     }
     if (row.receivedAt && row.receivedVersion === row.version) {
       throw new Error("payout_already_received: receipt already confirmed for this version");
@@ -3021,16 +2658,6 @@ class MockDataService implements DataService {
     row.receivedBy = this.currentUserId;
     row.receivedVersion = row.version;
     row.updatedAt = row.receivedAt;
-    const deal = mockDeals.find((d) => d.id === dealId);
-    const dist = mockEscrowDisbursements.find((d) => d.dealId === dealId);
-    const sellerReceipt = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === "seller");
-    const lawyerReceipt = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === "lawyer");
-    const sellerDone = Boolean(sellerReceipt?.sentAt && sellerReceipt.proofPath && sellerReceipt.receivedAt && sellerReceipt.receivedVersion === sellerReceipt.version);
-    const lawyerDone = !dist || dist.lawyerFeeAmount <= 0 || Boolean(lawyerReceipt?.sentAt && lawyerReceipt.proofPath && lawyerReceipt.receivedAt && lawyerReceipt.receivedVersion === lawyerReceipt.version);
-    if (deal && dist && sellerDone && lawyerDone) {
-      dist.disbursedAt = dist.disbursedAt ?? new Date().toISOString();
-      deal.escrowStatus = "disbursed";
-    }
   }
 
   async resendPayoutNotification(dealId: string, payee: PayoutPayee): Promise<void> {
@@ -3776,11 +3403,6 @@ class MockDataService implements DataService {
       if (office) {
         office.isPremium = true;
         office.premiumUntil = premiumUntil;
-        office.premiumPlan = request.planId === "office" ? "office" : "pro";
-      }
-      if (request.planId === "lawyer" && mockProfiles[request.requesterId]) {
-        mockProfiles[request.requesterId].isPremium = true;
-        mockProfiles[request.requesterId].premiumUntil = premiumUntil;
       }
       for (const l of mockListings) {
         if (l.officeId === request.officeId && l.status === "active") {
@@ -3836,7 +3458,6 @@ class MockDataService implements DataService {
     const premiumUntil = new Date(base.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
     office.isPremium = true;
     office.premiumUntil = premiumUntil;
-    office.premiumPlan = planId;
     for (const l of mockListings) {
       if (l.officeId === office.id && l.status === "active") {
         l.featuredUntil = premiumUntil;
@@ -3886,244 +3507,6 @@ class MockDataService implements DataService {
     return { ...me };
   }
 
-  // ── مرحلة 12: مزايا بريميوم الست (mock — مرآة عقد RPC) ──
-
-  async getMyPremiumTier(): Promise<PremiumTier | null> {
-    return mockTierFor(this.currentUserId);
-  }
-
-  async createSupportTicket(input: { subject: string; body: string; category: string }): Promise<SupportTicket> {
-    const subject = input.subject.trim();
-    const body = input.body.trim();
-    if (!subject || !body) throw new Error("ticket_invalid: اكتب موضوع التذكرة وتفاصيلها أولًا");
-    const tier = mockTierFor(this.currentUserId);
-    const { priority, slaHours } = mockTicketPriority(tier);
-    const now = new Date().toISOString();
-    const ticket: SupportTicket = {
-      id: nextId("support_ticket"),
-      userId: this.currentUserId,
-      subject,
-      body,
-      category: input.category?.trim() || "general",
-      priority,
-      tier,
-      status: "open",
-      slaHours,
-      createdAt: now,
-      updatedAt: now,
-    };
-    mockSupportTickets.push(ticket);
-    return { ...ticket };
-  }
-
-  async listMySupportTickets(): Promise<SupportTicket[]> {
-    return mockSupportTickets
-      .filter((t) => t.userId === this.currentUserId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((t) => ({ ...t }));
-  }
-
-  private mockTicketOrThrow(ticketId: string): SupportTicket {
-    const ticket = mockSupportTickets.find((t) => t.id === ticketId);
-    if (!ticket) throw new Error("ticket_not_found: التذكرة غير موجودة");
-    if (ticket.userId !== this.currentUserId && !mockProfiles[this.currentUserId]?.isAdmin) {
-      throw new Error("ticket_forbidden: لا تملك صلاحية عرض هذه التذكرة");
-    }
-    return ticket;
-  }
-
-  async getSupportTicketThread(
-    ticketId: string
-  ): Promise<{ ticket: SupportTicket; replies: SupportTicketReply[] }> {
-    const ticket = this.mockTicketOrThrow(ticketId);
-    return {
-      ticket: { ...ticket },
-      replies: mockSupportReplies
-        .filter((r) => r.ticketId === ticketId)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .map((r) => ({ ...r })),
-    };
-  }
-
-  async replySupportTicket(ticketId: string, body: string): Promise<SupportTicketReply> {
-    const ticket = this.mockTicketOrThrow(ticketId);
-    const text = body.trim();
-    if (!text) throw new Error("ticket_invalid: اكتب نص الرد أولًا");
-    if (ticket.status === "closed") throw new Error("ticket_closed: هذه التذكرة مغلقة — افتح تذكرة جديدة للمتابعة");
-    const isAdmin = Boolean(mockProfiles[this.currentUserId]?.isAdmin) && ticket.userId !== this.currentUserId;
-    const reply: SupportTicketReply = {
-      id: nextId("support_reply"),
-      ticketId,
-      authorId: this.currentUserId,
-      isAdmin,
-      body: text,
-      createdAt: new Date().toISOString(),
-    };
-    mockSupportReplies.push(reply);
-    ticket.status = isAdmin ? "answered" : "open";
-    ticket.updatedAt = reply.createdAt;
-    return { ...reply };
-  }
-
-  async closeSupportTicket(ticketId: string): Promise<SupportTicket> {
-    const ticket = this.mockTicketOrThrow(ticketId);
-    ticket.status = "closed";
-    ticket.updatedAt = new Date().toISOString();
-    return { ...ticket };
-  }
-
-  async adminSupportQueue(): Promise<SupportTicket[]> {
-    if (!mockProfiles[this.currentUserId]?.isAdmin) {
-      throw new Error("support_admin_locked: طابور الدعم متاح لإدارة المنصة فقط");
-    }
-    const rank: Record<SupportTicketPriority, number> = { dedicated: 0, priority: 1, standard: 2 };
-    return mockSupportTickets
-      .filter((t) => t.status !== "closed")
-      .sort((a, b) => rank[a.priority] - rank[b.priority] || a.createdAt.localeCompare(b.createdAt))
-      .map((t) => ({ ...t, userName: mockProfiles[t.userId]?.fullName ?? null }));
-  }
-
-  private mockOfficeOrThrow(officeId: string): Office {
-    const office = mockOffices.find((o) => o.id === officeId);
-    if (!office) throw new Error("office_not_found: المكتب غير موجود");
-    return office;
-  }
-
-  private mockIsOfficeTeamMember(officeId: string, userId: string): boolean {
-    return (mockOfficeTeams.get(officeId) ?? []).some((m) => m.userId === userId);
-  }
-
-  async listOfficeTeam(officeId: string): Promise<OfficeTeamMember[]> {
-    const office = this.mockOfficeOrThrow(officeId);
-    const me = this.currentUserId;
-    if (office.ownerId !== me && !this.mockIsOfficeTeamMember(officeId, me) && !mockProfiles[me]?.isAdmin) {
-      throw new Error("team_forbidden: فريق المكتب متاح لمالكه وأعضائه فقط");
-    }
-    const owner: OfficeTeamMember = {
-      userId: office.ownerId,
-      fullName: mockProfiles[office.ownerId]?.fullName ?? office.name,
-      role: "owner",
-      joinedAt: office.createdAt,
-    };
-    return [owner, ...(mockOfficeTeams.get(officeId) ?? []).map((m) => ({ ...m }))];
-  }
-
-  async addOfficeTeamMember(officeId: string, email: string): Promise<OfficeTeamMember> {
-    const office = this.mockOfficeOrThrow(officeId);
-    if (office.ownerId !== this.currentUserId && !mockProfiles[this.currentUserId]?.isAdmin) {
-      throw new Error("team_forbidden: إدارة الفريق متاحة لمالك المكتب فقط");
-    }
-    mockRequireOfficePlan(office);
-    const normalized = email.trim().toLowerCase();
-    const targetId =
-      Object.keys(MOCK_USER_EMAILS).find((id) => MOCK_USER_EMAILS[id]?.toLowerCase() === normalized) ??
-      Object.values(mockProfiles).find((p) => p.email?.toLowerCase() === normalized)?.id;
-    if (!targetId || !mockProfiles[targetId]) {
-      throw new Error("user_not_found: لا يوجد حساب مسجل في عقاري بهذا البريد");
-    }
-    const members = mockOfficeTeams.get(officeId) ?? [];
-    if (targetId === office.ownerId || members.some((m) => m.userId === targetId)) {
-      throw new Error("team_member_exists: هذا الحساب ضمن فريق المكتب أصلًا");
-    }
-    // السقف 10 حسابات إجمالًا بما فيها المالك.
-    if (members.length + 1 >= OFFICE_TEAM_LIMIT) {
-      throw new Error(`team_limit_reached: بلغ فريق مكتبك حد ${OFFICE_TEAM_LIMIT} حسابات`);
-    }
-    const member: OfficeTeamMember = {
-      userId: targetId,
-      fullName: mockProfiles[targetId].fullName,
-      role: "member",
-      joinedAt: new Date().toISOString(),
-    };
-    members.push(member);
-    mockOfficeTeams.set(officeId, members);
-    return { ...member };
-  }
-
-  async removeOfficeTeamMember(officeId: string, userId: string): Promise<boolean> {
-    const office = this.mockOfficeOrThrow(officeId);
-    if (office.ownerId !== this.currentUserId && !mockProfiles[this.currentUserId]?.isAdmin) {
-      throw new Error("team_forbidden: إدارة الفريق متاحة لمالك المكتب فقط");
-    }
-    if (userId === office.ownerId) throw new Error("team_owner_locked: لا يمكن إزالة مالك المكتب من فريقه");
-    const members = mockOfficeTeams.get(officeId) ?? [];
-    const next = members.filter((m) => m.userId !== userId);
-    mockOfficeTeams.set(officeId, next);
-    return next.length !== members.length;
-  }
-
-  async getOfficeAdvancedAnalytics(officeId: string, days = 90): Promise<OfficeAdvancedAnalytics> {
-    const office = this.mockOfficeOrThrow(officeId);
-    const me = this.currentUserId;
-    if (office.ownerId !== me && !this.mockIsOfficeTeamMember(officeId, me) && !mockProfiles[me]?.isAdmin) {
-      throw new Error("analytics_forbidden: تحليلات المكتب متاحة لمالكه وفريقه فقط");
-    }
-    mockRequireOfficePlan(office);
-    const span = Math.max(1, Math.min(365, Math.floor(days) || 90));
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - (span - 1));
-    const listings = mockListings.filter((l) => l.officeId === officeId);
-    const rows = listings.map((l) => {
-      const views = mockListingViews.filter(
-        (v) => v.listingId === l.id && new Date(v.viewedAt).getTime() >= start.getTime()
-      ).length;
-      const favorites = [...mockFavorites].filter((k) => k.endsWith(`:${l.id}`)).length;
-      const conversations = mockConversations.filter(
-        (c) => c.listingId === l.id && new Date(c.createdAt).getTime() >= start.getTime()
-      ).length;
-      const deals = mockDeals.filter((d) => d.listingId === l.id).length;
-      return { listingId: l.id, title: l.title, views, favorites, conversations, deals };
-    });
-    const daily: { date: string; views: number }[] = [];
-    for (let i = 0; i < span; i++) {
-      const day = new Date(start);
-      day.setDate(start.getDate() + i);
-      const key = day.toISOString().slice(0, 10);
-      const ids = new Set(listings.map((l) => l.id));
-      daily.push({
-        date: key,
-        views: mockListingViews.filter((v) => ids.has(v.listingId) && v.viewedAt.slice(0, 10) === key).length,
-      });
-    }
-    const totalConversations = rows.reduce((s, r) => s + r.conversations, 0);
-    const totalDeals = rows.reduce((s, r) => s + r.deals, 0);
-    const totalViews = rows.reduce((s, r) => s + r.views, 0);
-    return {
-      days: span,
-      totalViews,
-      totalFavorites: rows.reduce((s, r) => s + r.favorites, 0),
-      totalConversations,
-      totalDeals,
-      // نفس تعريف الخادم: محادثات/مشاهدات كنسبة مئوية.
-      conversionRate: totalViews > 0 ? Math.round((totalConversations / totalViews) * 10000) / 100 : 0,
-      daily,
-      listings: rows.sort((a, b) => b.views - a.views),
-    };
-  }
-
-  async setOfficeSlug(officeId: string, slug: string): Promise<string> {
-    const office = this.mockOfficeOrThrow(officeId);
-    if (office.ownerId !== this.currentUserId && !mockProfiles[this.currentUserId]?.isAdmin) {
-      throw new Error("slug_forbidden: ضبط رابط المكتب متاح لمالكه فقط");
-    }
-    mockRequireOfficePlan(office);
-    const normalized = slug.trim().toLowerCase();
-    if (!OFFICE_SLUG_RE.test(normalized) || normalized.includes("--") || RESERVED_OFFICE_SLUGS.has(normalized)) {
-      throw new Error("slug_invalid: الرابط حروف إنجليزية صغيرة وأرقام وشرطات مفردة، من 3 إلى 32 حرفًا");
-    }
-    if (mockOffices.some((o) => o.id !== officeId && o.slug?.toLowerCase() === normalized)) {
-      throw new Error("slug_taken: هذا الرابط مستخدم لمكتب آخر — جرّب رابطًا مختلفًا");
-    }
-    office.slug = normalized;
-    return normalized;
-  }
-
-  async resolveOfficeSlug(slug: string): Promise<string | null> {
-    const normalized = slug.trim().toLowerCase();
-    return mockOffices.find((o) => o.slug?.toLowerCase() === normalized)?.id ?? null;
-  }
-
   async listAllListingsForAdmin(): Promise<Listing[]> {
     return [...mockListings];
   }
@@ -4155,7 +3538,7 @@ class MockDataService implements DataService {
   async getOfficePremiumMap(): Promise<Record<string, boolean>> {
     const offices = (await this.listAllOffices()).filter((o) => !o.isHidden);
     const map: Record<string, boolean> = {};
-    for (const o of offices) map[o.id] = o.isPremium && (!o.premiumUntil || new Date(o.premiumUntil).getTime() > Date.now());
+    for (const o of offices) map[o.id] = o.isPremium;
     return map;
   }
 
@@ -4230,18 +3613,6 @@ class MockDataService implements DataService {
     sha256?: string | null;
     sizeBytes?: number;
   }): Promise<string> {
-    // مرآة fn_register_property_document: نوع وامتداد وحجم ضمن القائمة فقط.
-    const mime = (input.mime ?? "").toLowerCase();
-    const ext = (input.fileName.split(".").pop() ?? "").toLowerCase();
-    const extOk =
-      (mime === "application/pdf" && ext === "pdf") ||
-      (mime === "image/jpeg" && ["jpg", "jpeg", "jfif"].includes(ext)) ||
-      (mime === "image/png" && ext === "png") ||
-      (mime === "image/webp" && ext === "webp") ||
-      (mime === "image/heic" && ext === "heic") ||
-      (mime === "image/heif" && ext === "heif");
-    if (!extOk) throw new Error("doc_file_type_forbidden: only PDF/JPEG/PNG/WebP/HEIC/HEIF documents are accepted");
-    if ((input.sizeBytes ?? 0) > 10 * 1024 * 1024) throw new Error("doc_file_too_large: document exceeds the 10MB limit");
     const id = nextId("doc");
     mockDocuments.push({
       id,
@@ -4302,29 +3673,13 @@ class MockDataService implements DataService {
     doc.dealId = dealId;
   }
 
-  /** مرآة fn_user_may_view_document (المرحلة 14): مالك/مدير/طرف صفقة
-   *  مقبولة العرض فأعلى على الإعلان أو مرتبطة بالمستند/محامٍ مكلَّف مقبول. */
-  private mockMayViewDocument(doc: PropertyDocument): boolean {
-    const me = this.currentUserId;
-    if (doc.ownerId === me || mockProfiles[me]?.isAdmin) return true;
-    const party = (d: (typeof mockDeals)[number]) => d.buyerId === me || d.sellerId === me;
-    if (doc.dealId && mockDeals.some((d) => d.id === doc.dealId && party(d) && d.stage !== "cancelled")) return true;
-    if (mockDeals.some((d) =>
-      d.listingId === doc.listingId && party(d) &&
-      ["offer_accepted", "deposit_paid", "contract_generated"].includes(d.stage))) return true;
-    return mockLawyerAssignments.some((la) =>
-      la.lawyerId === me && la.status === "accepted" &&
-      mockDeals.some((d) => d.id === la.dealId && d.listingId === doc.listingId));
-  }
-
   async myViewableDocuments(): Promise<PropertyDocument[]> {
-    return mockDocuments.filter((d) => this.mockMayViewDocument(d));
+    return [...mockDocuments];
   }
 
   async startDocumentView(docId: string, ttlSeconds = 600): Promise<DocumentViewSession> {
     const doc = mockDocuments.find((d) => d.id === docId);
     if (!doc) throw new Error("doc_not_found");
-    if (!this.mockMayViewDocument(doc)) throw new Error("doc_forbidden: you are not entitled to view this document");
     const id = nextId("vsess");
     const me = mockProfiles[this.currentUserId];
     const session: DocumentViewSession = {
@@ -4860,30 +4215,17 @@ const num = input.idNumber.trim();
       }
     }
     if (deal.dealType === "rent" && (input.kind === "rent_security_deposit" || input.kind === "rent_advance")) {
-      // مرحلة 13: offerAmount أجرة شهرية؛ التأمين سقفه depositMonths × الشهري
-      // (لا 10%)، والمقدم الشهر الأول فقط، والإجمالي التأمين + الشهر الأول.
       if (!deal.offerAmount || deal.offerAmount <= 0) {
         throw new Error("txn_no_offer_amount: لا يمكن تسجيل دفع إيجار قبل مبلغ عرض مقبول");
       }
-      if (!hasCompleteLeaseTerms(deal)) {
-        throw new Error("rent_terms_missing: لا شروط إيجار متفق عليها بعد");
+      if (input.kind === "rent_security_deposit" && input.amount > Math.round(deal.offerAmount * 0.1 * 100) / 100) {
+        throw new Error(`txn_deposit_ratio: الوديعة الإيجارية ${input.amount} تتجاوز سقف 10% من مبلغ العرض ${deal.offerAmount}`);
       }
-      const activeSum = (kind?: string) =>
-        mockTxns
-          .filter((t) => t.dealId === input.dealId && t.direction === "in" && !t.isVoid && t.status !== "rejected" && t.status !== "refunded" && t.currency === dealCurrency && (kind == null || t.kind === kind))
-          .reduce((sum, t) => sum + t.amount, 0);
-      if (input.kind === "rent_security_deposit") {
-        const cap = rentSecurityAmount(deal.offerAmount, deal.depositMonths);
-        if (cap <= 0 || input.amount > cap) {
-          throw new Error(`txn_deposit_ratio: تأمين الإيجار ${input.amount} يتجاوز السقف المتفق عليه ${cap} (${deal.depositMonths ?? 0} شهر × الأجرة الشهرية)`);
-        }
-      }
-      if (input.kind === "rent_advance" && activeSum("rent_advance") + input.amount > deal.offerAmount) {
-        throw new Error(`txn_overpay: مقدم الإيجار يتجاوز أجرة الشهر الأول ${deal.offerAmount}`);
-      }
-      const requiredHeld = rentRequiredHeld(deal.offerAmount, deal.depositMonths);
-      if (activeSum() + input.amount > requiredHeld) {
-        throw new Error(`txn_overpay: الدفع ${activeSum() + input.amount} يتجاوز التأمين + الشهر الأول ${requiredHeld}`);
+      const held = mockTxns
+        .filter((t) => t.dealId === input.dealId && t.direction === "in" && !t.isVoid && t.status !== "rejected" && t.status !== "refunded" && t.currency === dealCurrency)
+        .reduce((s, t) => s + t.amount, 0);
+      if (held + input.amount > deal.offerAmount) {
+        throw new Error(`txn_overpay: الدفع ${held + input.amount} يتجاوز مبلغ العرض ${deal.offerAmount}`);
       }
     }
     const id = nextId("txn");
@@ -4891,10 +4233,6 @@ const num = input.idNumber.trim();
       id,
       dealId: input.dealId,
       txnRef: `TXN-MOCK-${id}`,
-      paymentReference: `AQ${String(mockTxns.length + 1).padStart(8, "0")}`,
-      paymentExpiresAt: input.direction === "in" ? new Date(Date.now() + 72 * 3600_000).toISOString() : null,
-      bankReference: null,
-      provider: "manual_bank_transfer",
       kind: input.kind,
       direction: input.direction,
       amount: input.amount,
@@ -4930,22 +4268,11 @@ const num = input.idNumber.trim();
     return id;
   }
 
-  async uploadTransactionProof(txnId: string, proofPath: string, sha: string, bankReference: string): Promise<void> {
+  async uploadTransactionProof(txnId: string, proofPath: string, sha?: string | null): Promise<void> {
     const t = mockTxns.find((x) => x.id === txnId);
     if (!t) throw new Error("txn_no_txn");
-    if (!/^[0-9a-f]{64}$/.test(sha ?? "")) throw new Error("txn_proof_sha_required");
-    const bankRef = normalizeBankReference(bankReference);
-    if (!bankRef) throw new Error("txn_bank_reference_required");
-    if (t.status === "pending" && t.paymentExpiresAt && new Date(t.paymentExpiresAt).getTime() < Date.now()) {
-      t.status = "expired";
-      throw new Error("txn_payment_expired");
-    }
-    if (mockTxns.some((x) => x.id !== txnId && !x.isVoid && x.status !== "rejected" && (x.proofSha256 === sha || x.bankReference === bankRef))) {
-      throw new Error("txn_proof_duplicate");
-    }
     t.proofPath = proofPath;
-    t.proofSha256 = sha;
-    t.bankReference = bankRef;
+    t.proofSha256 = sha ?? null;
     t.status = "proof_uploaded";
   }
 
@@ -4958,24 +4285,20 @@ const num = input.idNumber.trim();
     return `mock://proof/${t.id}`;
   }
 
-  async storeTransactionProof(txnId: string, base64: string, _mime: string | undefined, bankReference: string): Promise<void> {
+  async storeTransactionProof(txnId: string, base64: string, _mime = "image/jpeg"): Promise<void> {
     const path = `mock-proof/${txnId}.jpg`;
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    await this.uploadTransactionProof(txnId, path, sha256Hex(bytes), bankReference);
+    await this.uploadTransactionProof(txnId, path);
   }
 
-  async verifyTransaction(txnId: string, accept: boolean, note?: string | null, checklist?: { amountMatches: boolean; referenceMatches: boolean; accountMatches: boolean }): Promise<void> {
+  async verifyTransaction(txnId: string, accept: boolean, note?: string | null): Promise<void> {
     const t = mockTxns.find((x) => x.id === txnId);
     if (!t) throw new Error("txn_no_txn");
     if (accept) {
-      if (!t.proofPath || !t.proofSha256 || !t.bankReference) throw new Error("txn_proof_required");
-      if (!checklist || !verificationChecklistComplete(checklist)) throw new Error("txn_verify_checklist");
       t.status = "verified";
       t.verifiedBy = this.currentUserId;
       t.verifiedAt = new Date().toISOString();
       t.verifiedNote = note ?? null;
     } else {
-      if (!note?.trim()) throw new Error("txn_reject_reason_required");
       t.status = "rejected";
       t.rejectedBy = this.currentUserId;
       t.rejectedAt = new Date().toISOString();
@@ -5076,16 +4399,48 @@ const num = input.idNumber.trim();
     t.sellerAckAt = new Date().toISOString();
   }
 
-  async storeSellerReceipt(_txnId: string, _base64: string, _ackText: string, _mime = "image/jpeg", _ackSignature?: string | null): Promise<void> {
-    throw new Error("seller_receipt_legacy_disabled: seller receipt before the signed-contract payout is disabled; use payout receipt confirmation after transfer");
+  async storeSellerReceipt(txnId: string, base64: string, ackText: string, _mime = "image/jpeg", ackSignature?: string | null): Promise<void> {
+    const path = `mock-receipt/${txnId}.jpg`;
+    await this.uploadSellerReceipt(txnId, path, ackText, undefined, ackSignature);
   }
 
-  async markDepositSent(_txnId: string, _proofPath: string, _note?: string | null, _allowResend = false): Promise<void> {
-    throw new Error("deposit_sent_legacy_disabled: the deposit is not transferred to the seller separately");
+  async markDepositSent(txnId: string, proofPath: string, note?: string | null, allowResend = false): Promise<void> {
+    const t = mockTxns.find((x) => x.id === txnId);
+    if (!t) throw new Error("txn_no_txn");
+    const isStaff = mockProfiles[this.currentUserId]?.isAdmin === true;
+    if (!isStaff) {
+      throw new Error("deposit_sent_staff_only: تسجيل تحويل العربون متاح لكادر المنصة فقط.");
+    }
+    if (!proofPath || !proofPath.trim()) {
+      throw new Error("deposit_sent_proof_required: أرفق إثبات التحويل الصادر أولًا.");
+    }
+    if (
+      t.direction !== "in" ||
+      t.kind !== "deposit" ||
+      t.isVoid ||
+      (t.status !== "verified" && t.status !== "approved_for_release")
+    ) {
+      throw new Error("deposit_sent_state: لا يمكن تسجيل التحويل إلا لعربون مُوثَّق ومحتجز في الضمان.");
+    }
+    const deal = mockDeals.find((d) => d.id === t.dealId);
+    if (deal?.disputeReason && !deal.disputeResolvedAt) {
+      throw new Error("deposit_sent_disputed: لا يمكن تسجيل التحويل أثناء وجود نزاع مفتوح على الصفقة.");
+    }
+    if (t.sellerAckAt) {
+      throw new Error("deposit_sent_already_received: سجّل البائع إقرار استلام العربون بالفعل؛ لا يمكن تعديل سجل التحويل بعد ذلك.");
+    }
+    if (t.depositSentAt && !allowResend) {
+      throw new Error("deposit_sent_exists: سبق تسجيل تحويل العربون لهذه المعاملة. استخدم إعادة الإرسال الصريحة للتصحيح.");
+    }
+    t.depositSentAt = new Date().toISOString();
+    t.depositSentBy = this.currentUserId;
+    t.depositSentProofPath = proofPath;
+    t.depositSentNote = note?.trim() || null;
   }
 
-  async storeDepositSent(_txnId: string, _base64: string, _note?: string | null, _mime = "image/jpeg"): Promise<void> {
-    throw new Error("deposit_sent_legacy_disabled: the deposit is not transferred to the seller separately");
+  async storeDepositSent(txnId: string, base64: string, note?: string | null, _mime = "image/jpeg"): Promise<void> {
+    const path = `mock-deposit-sent/${txnId}.jpg`;
+    await this.markDepositSent(txnId, path, note);
   }
 
   async voidTransaction(txnId: string, reason: string): Promise<string> {
@@ -5256,10 +4611,6 @@ const num = input.idNumber.trim();
 
   async getOpenCancellationRequest(dealId: string): Promise<DealCancellationRequest | null> {
     return mockCancellationRequests.find((r) => r.dealId === dealId && (r.status === "pending" || r.status === "contested")) ?? null;
-  }
-
-  async listContestedCancellations(): Promise<DealCancellationRequest[]> {
-    return mockCancellationRequests.filter((r) => r.status === "contested");
   }
 
   async decideCancellationRequest(requestId: string, outcome: "refund" | "forfeit", note?: string): Promise<void> {
@@ -5433,14 +4784,6 @@ export function normalizeLegalDocMime(localUri: string, mime?: string | null, na
   return normalizeUploadMime(mime, `${localUri} ${name ?? ""}`);
 }
 
-/**
- * أعمدة الإعلان المقروءة مباشرة — بلا exact_lat/exact_lng: الموقع الدقيق
- * مسحوب الصلاحية خادميًا (مرحلة 15) ويصل فقط عبر fn_listing_exact_location
- * لمن حجز معاينة/المالك/الإدارة. select("*") هنا كان سيفشل أو يسرّب.
- */
-export const LISTING_PUBLIC_COLUMNS =
-  "id,owner_id,title,price,currency,purpose,property_type,city,district,approx_lat,approx_lng,bedrooms,bathrooms,area_sqm,images,cover_image,condition,office_id,status,featured_until,official_ad_reference,utilities_electricity,utilities_water,utilities_sewage,closed_reason,deed_status,deed_number,created_at";
-
 function rowToListing(row: any): Listing {
   return {
     id: row.id,
@@ -5455,10 +4798,6 @@ function rowToListing(row: any): Listing {
     exactLocation:
       row.exact_lat != null && row.exact_lng != null
         ? { lat: Number(row.exact_lat), lng: Number(row.exact_lng) }
-        : undefined,
-    approxLocation:
-      row.approx_lat != null && row.approx_lng != null
-        ? { lat: Number(row.approx_lat), lng: Number(row.approx_lng) }
         : undefined,
     bedrooms: row.bedrooms,
     bathrooms: row.bathrooms,
@@ -5494,10 +4833,7 @@ function rowToPropertyRequest(row: any): PropertyRequest {
     maxBudget: row.max_budget != null ? Number(row.max_budget) : undefined,
     currency: row.currency,
     message: row.message ?? undefined,
-    contactPhone: row.contact_phone ?? "",
-    bedroomsMin: row.bedrooms_min ?? undefined,
-    areaMinSqm: row.area_min_sqm != null ? Number(row.area_min_sqm) : undefined,
-    expiresAt: row.expires_at ?? undefined,
+    contactPhone: row.contact_phone,
     status: row.status,
     createdAt: row.created_at,
   };
@@ -5517,84 +4853,8 @@ function rowToOffice(row: any): Office {
     coverUrl: row.cover_url ?? null,
     isPremium: row.is_premium,
     premiumUntil: row.premium_until,
-    slug: row.slug ?? null,
-    premiumPlan: row.premium_plan ?? null,
     isHidden: Boolean(row.is_hidden),
     createdAt: row.created_at,
-  };
-}
-
-/**
- * تطبيع JSON مرحلة 12 الراجع من RPC: العقد مفاتيح camelCase، لكن نقبل
- * snake_case أيضًا حتى لا تنكسر الشاشات إن اختلف شكل الخادم في حقل.
- */
-function jsonField(row: any, camel: string, snake: string): any {
-  if (!row || typeof row !== "object") return undefined;
-  return row[camel] !== undefined ? row[camel] : row[snake];
-}
-
-function normalizeSupportTicket(row: any): SupportTicket {
-  const priority = jsonField(row, "priority", "priority");
-  const status = jsonField(row, "status", "status");
-  const tier = jsonField(row, "tier", "tier");
-  return {
-    id: String(jsonField(row, "id", "id") ?? ""),
-    userId: String(jsonField(row, "userId", "user_id") ?? ""),
-    subject: String(jsonField(row, "subject", "subject") ?? ""),
-    body: String(jsonField(row, "body", "body") ?? ""),
-    category: String(jsonField(row, "category", "category") ?? "general"),
-    priority: priority === "dedicated" || priority === "priority" ? priority : "standard",
-    tier: tier === "office" || tier === "pro" || tier === "lawyer" ? tier : null,
-    status: status === "answered" || status === "closed" ? status : "open",
-    slaHours: Number(jsonField(row, "slaHours", "sla_hours") ?? 72),
-    createdAt: String(jsonField(row, "createdAt", "created_at") ?? ""),
-    updatedAt: String(jsonField(row, "updatedAt", "updated_at") ?? jsonField(row, "createdAt", "created_at") ?? ""),
-    userName: (jsonField(row, "userName", "user_name") as string | null | undefined) ?? null,
-  };
-}
-
-function normalizeSupportReply(row: any): SupportTicketReply {
-  return {
-    id: String(jsonField(row, "id", "id") ?? ""),
-    ticketId: String(jsonField(row, "ticketId", "ticket_id") ?? ""),
-    authorId: String(jsonField(row, "authorId", "author_id") ?? ""),
-    isAdmin: Boolean(jsonField(row, "isAdmin", "is_admin")),
-    body: String(jsonField(row, "body", "body") ?? ""),
-    createdAt: String(jsonField(row, "createdAt", "created_at") ?? ""),
-  };
-}
-
-function normalizeOfficeTeamMember(row: any): OfficeTeamMember {
-  return {
-    userId: String(jsonField(row, "userId", "user_id") ?? ""),
-    fullName: String(jsonField(row, "fullName", "full_name") ?? ""),
-    role: jsonField(row, "role", "role") === "owner" ? "owner" : "member",
-    joinedAt: String(jsonField(row, "joinedAt", "joined_at") ?? ""),
-  };
-}
-
-function normalizeOfficeAnalytics(row: any, fallbackDays: number): OfficeAdvancedAnalytics {
-  const daily = jsonField(row, "daily", "daily");
-  const listings = jsonField(row, "listings", "listings");
-  return {
-    days: Number(jsonField(row, "days", "days") ?? fallbackDays),
-    totalViews: Number(jsonField(row, "totalViews", "total_views") ?? 0),
-    totalFavorites: Number(jsonField(row, "totalFavorites", "total_favorites") ?? 0),
-    totalConversations: Number(jsonField(row, "totalConversations", "total_conversations") ?? 0),
-    totalDeals: Number(jsonField(row, "totalDeals", "total_deals") ?? 0),
-    conversionRate: Number(jsonField(row, "conversionRate", "conversion_rate") ?? 0),
-    daily: (Array.isArray(daily) ? daily : []).map((d: any) => ({
-      date: String(jsonField(d, "date", "date") ?? ""),
-      views: Number(jsonField(d, "views", "views") ?? 0),
-    })),
-    listings: (Array.isArray(listings) ? listings : []).map((l: any) => ({
-      listingId: String(jsonField(l, "listingId", "listing_id") ?? ""),
-      title: String(jsonField(l, "title", "title") ?? ""),
-      views: Number(jsonField(l, "views", "views") ?? 0),
-      favorites: Number(jsonField(l, "favorites", "favorites") ?? 0),
-      conversations: Number(jsonField(l, "conversations", "conversations") ?? 0),
-      deals: Number(jsonField(l, "deals", "deals") ?? 0),
-    })),
   };
 }
 
@@ -5609,7 +4869,7 @@ function rowToConversation(row: any): Conversation {
   };
 }
 
-export function rowToMessage(row: any): Message {
+function rowToMessage(row: any): Message {
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -5620,7 +4880,7 @@ export function rowToMessage(row: any): Message {
   };
 }
 
-export function rowToDeal(row: any): Deal {
+function rowToDeal(row: any): Deal {
   return {
     id: row.id,
     listingId: row.listing_id,
@@ -5646,7 +4906,6 @@ export function rowToDeal(row: any): Deal {
     meetingHeld: row.meeting_held === true,
     meetingHeldAt: row.meeting_held_at ?? null,
     meetingHeldBy: row.meeting_held_by ?? null,
-    contractGeneratedAt: row.contract_generated_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -5799,7 +5058,6 @@ function rowToContractSignature(row: any): ContractSignature {
     signatureType: row.signature_type,
     signatureData: row.signature_data,
     signerLabel: row.signer_label,
-    contractHash: row.contract_hash ?? null,
     createdAt: row.created_at,
   };
 }
@@ -5926,10 +5184,6 @@ function rowToFinancialTransaction(row: any): FinancialTransaction {
     status: row.status,
     proofPath: row.proof_path ?? null,
     proofSha256: row.proof_sha256 ?? null,
-    paymentReference: row.payment_reference ?? null,
-    paymentExpiresAt: row.payment_expires_at ?? null,
-    bankReference: row.bank_reference ?? null,
-    provider: row.provider ?? null,
     sellerReceiptPath: row.seller_receipt_path ?? null,
     sellerReceiptSha256: row.seller_receipt_sha256 ?? null,
     sellerAckText: row.seller_ack_text ?? null,
@@ -6189,14 +5443,14 @@ class SupabaseDataService implements DataService {
     if (isBlankUuid(userId)) return [];
     const { data, error } = await supabase
       .from("favorites")
-      .select(`listings(${LISTING_PUBLIC_COLUMNS})`)
+      .select("listings(*)")
       .eq("user_id", userId);
     if (error) throw error;
     return (data ?? []).map((r: any) => r.listings).filter(Boolean).map(rowToListing);
   }
 
   async listListings(): Promise<Listing[]> {
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).eq("status", "active");
+    const { data, error } = await supabase.from("listings").select("*").eq("status", "active");
     if (error) throw error;
     const rows = data ?? [];
     if (rows.length === 0) return [];
@@ -6215,58 +5469,19 @@ class SupabaseDataService implements DataService {
       .map(rowToListing);
   }
 
-  async searchListingsPage(filters: ListingFilters, page = 0, pageSize?: number): Promise<ListingPage> {
-    const f = normalizeListingFilters(filters);
-    const { page: p, pageSize: size } = normalizePage(page, pageSize);
-    // RPC خادمية واحدة: فلاتر + استبعاد الإعلانات الشبح (عقد منتهٍ) + فرز
-    // مميز/مكتب مميز/أحدث + range + total — انظر ترحيل
-    // 20261117_server_search_pagination.sql. لا تُحمَّل كل الإعلانات للجهاز.
-    const { data, error } = await supabase.rpc("search_listings_page", {
-      p_query: f.query ?? null,
-      p_purpose: f.purpose ?? null,
-      p_property_type: f.propertyType ?? null,
-      p_city: f.city ?? null,
-      p_district: f.district ?? null,
-      p_currency: f.currency ?? null,
-      p_min_price: f.minPrice ?? null,
-      p_max_price: f.maxPrice ?? null,
-      p_min_bedrooms: f.minBedrooms ?? null,
-      p_min_bathrooms: f.minBathrooms ?? null,
-      p_min_area_sqm: f.minAreaSqm ?? null,
-      p_page: p,
-      p_page_size: size,
-    });
-    if (error) throw error;
-    const rows = (data ?? []) as any[];
-    const total = rows.length > 0 ? Number(rows[0].total_count ?? rows.length) : 0;
-    return {
-      listings: rows.map(rowToListing),
-      total,
-      page: p,
-      pageSize: size,
-      hasMore: (p + 1) * size < total,
-    };
-  }
-
   async listListingsByOwner(ownerId: string): Promise<Listing[]> {
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).eq("owner_id", ownerId);
+    const { data, error } = await supabase.from("listings").select("*").eq("owner_id", ownerId);
     if (error) throw error;
     return (data ?? []).map(rowToListing);
   }
 
   async getListing(id: string): Promise<Listing | null> {
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+    const { data, error } = await supabase.from("listings").select("*").eq("id", id).maybeSingle();
     if (error) throw error;
-    if (!data) return null;
-    const listing = rowToListing(data);
-    // الموقع الدقيق فقط لمن يستحقه خادميًا (حجز معاينة/مالك/إدارة).
-    if (!isBlankUuid(this.currentUserId)) {
-      listing.exactLocation = await this.getListingExactLocation(id).catch(() => null);
-    }
-    return listing;
+    return data ? rowToListing(data) : null;
   }
 
-  async uploadListingImage(localUri: string, thumbLocalUri?: string | null): Promise<string> {
+  async uploadListingImage(localUri: string): Promise<string> {
     const path = `${this.currentUserId}/${Date.now()}.jpg`;
     // supabase-js v2 يستقبل Blob/File على الأنظمة غير المُدعِّمة، وRN fetch
     // يقرأ مسار الملف المحلي (file://) إلى Blob عبر تطبيقه المدمج.
@@ -6277,19 +5492,6 @@ class SupabaseDataService implements DataService {
       .upload(path, blob, { contentType: "image/jpeg" });
     if (error) {
       throw new Error(`storage_upload_failed: ${error.message}`);
-    }
-    // مصغّرة القوائم (المرحلة 5) بجانب الأصل بلاحقة _thumb — بلا عمود جديد،
-    // والرابط يُشتق في الواجهة (thumbnailUrlFor). فشلها لا يفشل الرفع:
-    // القوائم ترجع للأصل عند غياب المصغّرة.
-    if (thumbLocalUri) {
-      try {
-        const thumbBlob = await (await fetch(thumbLocalUri)).blob();
-        await supabase.storage
-          .from("listing-images")
-          .upload(thumbnailStoragePath(path), thumbBlob, { contentType: "image/jpeg" });
-      } catch {
-        // تحسين عرض فقط.
-      }
     }
     return supabase.storage.from("listing-images").getPublicUrl(path).data.publicUrl;
   }
@@ -6308,7 +5510,7 @@ class SupabaseDataService implements DataService {
     // فشل الحذف لا يُكسر الواجهة — مالِك الملف فقط يحق له الحذف (RLS).
     await supabase.storage
       .from("listing-images")
-      .remove([path, thumbnailStoragePath(path)])
+      .remove([path])
       .catch(() => {});
   }
 
@@ -6418,21 +5620,20 @@ class SupabaseDataService implements DataService {
     signatureType: ContractSignatureType;
     signatureData: string;
     signerLabel: string;
-    contractHash: string;
   }): Promise<ContractSignature> {
-    // إدراج فقط (مرحلة 15): التوقيع المحفوظ لا يُستبدل، والخادم يشترط
-    // إقرار قراءة العقد الكامل بنفس البصمة قبل قبول الإدراج.
     const { data, error } = await supabase
       .from("contract_signatures")
-      .insert({
-        deal_id: input.dealId,
-        signer_id: this.currentUserId,
-        role: input.role,
-        signature_type: input.signatureType,
-        signature_data: input.signatureData,
-        signer_label: input.signerLabel,
-        contract_hash: input.contractHash,
-      })
+      .upsert(
+        {
+          deal_id: input.dealId,
+          signer_id: this.currentUserId,
+          role: input.role,
+          signature_type: input.signatureType,
+          signature_data: input.signatureData,
+          signer_label: input.signerLabel,
+        },
+        { onConflict: "deal_id,role" }
+      )
       .select()
       .single();
     if (error) {
@@ -6454,12 +5655,6 @@ class SupabaseDataService implements DataService {
       if (error.message?.includes("contract_signature_meeting_required")) {
         throw new Error("لا توقيع قبل الاجتماع الإلزامي: ينتظر تأكيد مشغّل المنصة لإقامته بحضور شاهدين");
       }
-      if (error.message?.includes("contract_read_required")) {
-        throw new Error("اقرأ نص العقد الكامل وأقرّ بقراءته قبل التوقيع");
-      }
-      if (error.message?.includes("contract_signature_immutable") || error.message?.includes("duplicate key")) {
-        throw new Error("توقيعك محفوظ ولا يمكن استبداله");
-      }
       if (error.message?.includes("signature_locked_finalized")) {
         throw new Error("وقّع جميع الأطراف هذا العقد، فالتوقيع صار ختاميًا ولا يقبل التعديل");
       }
@@ -6475,52 +5670,6 @@ class SupabaseDataService implements DataService {
       .eq("deal_id", dealId);
     if (error) throw error;
     return (data ?? []).map(rowToContractSignature);
-  }
-
-  async acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string> {
-    const { data, error } = await supabase.rpc("fn_acknowledge_contract_read", {
-      p_deal_id: dealId, p_role: role, p_contract_hash: contractHash,
-    });
-    if (error) throw error;
-    return data as string;
-  }
-
-  async listContractReadAcks(dealId: string) {
-    const { data, error } = await supabase
-      .from("contract_read_acknowledgements")
-      .select("role,contract_hash,acknowledged_at")
-      .eq("deal_id", dealId);
-    if (error) throw error;
-    return (data ?? []).map((r: any) => ({
-      role: r.role as ContractSignatureRole,
-      contractHash: r.contract_hash as string,
-      acknowledgedAt: r.acknowledged_at as string,
-    }));
-  }
-
-  async expireLawyerAssignment(dealId: string): Promise<number> {
-    const { data, error } = await supabase.rpc("fn_expire_lawyer_assignment", { p_deal_id: dealId });
-    if (error) throw error;
-    return Number(data ?? 0);
-  }
-
-  async cancelPendingTransaction(txnId: string): Promise<void> {
-    const { error } = await supabase.rpc("fn_txn_cancel_pending", { p_txn_id: txnId });
-    if (error) throw error;
-  }
-
-  async expireMyStaleTransactions(dealId: string): Promise<number> {
-    const { data, error } = await supabase.rpc("fn_txn_expire_my_stale", { p_deal_id: dealId });
-    if (error) throw error;
-    return Number(data ?? 0);
-  }
-
-  async getListingExactLocation(listingId: string): Promise<{ lat: number; lng: number } | null> {
-    const { data, error } = await supabase.rpc("fn_listing_exact_location", { p_listing_id: listingId });
-    if (error) throw error;
-    const row = Array.isArray(data) ? data[0] : data;
-    if (!row || row.lat == null || row.lng == null) return null;
-    return { lat: Number(row.lat), lng: Number(row.lng) };
   }
 
   async listNotifications(): Promise<AppNotification[]> {
@@ -6587,11 +5736,10 @@ class SupabaseDataService implements DataService {
         utilities_sewage: input.utilities?.sewage ?? false,
         // status يبدأ 'draft' افتراضيًا من العمود نفسه في schema.sql
       })
-      .select(LISTING_PUBLIC_COLUMNS)
+      .select()
       .single();
     if (error) throw error;
-    // الموقع الدقيق لا يعود من الجدول؛ المالك يعرفه من إدخاله.
-    return { ...rowToListing(data), exactLocation: input.exactLocation ?? null };
+    return rowToListing(data);
   }
 
   /**
@@ -6650,9 +5798,9 @@ class SupabaseDataService implements DataService {
       row.utilities_water = patch.utilities?.water ?? false;
       row.utilities_sewage = patch.utilities?.sewage ?? false;
     }
-    const { data, error } = await supabase.from("listings").update(row).eq("id", id).select(LISTING_PUBLIC_COLUMNS).single();
+    const { data, error } = await supabase.from("listings").update(row).eq("id", id).select().single();
     if (error) throw error;
-    return { ...rowToListing(data), exactLocation: patch.exactLocation ?? (await this.getListingExactLocation(id).catch(() => null)) };
+    return rowToListing(data);
   }
 
   /**
@@ -6682,7 +5830,7 @@ class SupabaseDataService implements DataService {
     // الإغلاق اليدوي من المالك يُسجَّل بسببه؛ وإعادة التفعيل تمسح السبب.
     if (status === "closed") patch.closed_reason = "owner";
     else if (status === "active") patch.closed_reason = null;
-    const { data, error } = await supabase.from("listings").update(patch).eq("id", id).select(LISTING_PUBLIC_COLUMNS).single();
+    const { data, error } = await supabase.from("listings").update(patch).eq("id", id).select().single();
     if (error) throw error;
     return rowToListing(data);
   }
@@ -6703,8 +5851,6 @@ class SupabaseDataService implements DataService {
         currency: input.currency,
         message: input.message ?? null,
         contact_phone: input.contactPhone,
-        bedrooms_min: input.bedroomsMin ?? null,
-        area_min_sqm: input.areaMinSqm ?? null,
       })
       .select()
       .single();
@@ -6713,10 +5859,13 @@ class SupabaseDataService implements DataService {
   }
 
   async listOpenPropertyRequests(): Promise<PropertyRequest[]> {
-    // مقنّعة خادميًا: مواصفات فقط بلا هاتف/رسالة/هوية طالب (منع تسريب).
-    const { data, error } = await supabase.rpc("list_open_property_requests_masked");
+    const { data, error } = await supabase
+      .from("property_requests")
+      .select()
+      .eq("status", "open")
+      .order("created_at", { ascending: false });
     if (error) throw error;
-    return (data ?? []).map((row: any) => rowToPropertyRequest({ ...row, requester_id: "", contact_phone: "", status: "open" }));
+    return (data ?? []).map(rowToPropertyRequest);
   }
 
   async listMyPropertyRequests(userId: string): Promise<PropertyRequest[]> {
@@ -6732,21 +5881,6 @@ class SupabaseDataService implements DataService {
   async closePropertyRequest(id: string): Promise<void> {
     const { error } = await supabase.from("property_requests").update({ status: "closed" }).eq("id", id);
     if (error) throw error;
-  }
-
-  async deletePropertyRequest(id: string): Promise<void> {
-    const { error } = await supabase.from("property_requests").delete().eq("id", id);
-    if (error) throw error;
-  }
-
-  async listMyPropertyRequestMatches(): Promise<PropertyRequestMatch[]> {
-    const { data, error } = await supabase.rpc("list_my_property_request_matches");
-    if (error) throw error;
-    return (data ?? []).map((row: any) => ({
-      requestId: row.request_id, listingId: row.listing_id, title: row.title,
-      price: Number(row.price), currency: row.currency, city: row.city,
-      district: row.district ?? undefined, matchedAt: row.matched_at,
-    }));
   }
 
   /** بلاغ عام عن إعلان → جدول listing_reports (RLS: المبلِّغ يرى بلاغه فقط). */
@@ -6897,45 +6031,18 @@ class SupabaseDataService implements DataService {
       console.error("[offer-flow] فشل إنشاء المحادثة:", error.message);
       throw error;
     }
+    console.log("[offer-flow] محادثة جاهزة:", data.id, { listingId, buyerId, sellerId });
     return rowToConversation(data);
   }
 
   async listMessages(conversationId: string): Promise<Message[]> {
-    return (await this.listMessagesPage(conversationId)).messages;
-  }
-
-  async listMessagesPage(
-    conversationId: string,
-    options?: { limit?: number; before?: string | null }
-  ): Promise<MessagePage> {
-    const size =
-      options?.limit !== undefined && Number.isFinite(options.limit)
-        ? Math.min(100, Math.max(1, Math.floor(options.limit)))
-        : DEFAULT_MESSAGE_PAGE_SIZE;
-    let query = supabase
+    const { data, error } = await supabase
       .from("messages")
-      .select("id, conversation_id, sender_id, body, created_at, flagged_for_review")
-      .eq("conversation_id", conversationId);
-    const cursor = options?.before ? decodeMessageCursor(options.before) : null;
-    if (cursor) {
-      query = query.or(
-        `created_at.lt."${cursor.createdAt}",and(created_at.eq."${cursor.createdAt}",id.lt."${cursor.id}")`
-      );
-    }
-    // الأحدث أولًا بحد size+1 لمعرفة وجود أقدم، ثم عكس للعرض التصاعدي.
-    const { data, error } = await query
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(size + 1);
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: true });
     if (error) throw error;
-    const rows = (data ?? []).map(rowToMessage);
-    const hasMoreOlder = rows.length > size;
-    const messages = rows.slice(0, size).reverse();
-    return {
-      messages,
-      hasMoreOlder,
-      nextBefore: hasMoreOlder && messages.length > 0 ? encodeMessageCursor(messages[0]) : null,
-    };
+    return (data ?? []).map(rowToMessage);
   }
 
   async sendMessage(conversationId: string, senderId: string, body: string): Promise<Message> {
@@ -7030,11 +6137,15 @@ class SupabaseDataService implements DataService {
       stage: "browsing",
     };
     if (listing.purpose === "rent") {
-      // مرحلة 13: لا تواريخ مختلقة — شروط الإيجار يدخلها المستأجر صراحة
-      // مع عرضه عبر fn_deal_set_lease_terms، والصفقة تُنشأ بلا تواريخ.
+      const leaseStart = new Date();
+      const leaseEnd = new Date();
+      leaseEnd.setUTCMonth(leaseEnd.getUTCMonth() + 12);
       dealInsert.deal_type = "rent";
+      dealInsert.lease_start = leaseStart.toISOString().slice(0, 10);
+      dealInsert.lease_end = leaseEnd.toISOString().slice(0, 10);
     }
 
+    console.log("[offer-flow] إنشاء صفقة", { listingId, buyerId, sellerId, ...dealInsert });
 
     const { data: deal, error: dealError } = await supabase
       .from("deals")
@@ -7046,6 +6157,7 @@ class SupabaseDataService implements DataService {
       throw dealError;
     }
 
+    console.log("[offer-flow] صفقة أُنشئت:", deal.id, "المرحلة", deal.stage);
     await this.linkConversationToDeal(conversationId, deal.id);
     return rowToDeal(deal);
   }
@@ -7088,21 +6200,8 @@ class SupabaseDataService implements DataService {
     // عند استخدام Supabase الفعلي، رغم أنه الدليل القانوني الذي تعتمد عليه
     // وثيقة منطق المنصة بالكامل. اكتُشف أثناء المراجعة وأُصلح هنا.
     await this.recordAuditEvent({ actorId: this.currentUserId, type: to, metadata: { dealId, offerAmount } });
+    console.log("[offer-flow] انتقال صفقة", dealId, "إلى", to, offerAmount !== undefined ? `بمبلغ ${offerAmount}` : "");
     return rowToDeal(data);
-  }
-
-  async setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal> {
-    const { error } = await supabase.rpc("fn_deal_set_lease_terms", {
-      p_deal_id: dealId,
-      p_lease_start: terms.leaseStart,
-      p_rent_months: terms.rentMonths,
-      p_deposit_months: terms.depositMonths,
-      p_notice_days: terms.noticeDays,
-    });
-    if (error) throw error;
-    const updated = await this.getDeal(dealId);
-    if (!updated) throw new Error("rent_no_deal: الصفقة غير موجودة");
-    return updated;
   }
 
   async recordAuditEvent(event: { actorId: string; type: string; metadata: Record<string, unknown> }): Promise<void> {
@@ -7636,7 +6735,7 @@ class SupabaseDataService implements DataService {
   async listOfficeListings(officeId: string): Promise<Listing[]> {
     const { data, error } = await supabase
       .from("listings")
-      .select(LISTING_PUBLIC_COLUMNS)
+      .select("*")
       .eq("office_id", officeId)
       .eq("status", "active");
     if (error) throw error;
@@ -8311,7 +7410,7 @@ class SupabaseDataService implements DataService {
     // بلا فلتر status — تعتمد على سياسة listings_select_active_or_admin
     // للسماح لمستخدم is_admin=true برؤية كل الإعلانات؛ لأي مستخدم آخر ستُعيد
     // Postgres الصفوف المسموحة له فقط (النشطة + إعلاناته الخاصة)، لا خطأً.
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("listings").select("*").order("created_at", { ascending: false });
     if (error) throw error;
     return (data ?? []).map(rowToListing);
   }
@@ -8350,7 +7449,7 @@ class SupabaseDataService implements DataService {
   async getOfficePremiumMap(): Promise<Record<string, boolean>> {
     const offices = (await this.listAllOffices()).filter((o) => !o.isHidden);
     const map: Record<string, boolean> = {};
-    for (const o of offices) map[o.id] = o.isPremium && (!o.premiumUntil || new Date(o.premiumUntil).getTime() > Date.now());
+    for (const o of offices) map[o.id] = o.isPremium;
     return map;
   }
 
@@ -8461,7 +7560,7 @@ class SupabaseDataService implements DataService {
     if (error) throw error;
     const { data, error: readError } = await supabase
       .from("listings")
-      .select(LISTING_PUBLIC_COLUMNS)
+      .select("*")
       .eq("id", listingId)
       .single();
     if (readError) throw readError;
@@ -8473,7 +7572,7 @@ class SupabaseDataService implements DataService {
     if (error) throw error;
     const { data, error: readError } = await supabase
       .from("listings")
-      .select(LISTING_PUBLIC_COLUMNS)
+      .select("*")
       .eq("id", listingId)
       .single();
     if (readError) throw readError;
@@ -8557,31 +7656,23 @@ class SupabaseDataService implements DataService {
     mime?: string;
   }): Promise<PropertyDocument> {
     const fileName = input.fileName ?? input.localUri.split("/").pop()?.split("?")[0] ?? "document.jpg";
-    // فحص المحتوى قبل أي طلب: بصمة فعلية (magic bytes) وحجم وتطابق
-    // الامتداد/النوع — SVG وexe المتنكّر يُرفضان هنا، والخادم يعيد الفحص.
-    const response = await fetch(input.localUri);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const check = validateDocumentFile({ bytes, fileName, declaredMime: input.mime });
-    if (!check.ok || !check.mime) {
-      throw new Error(`${check.error ?? "doc_file_type_forbidden"}: document file rejected`);
-    }
-    const mime = check.mime;
+    // توحيد MIME قبل التسجيل والرفع (حاوية property-docs بقائمة صارمة).
+    const mime = normalizeUploadMime(input.mime, `${input.fileName ?? ""} ${input.localUri}`);
     const docId = await this.registerPropertyDocument({
       listingId: input.listingId,
       kind: input.kind,
       fileName,
       mime,
-      sizeBytes: bytes.length,
     });
-    // الرفع عبر دالة الحافة upload-doc حصرًا: تفحص البصمة خادميًا وتكتب
-    // بعميل الخدمة إلى المسار المسجّل — إدراج العميل على الحاوية مغلق.
-    const { data, error: uploadError } = await supabase.functions.invoke("upload-doc", {
-      body: bytes,
-      headers: { "x-doc-id": docId, "Content-Type": mime },
+    const response = await fetch(input.localUri);
+    const blob = await response.blob();
+    const path = `${this.currentUserId}/${docId}/${fileName}`;
+    const { error: uploadError } = await supabase.storage.from("property-docs").upload(path, blob, {
+      contentType: mime,
+      upsert: false,
     });
-    const payload = (data ?? {}) as { error?: string; sha256?: string };
-    if (uploadError || payload.error) {
-      throw new Error(payload.error ?? `storage_upload_failed: ${(uploadError as { message?: string })?.message ?? "unknown"}`);
+    if (uploadError) {
+      throw new Error(`storage_upload_failed: ${uploadError.message}`);
     }
     const doc: PropertyDocument = {
       id: docId,
@@ -8590,10 +7681,10 @@ class SupabaseDataService implements DataService {
       ownerId: this.currentUserId,
       kind: input.kind,
       fileName,
-      filePath: `${this.currentUserId}/${docId}/${fileName}`,
+      filePath: path,
       mime,
-      sizeBytes: bytes.length,
-      sha256: payload.sha256 ?? null,
+      sizeBytes: blob.size,
+      sha256: null,
       status: "stored",
       rejectionReason: null,
       uploadedAt: new Date().toISOString(),
@@ -9053,12 +8144,11 @@ class SupabaseDataService implements DataService {
     return data as string;
   }
 
-  async uploadTransactionProof(txnId: string, proofPath: string, sha: string, bankReference: string): Promise<void> {
-    const { error } = await supabase.rpc("fn_txn_submit_proof", {
+  async uploadTransactionProof(txnId: string, proofPath: string, sha?: string | null): Promise<void> {
+    const { error } = await supabase.rpc("fn_txn_upload_proof", {
       p_txn_id: txnId,
       p_proof_path: proofPath,
-      p_sha: sha,
-      p_bank_reference: bankReference,
+      p_sha: sha ?? null,
     });
     if (error) throw error;
   }
@@ -9096,8 +8186,8 @@ class SupabaseDataService implements DataService {
     return data?.signedUrl ?? null;
   }
 
-  async storeTransactionProof(txnId: string, base64: string, mime: string | undefined, bankReference: string): Promise<void> {
-    const normalized = normalizeUploadMime(mime ?? "image/jpeg");
+  async storeTransactionProof(txnId: string, base64: string, mime = "image/jpeg"): Promise<void> {
+    const normalized = normalizeUploadMime(mime);
     const isPdf = normalized === "application/pdf";
     const path = `${this.currentUserId}/${txnId}-${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
     const arrayBuffer = atob(base64);
@@ -9107,7 +8197,7 @@ class SupabaseDataService implements DataService {
       .from("transaction-proofs")
       .upload(path, data, { contentType: normalized, upsert: true });
     if (upErr) throw new Error(`proof_upload_failed: ${upErr.message}`);
-    await this.uploadTransactionProof(txnId, path, sha256Hex(data), bankReference);
+    await this.uploadTransactionProof(txnId, path);
   }
 
   async uploadSellerReceipt(txnId: string, receiptPath: string, ackText: string, sha?: string | null, ackSignature?: string | null): Promise<void> {
@@ -9121,26 +8211,70 @@ class SupabaseDataService implements DataService {
     if (error) throw error;
   }
 
-  async storeSellerReceipt(_txnId: string, _base64: string, _ackText: string, _mime = "image/jpeg", _ackSignature?: string | null): Promise<void> {
-    throw new Error("seller_receipt_legacy_disabled: seller receipt before the signed-contract payout is disabled; use payout receipt confirmation after transfer");
+  async storeSellerReceipt(txnId: string, base64: string, ackText: string, mime = "image/jpeg", ackSignature?: string | null): Promise<void> {
+    const normalized = normalizeUploadMime(mime);
+    const isPdf = normalized === "application/pdf";
+    const path = `${this.currentUserId}/${txnId}-receipt-${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
+    const arrayBuffer = atob(base64);
+    const data = new Uint8Array(arrayBuffer.length);
+    for (let i = 0; i < arrayBuffer.length; i += 1) data[i] = arrayBuffer.charCodeAt(i);
+    const { error: upErr } = await supabase.storage
+      .from("transaction-proofs")
+      .upload(path, data, { contentType: normalized, upsert: true });
+    if (upErr) throw new Error(`seller_receipt_upload_failed: ${upErr.message}`);
+    await this.uploadSellerReceipt(txnId, path, ackText, undefined, ackSignature);
   }
 
-  async markDepositSent(_txnId: string, _proofPath: string, _note?: string | null, _allowResend = false): Promise<void> {
-    throw new Error("deposit_sent_legacy_disabled: the deposit is not transferred to the seller separately");
+  async markDepositSent(txnId: string, proofPath: string, note?: string | null, allowResend = false): Promise<void> {
+    const { error } = await supabase.rpc("fn_txn_mark_deposit_sent", {
+      p_txn_id: txnId,
+      p_proof_path: proofPath,
+      p_note: note ?? null,
+      p_allow_resend: allowResend,
+    });
+    if (error) {
+      const msg = error.message ?? "";
+      if (msg.includes("deposit_sent_staff_only")) {
+        throw new Error("تسجيل تحويل العربون متاح لكادر المنصة فقط.");
+      }
+      if (msg.includes("deposit_sent_proof_required")) {
+        throw new Error("أرفق إثبات التحويل الصادر أولًا.");
+      }
+      if (msg.includes("deposit_sent_already_received")) {
+        throw new Error("سجّل البائع إقرار استلام العربون بالفعل؛ لا يمكن تعديل سجل التحويل بعد ذلك.");
+      }
+      if (msg.includes("deposit_sent_exists")) {
+        throw new Error("سبق تسجيل تحويل العربون لهذه المعاملة. استخدم إعادة الإرسال الصريحة للتصحيح.");
+      }
+      if (msg.includes("deposit_sent_disputed")) {
+        throw new Error("لا يمكن تسجيل التحويل أثناء وجود نزاع مفتوح على الصفقة.");
+      }
+      if (msg.includes("deposit_sent_state")) {
+        throw new Error("لا يمكن تسجيل التحويل إلا لعربون مُوثَّق ومحتجز في الضمان.");
+      }
+      throw error;
+    }
   }
 
-  async storeDepositSent(_txnId: string, _base64: string, _note?: string | null, _mime = "image/jpeg"): Promise<void> {
-    throw new Error("deposit_sent_legacy_disabled: the deposit is not transferred to the seller separately");
+  async storeDepositSent(txnId: string, base64: string, note?: string | null, mime = "image/jpeg"): Promise<void> {
+    const normalized = normalizeUploadMime(mime);
+    const isPdf = normalized === "application/pdf";
+    const path = `${this.currentUserId}/${txnId}-deposit-sent-${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
+    const arrayBuffer = atob(base64);
+    const data = new Uint8Array(arrayBuffer.length);
+    for (let i = 0; i < arrayBuffer.length; i += 1) data[i] = arrayBuffer.charCodeAt(i);
+    const { error: upErr } = await supabase.storage
+      .from("transaction-proofs")
+      .upload(path, data, { contentType: normalized, upsert: true });
+    if (upErr) throw new Error(`deposit_sent_upload_failed: تعذّر رفع إثبات التحويل: ${upErr.message}`);
+    await this.markDepositSent(txnId, path, note);
   }
 
-  async verifyTransaction(txnId: string, accept: boolean, note?: string | null, checklist?: { amountMatches: boolean; referenceMatches: boolean; accountMatches: boolean }): Promise<void> {
-    const { error } = await supabase.rpc("fn_txn_verify_checklist", {
+  async verifyTransaction(txnId: string, accept: boolean, note?: string | null): Promise<void> {
+    const { error } = await supabase.rpc("fn_txn_verify", {
       p_txn_id: txnId,
       p_accept: accept,
       p_note: note ?? null,
-      p_amount_matches: checklist?.amountMatches ?? false,
-      p_reference_matches: checklist?.referenceMatches ?? false,
-      p_account_matches: checklist?.accountMatches ?? false,
     });
     if (error) throw error;
   }
@@ -9246,16 +8380,6 @@ class SupabaseDataService implements DataService {
       .maybeSingle();
     if (error) throw error;
     return data ? rowToCancellationRequest(data) : null;
-  }
-
-  async listContestedCancellations(): Promise<DealCancellationRequest[]> {
-    const { data, error } = await supabase
-      .from("deal_cancellation_requests")
-      .select("*")
-      .eq("status", "contested")
-      .order("created_at", { ascending: true });
-    if (error) throw error;
-    return (data ?? []).map(rowToCancellationRequest);
   }
 
   async decideCancellationRequest(requestId: string, outcome: "refund" | "forfeit", note?: string): Promise<void> {
@@ -9405,118 +8529,6 @@ class SupabaseDataService implements DataService {
     if (error) throw error;
   }
 
-  // ── مرحلة 12: مزايا بريميوم الست (Supabase RPC — العقد حرفيًا) ──
-
-  async getMyPremiumTier(): Promise<PremiumTier | null> {
-    const { data, error } = await supabase.rpc("fn_my_premium_tier");
-    if (error) throw error;
-    return data === "office" || data === "pro" || data === "lawyer" ? data : null;
-  }
-
-  async createSupportTicket(input: { subject: string; body: string; category: string }): Promise<SupportTicket> {
-    const { data, error } = await supabase.rpc("fn_create_support_ticket", {
-      p_subject: input.subject.trim(),
-      p_body: input.body.trim(),
-      p_category: input.category?.trim() || "general",
-    });
-    if (error) throw error;
-    return normalizeSupportTicket(data);
-  }
-
-  async listMySupportTickets(): Promise<SupportTicket[]> {
-    const { data, error } = await supabase.rpc("fn_my_support_tickets");
-    if (error) throw error;
-    return (Array.isArray(data) ? data : []).map(normalizeSupportTicket);
-  }
-
-  async getSupportTicketThread(
-    ticketId: string
-  ): Promise<{ ticket: SupportTicket; replies: SupportTicketReply[] }> {
-    const { data, error } = await supabase.rpc("fn_support_ticket_thread", { p_ticket_id: ticketId });
-    if (error) throw error;
-    const row = (data ?? {}) as { ticket?: unknown; replies?: unknown };
-    return {
-      ticket: normalizeSupportTicket(row.ticket),
-      replies: (Array.isArray(row.replies) ? row.replies : []).map(normalizeSupportReply),
-    };
-  }
-
-  async replySupportTicket(ticketId: string, body: string): Promise<SupportTicketReply> {
-    const { data, error } = await supabase.rpc("fn_reply_support_ticket", {
-      p_ticket_id: ticketId,
-      p_body: body.trim(),
-    });
-    if (error) throw error;
-    return normalizeSupportReply(data);
-  }
-
-  async closeSupportTicket(ticketId: string): Promise<SupportTicket> {
-    const { data, error } = await supabase.rpc("fn_close_support_ticket", { p_ticket_id: ticketId });
-    if (error) throw error;
-    return normalizeSupportTicket(data);
-  }
-
-  async adminSupportQueue(): Promise<SupportTicket[]> {
-    const { data, error } = await supabase.rpc("fn_admin_support_queue");
-    if (error) throw error;
-    // الترتيب خادمي بالأولوية — لا نعيد ترتيبه هنا.
-    return (Array.isArray(data) ? data : []).map(normalizeSupportTicket);
-  }
-
-  async listOfficeTeam(officeId: string): Promise<OfficeTeamMember[]> {
-    const { data, error } = await supabase.rpc("fn_office_team_list", { p_office_id: officeId });
-    if (error) throw error;
-    return (Array.isArray(data) ? data : []).map(normalizeOfficeTeamMember);
-  }
-
-  async addOfficeTeamMember(officeId: string, email: string): Promise<OfficeTeamMember> {
-    const { data, error } = await supabase.rpc("fn_office_team_add", {
-      p_office_id: officeId,
-      p_email: email.trim().toLowerCase(),
-    });
-    if (error) throw error;
-    return normalizeOfficeTeamMember(data);
-  }
-
-  async removeOfficeTeamMember(officeId: string, userId: string): Promise<boolean> {
-    const { data, error } = await supabase.rpc("fn_office_team_remove", {
-      p_office_id: officeId,
-      p_user_id: userId,
-    });
-    if (error) throw error;
-    if (typeof data === "boolean") return data;
-    if (data && typeof data === "object") {
-      const row = data as Record<string, unknown>;
-      if (typeof row.removed === "boolean") return row.removed;
-      return true;
-    }
-    return Boolean(data);
-  }
-
-  async getOfficeAdvancedAnalytics(officeId: string, days = 90): Promise<OfficeAdvancedAnalytics> {
-    const { data, error } = await supabase.rpc("fn_office_advanced_analytics", {
-      p_office_id: officeId,
-      p_days: days,
-    });
-    if (error) throw error;
-    return normalizeOfficeAnalytics(data, days);
-  }
-
-  async setOfficeSlug(officeId: string, slug: string): Promise<string> {
-    const { data, error } = await supabase.rpc("fn_set_office_slug", {
-      p_office_id: officeId,
-      p_slug: slug.trim().toLowerCase(),
-    });
-    if (error) throw error;
-    return typeof data === "string" ? data : slug.trim().toLowerCase();
-  }
-
-  async resolveOfficeSlug(slug: string): Promise<string | null> {
-    const { data, error } = await supabase.rpc("fn_office_by_slug", { p_slug: slug.trim().toLowerCase() });
-    if (error) throw error;
-    return typeof data === "string" && data ? data : null;
-  }
-
   async getWhatsappLeadNumber(): Promise<string> {
     // الرقم مصدره app_settings فقط؛ لا رجوع للثابت هنا حتى يتمكن الأدمن من
     // تعطيل الزر بتفريغ الإعداد (الفارغ = لا رقم = لا زر). الثابت للمحاكاة فقط.
@@ -9543,10 +8555,7 @@ let instance: DataService | null = null;
 
 export function getDataService(): DataService {
   if (!instance) {
-    // Fail-Closed (appConfig.ts): بناء بلا إعداد Supabase وبلا علم Mock
-    // صريح في التطوير لا يعمل ببيانات وهمية بصمت — يفشل بصوت عالٍ.
-    if (DATA_MODE === "config-error") throw new Error(CONFIG_ERROR_MESSAGE);
-    instance = DATA_MODE === "supabase" ? new SupabaseDataService() : new MockDataService();
+    instance = isSupabaseConfigured ? new SupabaseDataService() : new MockDataService();
   }
   return instance;
 }

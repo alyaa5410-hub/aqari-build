@@ -24,15 +24,15 @@ export interface PropertyTypeCard {
 }
 
 const ICON_BY_KEY: Record<PropertyType, keyof typeof Ionicons.glyphMap> = {
-  villa: "home-outline",
-  apartment: "business-outline",
-  land: "map-outline",
+  villa: "business-outline",
+  apartment: "home-outline",
+  land: "grid-outline",
   office: "briefcase-outline",
   farm: "leaf-outline",
   shop: "storefront-outline",
   showroom: "albums-outline",
   warehouse: "cube-outline",
-  building: "layers-outline",
+  building: "business-outline",
 };
 
 interface PropertyTypeGridProps {
@@ -56,11 +56,9 @@ export function PropertyTypeGrid({ cards, value, onSelect, defaultVisible = 3 }:
       {visible.map((c) => (
         <Pressable
           key={c.key}
-          style={({ pressed }) => [styles.card, value === c.key && styles.cardActive, pressed && { opacity: 0.85 }]}
+          style={[styles.card, value === c.key && styles.cardActive]}
           onPress={() => onSelect(c.key)}
           accessibilityRole="button"
-          accessibilityLabel={c.label}
-          accessibilityState={{ selected: value === c.key }}
         >
           <Ionicons name={c.icon ?? ICON_BY_KEY[c.key]} size={26} color={value === c.key ? colors.secondary : colors.onSurfaceVariant} />
           <Text numberOfLines={2} style={[styles.cardLabel, value === c.key && styles.cardLabelActive]}>
@@ -71,12 +69,12 @@ export function PropertyTypeGrid({ cards, value, onSelect, defaultVisible = 3 }:
 
       {hasMore &&
         (expanded ? (
-          <Pressable style={({ pressed }) => [styles.card, styles.moreCard, pressed && { opacity: 0.85 }]} onPress={() => setExpanded(false)} accessibilityRole="button" accessibilityLabel={t("home.showLess")}>
+          <Pressable style={[styles.card, styles.moreCard]} onPress={() => setExpanded(false)} accessibilityRole="button">
             <Ionicons name="chevron-up-outline" size={26} color={colors.onSurfaceVariant} />
             <Text style={styles.moreLabel}>{t("home.showLess")}</Text>
           </Pressable>
         ) : (
-          <Pressable style={({ pressed }) => [styles.card, styles.moreCard, pressed && { opacity: 0.85 }]} onPress={() => setExpanded(true)} accessibilityRole="button" accessibilityLabel={t("home.seeAll")}>
+          <Pressable style={[styles.card, styles.moreCard]} onPress={() => setExpanded(true)} accessibilityRole="button">
             <Ionicons name="apps-outline" size={26} color={colors.secondary} />
             <Text style={styles.moreLabel}>{t("home.seeAll")}</Text>
           </Pressable>
@@ -93,9 +91,9 @@ function createStyles(isArabic: boolean) {
       gap: spacing.sm,
     },
     card: {
-      flexBasis: "23%",
-      flexGrow: 0,
-      height: 84,
+      flexGrow: 1,
+      flexBasis: "30%",
+      height: 100,
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
@@ -107,7 +105,7 @@ function createStyles(isArabic: boolean) {
     },
     cardActive: { borderColor: colors.secondary, backgroundColor: colors.secondaryContainer },
     cardLabel: {
-      fontSize: 14,
+      fontSize: typography.bodyMd.fontSize,
       color: colors.onSurfaceVariant,
       textAlign: "center",
       lineHeight: 20,
@@ -119,7 +117,7 @@ function createStyles(isArabic: boolean) {
       backgroundColor: colors.surfaceContainerLow,
     },
     moreLabel: {
-      fontSize: 14,
+      fontSize: typography.labelSm.fontSize,
       color: colors.secondary,
       textAlign: "center",
       lineHeight: 20,
