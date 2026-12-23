@@ -1,0 +1,177 @@
+name: qa-buttons
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qa-buttons
+  cancel-in-progress: true
+
+jobs:
+  buttons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('package-lock.json') }}
+          restore-keys: gradle-
+      - name: Install deps
+        run: npm ci --legacy-peer-deps
+      - name: Expo prebuild (android)
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+        run: npx expo prebuild --platform android --no-install
+      - name: Build debug APK (x86_64)
+        working-directory: android
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator, press buttons, report
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          heap-size: 1024M
+          disk-size: 8192M
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set +e
+            OUT=qa-buttons
+            mkdir -p "$OUT"
+            APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
+            echo "APK=$APK"
+            adb install -r "$APK" 2>&1 | tail -3
+            adb reverse tcp:8081 tcp:8081
+            adb logcat -c
+            start_metro() {
+              pkill -f "expo start" 2>/dev/null; sleep 3
+              EXPO_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key EXPO_PUBLIC_QA_MOCK=1 CI=1 npx expo start --port 8081 > metro.log 2>&1 &
+              for i in $(seq 1 40); do curl -sf http://localhost:8081/status >/dev/null && break; sleep 3; done
+              curl -s http://localhost:8081/status; echo " metro up"
+            }
+            shot() { adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+            deeplink() { adb shell am start -a android.intent.action.VIEW -d "$1" com.aqari.app >/dev/null 2>&1; }
+            start_metro
+            adb shell pm clear com.aqari.app
+            adb reverse tcp:8081 tcp:8081
+            deeplink "aqari:///"
+            sleep 50
+            shot 00-home
+            cat > /tmp/press.py <<'PY'
+            import subprocess, time, re, os, sys
+            import xml.etree.ElementTree as ET
+            OUT='qa-buttons'
+            SKIP=['delete','logout','sign out','remove account','deactivate','حذف','تسجيل الخروج','إلغاء الحساب']
+            def run(*a):
+                return subprocess.run(a, capture_output=True, text=True).stdout
+            def shot(name):
+                with open(os.path.join(OUT,name+'.png'),'wb') as f:
+                    subprocess.run(['adb','exec-out','screencap','-p'], stdout=f)
+            def dump():
+                run('adb','shell','uiautomator','dump','/sdcard/window_dump.xml')
+                run('adb','pull','/sdcard/window_dump.xml','/tmp/window_dump.xml')
+                try:
+                    root=ET.parse('/tmp/window_dump.xml').getroot()
+                except Exception as e:
+                    print('dump parse error',e,flush=True); return []
+                items=[]
+                for n in root.iter('node'):
+                    if n.get('clickable')!='true' or n.get('enabled')=='false': continue
+                    if 'EditText' in (n.get('class') or ''): continue
+                    pkg=n.get('package') or ''
+                    if pkg not in ('com.aqari.app','com.google.android.permissioncontroller','com.android.permissioncontroller'): continue
+                    m=re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds') or '')
+                    if not m: continue
+                    x1,y1,x2,y2=map(int,m.groups()); w,h=x2-x1,y2-y1; cx,cy=(x1+x2)//2,(y1+y2)//2
+                    if w<24 or h<24 or cx<0 or cy<0 or cx>1080 or cy>2400: continue
+                    if w>1000 and h>900: continue
+                    label=(n.get('text') or n.get('content-desc') or (n.get('resource-id') or '').split('/')[-1] or n.get('class') or 'button').strip()
+                    if any(s in label.lower() for s in SKIP):
+                        print('SKIP destructive:',label,flush=True); continue
+                    key=(label,round(cx/20),round(cy/20))
+                    items.append((key,label,cx,cy,(x1,y1,x2,y2)))
+                return items
+            def alive():
+                return bool(run('adb','shell','pidof','com.aqari.app').strip())
+            def focus():
+                out=run('adb','shell','dumpsys','window','windows')
+                m=re.search(r'mCurrentFocus=.*',out)
+                return m.group(0)[:160] if m else ''
+            def back():
+                run('adb','shell','input','keyevent','4'); time.sleep(2)
+            def relaunch():
+                run('adb','shell','am','start','-a','android.intent.action.VIEW','-d','aqari:///','com.aqari.app'); time.sleep(6)
+            visited=set(); pressed=[]; backs=0; idx=0
+            print('=== qa-buttons report ===',flush=True)
+            print('initial clickable:',[i[1] for i in dump()],flush=True)
+            while idx<50 and backs<8:
+                cand=[i for i in dump() if i[0] not in visited]
+                if not cand:
+                    backs+=1; print(f'no new buttons, back {backs}',flush=True); back()
+                    if not alive(): relaunch()
+                    continue
+                key,label,cx,cy,bounds=cand[0]
+                visited.add(key); idx+=1; backs=0
+                run('adb','shell','input','tap',str(cx),str(cy)); time.sleep(3)
+                shot(f'{idx:02d}-tap')
+                ok=alive(); f=focus()
+                line=f'{idx}. PRESSED {label!r} at {cx},{cy} bounds={bounds} alive={ok} focus={f}'
+                print(line,flush=True); pressed.append(line)
+                if not ok:
+                    print('CRASH after',label,flush=True); relaunch()
+                elif 'com.aqari.app' not in f and 'permissioncontroller' not in f:
+                    print('left app, returning',flush=True); back(); relaunch()
+            print(f'=== TOTAL pressed={idx} ===',flush=True)
+            for p in pressed: print(p)
+            PY
+            python3 /tmp/press.py 2>&1 | tee "$OUT/report.txt"
+            shot 99-final
+            adb logcat -d > "$OUT/logcat.txt" 2>/dev/null
+            { echo "--- FATAL / AndroidRuntime ---"; grep -E 'FATAL EXCEPTION|AndroidRuntime' "$OUT/logcat.txt" | head -50; echo "--- JS errors ---"; grep -iE 'ReactNativeJS.*(error|exception)' "$OUT/logcat.txt" | head -50; } >> "$OUT/report.txt"
+            cat "$OUT/report.txt"
+            cp metro.log "$OUT/" 2>/dev/null
+            zip -r qa-buttons.zip "$OUT" >/dev/null
+            ls -la "$OUT"
+      - name: Publish report release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la qa-buttons* || true
+          gh release create "qa-buttons-${{ github.run_number }}" qa-buttons.zip qa-buttons/report.txt --title "qa-buttons run ${{ github.run_number }}" --notes "Emulator button-press report: report.txt lists every pressed button; zip has a screenshot after each tap." || echo "release publish failed"
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-buttons
+          path: |
+            qa-buttons/
+            qa-buttons.zip
+          if-no-files-found: ignore
