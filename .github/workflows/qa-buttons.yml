@@ -71,41 +71,54 @@ jobs:
           adb shell pm clear com.aqari.app
           adb reverse tcp:8081 tcp:8081
           deeplink "aqari:///"
-          sleep 50
+          sleep 90
           shot 00-home
+          adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | head -5
           cat > /tmp/press.py <<'PY'
           import subprocess, time, re, os
           import xml.etree.ElementTree as ET
           OUT='qa-buttons'
           SKIP=['delete','logout','sign out','remove account','deactivate','حذف','تسجيل الخروج']
+          FIRST=[True]
           def run(*a):
               return subprocess.run(a, capture_output=True, text=True).stdout
           def shot(name):
               with open(os.path.join(OUT,name+'.png'),'wb') as f:
                   subprocess.run(['adb','exec-out','screencap','-p'], stdout=f)
           def dump():
-              run('adb','shell','uiautomator','dump','/sdcard/window_dump.xml')
+              print(run('adb','shell','uiautomator','dump','/sdcard/window_dump.xml').strip(),flush=True)
               run('adb','pull','/sdcard/window_dump.xml','/tmp/window_dump.xml')
               try:
                   root=ET.parse('/tmp/window_dump.xml').getroot()
               except Exception as e:
                   print('dump parse error',e,flush=True); return []
+              if FIRST[0]:
+                  FIRST[0]=False
+                  run('cp','/tmp/window_dump.xml',OUT+'/initial-dump.xml')
+                  for n in root.iter('node'):
+                      t=n.get('text') or n.get('content-desc')
+                      if t: print('NODE',repr(t),n.get('class'),n.get('package'),'clickable='+str(n.get('clickable')),n.get('bounds'),flush=True)
               items=[]
               for n in root.iter('node'):
-                  if n.get('clickable')!='true' or n.get('enabled')=='false': continue
+                  if n.get('enabled')=='false': continue
                   if 'EditText' in (n.get('class') or ''): continue
                   pkg=n.get('package') or ''
                   if pkg not in ('com.aqari.app','com.google.android.permissioncontroller','com.android.permissioncontroller'): continue
+                  clickable=n.get('clickable')=='true'
+                  label=(n.get('text') or n.get('content-desc') or '').strip()
+                  if not clickable and not label: continue
                   m=re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds') or '')
                   if not m: continue
                   x1,y1,x2,y2=map(int,m.groups()); w,h=x2-x1,y2-y1; cx,cy=(x1+x2)//2,(y1+y2)//2
-                  if w<24 or h<24 or cx<0 or cy<0 or cx>1080 or cy>2400: continue
-                  if w>1000 and h>900: continue
-                  label=(n.get('text') or n.get('content-desc') or (n.get('resource-id') or '').split('/')[-1] or n.get('class') or 'button').strip()
+                  if w<24 or h<24 or cx<0 or cy<100 or cx>1080 or cy>2400: continue
+                  if w>1000 and h>500: continue
+                  if not clickable and h>400: continue
+                  if not label: label=(n.get('resource-id') or '').split('/')[-1] or n.get('class') or 'button'
                   if any(s in label.lower() for s in SKIP):
                       print('SKIP destructive:',label,flush=True); continue
-                  items.append(((label,round(cx/20),round(cy/20)),label,cx,cy,(x1,y1,x2,y2)))
-              return items
+                  items.append((0 if clickable else 1,(label,round(cx/20),round(cy/20)),label,cx,cy,(x1,y1,x2,y2)))
+              items.sort(key=lambda i:i[0])
+              return [i[1:] for i in items]
           def alive():
               return bool(run('adb','shell','pidof','com.aqari.app').strip())
           def focus():
@@ -114,10 +127,10 @@ jobs:
           def back():
               run('adb','shell','input','keyevent','4'); time.sleep(2)
           def relaunch():
-              run('adb','shell','am','start','-a','android.intent.action.VIEW','-d','aqari:///','com.aqari.app'); time.sleep(6)
+              run('adb','shell','am','start','-a','android.intent.action.VIEW','-d','aqari:///','com.aqari.app'); time.sleep(8)
           visited=set(); pressed=[]; backs=0; idx=0
           print('=== qa-buttons report ===',flush=True)
-          print('initial clickable:',[i[1] for i in dump()],flush=True)
+          print('initial candidates:',[i[1] for i in dump()],flush=True)
           while idx<50 and backs<8:
               cand=[i for i in dump() if i[0] not in visited]
               if not cand:
