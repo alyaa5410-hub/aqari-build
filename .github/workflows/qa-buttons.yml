@@ -146,7 +146,7 @@ jobs:
               print(line,flush=True); pressed.append(line)
               if not ok:
                   print('CRASH after',label,flush=True); relaunch()
-              elif 'com.aqari.app' not in f and 'permissioncontroller' not in f:
+              elif f and 'com.aqari.app' not in f and 'permissioncontroller' not in f:
                   print('left app, returning',flush=True); back(); relaunch()
           print('=== TOTAL pressed=%d ==='%idx,flush=True)
           for p in pressed: print(p)
