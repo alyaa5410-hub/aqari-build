@@ -79,14 +79,18 @@ export interface DisclosurePolicy {
   canGenerateContract: boolean;
 }
 
-export function getDisclosurePolicy(stage: DealStage): DisclosurePolicy {
+export function getDisclosurePolicy(stage: DealStage, viewingConfirmed = false): DisclosurePolicy {
   const idx = stageIndex(stage);
   const atLeast = (s: DealStage) => idx >= stageIndex(s);
 
   return {
     canSeeFullOwnerName: atLeast("offer_accepted"),
-    // الموقع الدقيق بعد حجز المعاينة فقط (قرار احمد 2026-12-13).
-    canSeeExactLocation: atLeast("viewing_requested"),
+    // الموقع الدقيق بعد تأكيد البائع حجز المعاينة فقط (قرار احمد 2026-12-13)؛
+    // viewing_requested طلب من المشتري وحده فلا يفتحه، وقبول العرض أو دفع
+    // العربون أو العقد بلا ختم تأكيد بائع لا يفتحه أبدًا — الختم وحده يفتحه
+    // للمشتري، والملغاة لا تفتحه — يطابق fn_listing_exact_location.
+    canSeeExactLocation:
+      stage !== "cancelled" && viewingConfirmed && atLeast("viewing_requested"),
     canOpenChat: atLeast("interested"),
     canSubmitOffer: atLeast("viewing_requested"),
     canPayDeposit: atLeast("offer_accepted"),

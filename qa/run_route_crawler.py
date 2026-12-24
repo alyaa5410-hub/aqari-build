@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Route-seeded button crawler, expanded for all Aqari roles/screens.
+
+Per role: open each seed route by deeplink, scroll-discover clickable
+nodes (up to AQARI_QA_SCROLLS swipes), tap every visible enabled clickable
+node once, screenshot on FAIL (+ one seed shot per route), then re-open the
+seed route (Back is unreliable across tabs/drawers/modals).
+
+  PASS       tapped; app alive and foreground is com.aqari.app
+  FAIL       tapped; app died / crash / foreground lost (screenshot kept),
+             or the seed route itself killed the app
+  NOT TESTED denylisted label (qa_lib.DENY), per-route cap overflow, or a
+             parameterized route whose tagged id was not provided
+
+Parameterized routes take ids from env (tagged test data only):
+  QA_LISTING_ID QA_DEAL_ID QA_CONVERSATION_ID QA_OFFICE_ID QA_LAWYER_ID
+  QA_CONTRACT_DEAL_ID QA_DOC_ID QA_WITNESS_TOKEN
+In the mock phase the built-in mock ids (l1/office_1/user_roya) are used.
+
+Env: AQARI_QA_BASE, AQARI_QA_TAG (e.g. staging-buyer), AQARI_QA_ROLE,
+AQARI_QA_ROUTES (comma override), AQARI_QA_MAX_TAPS_PER_ROUTE (80),
+AQARI_QA_SCROLLS (3).
+"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from qa_lib import (BASE, DENY, PKG, Recorder, app_alive, deeplink,
+                    foreground_pkg, hierarchy, label_of, launch, screenshot,
+                    shell, swipe_up, tap_node)
+
+TAG = os.environ.get("AQARI_QA_TAG", "mock")
+ROLE = os.environ.get("AQARI_QA_ROLE", "buyer")
+MAX_PER_ROUTE = int(os.environ.get("AQARI_QA_MAX_TAPS_PER_ROUTE", "80"))
+SCROLLS = int(os.environ.get("AQARI_QA_SCROLLS", "3"))
+OUT = BASE / TAG
+
+# Screens every signed-in role can open (54-screen inventory, COVERAGE.md).
+COMMON = [
+    "", "search", "favorites", "profile", "add-listing", "my-listings",
+    "deals", "notifications", "settings", "support", "premium",
+    "request-property", "offices", "lawyers", "deal-guide", "browse-map",
+    "legal/terms", "legal/privacy", "account-setup", "account-restricted",
+    "agreement", "report", "location-picker",
+]
+ROLE_EXTRA = {
+    "guest": ["auth/sign-in", "auth/sign-up", "auth/forgot-password",
+              "onboarding"],
+    "seller": [],
+    "buyer": [],
+    "renter": [],
+    "lawyer": ["lawyer/dashboard", "lawyer/apply"],
+    "office": ["office-tools"],
+    "admin": ["admin", "staff/whatsapp", "office-tools",
+              "lawyer/dashboard"],
+    "finance": ["admin"],
+    "support": ["admin", "staff/whatsapp"],
+}
+# route template -> env var holding the tagged id (mock default in mock tag)
+PARAM = [
+    ("listing/{id}", "QA_LISTING_ID", "l1"),
+    ("edit-listing/{id}", "QA_LISTING_ID", "l1"),
+    ("listing/documents/{id}", "QA_LISTING_ID", "l1"),
+    ("office/{id}", "QA_OFFICE_ID", "office_1"),
+    ("lawyer/{id}", "QA_LAWYER_ID", "user_roya"),
+    ("chat/{id}", "QA_CONVERSATION_ID", None),
+    ("deal/{id}", "QA_DEAL_ID", None),
+    ("deal/meeting/{id}", "QA_DEAL_ID", None),
+    ("deal/payments/{id}", "QA_DEAL_ID", None),
+    ("deal/video/{id}", "QA_DEAL_ID", None),
+    ("offer/{id}", "QA_DEAL_ID", None),
+    ("contract/{id}", "QA_CONTRACT_DEAL_ID", None),
+    ("lawyer-review/{id}", "QA_DEAL_ID", None),
+    ("lawyer/assign/{id}", "QA_DEAL_ID", None),
+    ("lawyer/verify/{id}", "QA_DEAL_ID", None),
+    ("review/{id}", "QA_DEAL_ID", None),
+    ("document/{id}", "QA_DOC_ID", None),
+    ("witness/{id}", "QA_WITNESS_TOKEN", None),
+    ("auth/verify-otp", None, ""),      # no-param auth screens
+    ("auth/reset-password", None, ""),
+    ("auth/confirm", None, ""),
+    ("auth/callback", None, ""),
+]
+
+
+def routes_for(role):
+    routes = list(COMMON) + ROLE_EXTRA.get(role, [])
+    missing = []
+    for template, env_name, mock_id in PARAM:
+        if env_name is None:
+            routes.append(template)
+            continue
+        value = os.environ.get(env_name, "") or (mock_id if TAG == "mock"
+                                                 else "")
+        if value:
+            routes.append(template.format(id=value))
+        else:
+            missing.append((template, env_name))
+    return routes, missing
+
+
+def clickable_nodes():
+    out, seen = [], set()
+    for n in hierarchy():
+        if not (n["clickable"] and n["enabled"]) or n["w"] < 8 or n["h"] < 8:
+            continue
+        key = (label_of(n), n["x"] // 20, n["y"] // 20)
+        if key not in seen:
+            seen.add(key)
+            out.append(n)
+    return out
+
+
+def discover():
+    """Collect clickable nodes across scroll positions (labels deduped)."""
+    found, seen = [], set()
+    for i in range(SCROLLS + 1):
+        for n in clickable_nodes():
+            key = label_of(n)
+            if key not in seen:
+                seen.add(key)
+                found.append(n)
+        if i < SCROLLS:
+            swipe_up()
+    return found
+
+
+def main():
+    rec = Recorder(phase=f"crawler-{TAG}", role=ROLE, out_dir=OUT)
+    if os.environ.get("AQARI_QA_ROUTES"):
+        routes = [r for r in os.environ["AQARI_QA_ROUTES"].split(",")]
+        missing = []
+    else:
+        routes, missing = routes_for(ROLE)
+    for template, env_name in missing:
+        rec.record(template, "open route", "NOT TESTED",
+                   f"{env_name} not provided (tagged id required)")
+    for route in routes:
+        slug = route.replace("/", "-") or "home"
+        deeplink(route)
+        if not app_alive():
+            rec.record(route or "(home)", "open route", "FAIL",
+                       "app process dead after deeplink")
+            launch()
+            continue
+        screenshot(OUT / "screenshots", f"{slug}-seed")
+        try:
+            nodes = discover()
+        except Exception as e:  # hierarchy failure is a FAIL, not a skip
+            rec.record(route or "(home)", "hierarchy", "FAIL", str(e))
+            continue
+        deeplink(route)  # back to top before tapping discovered labels
+        tapped = 0
+        for node in nodes:
+            label = label_of(node)
+            if DENY.search(label):
+                rec.record(route or "(home)", f"tap: {label}", "NOT TESTED",
+                           "denylist (destructive/payment/signing/external)")
+                continue
+            if tapped >= MAX_PER_ROUTE:
+                rec.record(route or "(home)", f"tap: {label}", "NOT TESTED",
+                           f"per-route cap {MAX_PER_ROUTE} reached")
+                continue
+            # Re-locate by label on the fresh seed screen (scroll if needed);
+            # a label that no longer resolves is FAIL, never silently PASS.
+            from qa_lib import tap_text
+            import re as _re
+            if not tap_text("^" + _re.escape(label) + "$", wait=4,
+                            scrolls=SCROLLS):
+                rec.record(route or "(home)", f"tap: {label}", "FAIL",
+                           "label discovered but not re-locatable")
+                deeplink(route)
+                continue
+            tapped += 1
+            rec.pressed += 1
+            alive, fg = app_alive(), foreground_pkg()
+            if alive and fg == PKG:
+                rec.record(route or "(home)", f"tap: {label}", "PASS",
+                           "alive, foreground=com.aqari.app")
+            elif alive:
+                rec.record(route or "(home)", f"tap: {label}", "FAIL",
+                           f"external foreground={fg} after tap")
+            else:
+                rec.record(route or "(home)", f"tap: {label}", "FAIL",
+                           f"app process dead after tap, foreground={fg}")
+                launch()
+            deeplink(route)
+    counts = rec.write("crawler-results")
+    return 1 if counts["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

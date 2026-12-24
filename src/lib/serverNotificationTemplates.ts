@@ -36,8 +36,8 @@ export function resolveServerNotification(
     return { titleKey: "notifications.tpl.warningTitle" };
   }
 
-  if (t === "تحديث درج الثقة") {
-    const m = b.match(/عدّلت إدارة المنصة درج الثقة في حسابك إلى (\d+)\/100\./);
+  if (t === "تحديث درجة الثقة" || t === "تحديث درج الثقة") {
+    const m = b.match(/عدّلت إدارة المنصة درج(?:ة)? الثقة في حسابك إلى (\d+)\/100\./);
     if (!m) return null;
     return {
       titleKey: "notifications.tpl.trustTitle",

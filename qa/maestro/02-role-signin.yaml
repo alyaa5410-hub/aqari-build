@@ -1,0 +1,41 @@
+# Parameterized sign-in for one tagged QA role account (env chosen
+# by the workflow: staging, or production with no real money).
+# Run: maestro test -e QA_EMAIL=... -e QA_PASSWORD=... -e QA_ROLE=buyer 02-role-signin.yaml
+# Tagged test accounts only, from GitHub secrets. Selectors verified against
+# app/auth/sign-in.tsx + src/lib/i18n.ts (signin.identifierPlaceholder /
+# signin.passwordPlaceholder / signin.signIn) in the current source snapshot.
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 20000
+- takeScreenshot: ${QA_ROLE}-01-launch
+# Onboarding gate: present on first launch only; optional so a returning
+# session does not fail the flow.
+- tapOn:
+    text: "ابدأ الآن"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "رقم الجوال أو البريد الإلكتروني"
+- inputText: ${QA_EMAIL}
+- tapOn: "كلمة المرور"
+- inputText: ${QA_PASSWORD}
+- hideKeyboard
+- takeScreenshot: ${QA_ROLE}-02-credentials-entered
+- tapOn: "تسجيل الدخول"
+- waitForAnimationToEnd:
+    timeout: 30000
+- takeScreenshot: ${QA_ROLE}-03-after-signin
+# Post-login proof: the home tab label must be visible. If sign-in failed
+# (wrong password, unconfirmed email, account-setup gate) this fails loudly
+# instead of letting the crawler press guest screens and call it post-login.
+- assertVisible: "الرئيسية"
+- tapOn: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: ${QA_ROLE}-04-profile
+- tapOn: "الرئيسية"
+- waitForAnimationToEnd:
+    timeout: 10000

@@ -24,12 +24,11 @@ import type { AccountType } from "./signupForm";
 import { toPersistedAccountType } from "./signupForm";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import * as WebBrowser from "expo-web-browser";
 import Constants from "expo-constants";
 // ملاحظة: لا نستورد @react-native-google-signin استيرادًا ثابتًا لأنه مكوّن ناتف
 // غير مضمّن في Expo Go، والاستيراد الثابت يفجّر TurboModuleRegistry.getEnforcing
-// عند التحميل. نحمّله كسولًا عند الحاجة فقط ونتراجع لتدفّق المتصفح الداخلي عند
-// عدم توفره.
+// عند التحميل. نحمّله كسولًا عند الحاجة فقط؛ وإن لم يتوفر على الجوال نفشل
+// بخطأ عربي واضح ولا نفتح متصفحًا أبدًا (قرار احمد).
 
 export type OAuthProvider = "google";
 
@@ -289,32 +288,14 @@ export async function deleteAccount() {
 }
 
 /**
- * يفتح تدفّق OAuth للمزوّد المحدَّد.
+ * يفتح تدفّق OAuth للمزوّد المحدَّد (Google فقط حاليًا).
  *
- * ── خطأ حقيقي كان موجودًا هنا واكتُشف أثناء الفحص ──────────────────────────
- * الكود القديم كان يستدعي supabase.auth.signInWithOAuth() ثم يتوقف، معتمدًا
- * على تعليق يزعم أن "Supabase JS يتولى فتح المتصفح تلقائيًا على الجوال". هذا
- * غير صحيح: تلك الدالة تفتح المتصفح تلقائيًا فقط في بيئة ويب حقيقية (عبر
- * window.location.assign). في React Native لا يوجد window، فالدالة كانت
- * ببساطة *لا تفعل شيئًا مرئيًا* — تُرجع رابط مصادقة (data.url) ولا يفتحه أحد.
- * هذا سبب ظهور أزرار جوجل/فيسبوك/آبل "معطوبة" بعد تثبيت التطبيق على الجوال
- * رغم أن الإعداد في Google Console ولوحة Supabase صحيح.
- *
- * ── الإصلاح ─────────────────────────────────────────────────────────────
- * على الجوال:
- *  1) نطلب رابط المصادقة فقط دون فتح أي شيء (skipBrowserRedirect: true).
- *  2) نفتحه يدويًا عبر WebBrowser.openAuthSessionAsync (متصفح مصادقة داخلي
- *     من expo-web-browser) الذي يلتقط تلقائيًا عودة الرابط العميق
- *     (aqari://auth/callback المُعرَّف عبر scheme في app.json) ويُرجعه لنا
- *     كنص URL مباشرة.
- *  3) نستخرج access_token/refresh_token (تدفّق implicit) أو "code" (تدفّق
- *     PKCE) من ذلك الرابط ونثبّت الجلسة يدويًا عبر setSession/
- *     exchangeCodeForSession.
- * على الويب: يبقى السلوك كما كان (المتصفح يعيد التوجيه فعليًا، ثم
- * detectSessionInUrl في supabaseClient.ts يلتقط الجلسة تلقائيًا).
- *
- * ملاحظة تبقى خارج الكود: يفترض هذا أن aqari://auth/callback مُدرَج ضمن
- * Authentication > URL Configuration > Redirect URLs في Supabase.
+ * قرار احمد الحاسم: على الجوال (Android/iOS) منتقي حساب Google داخل
+ * التطبيق فقط عبر SDK الأصلي — لا يفتح المتصفح أبدًا، لا بعد اختيار
+ * الحساب ولا عند غياب المكوّن الأصلي (Expo Go أو فشل تحميل المكتبة)؛
+ * عند الغياب أو الفشل خطأ عربي واضح بدلًا عنه. على الويب يبقى مسار
+ * إعادة التوجيه الطبيعي في المتصفح كما هو، ويلتقط detectSessionInUrl
+ * في supabaseClient.ts الجلسة عند العودة.
  */
 export async function signInWithOAuth(provider: OAuthProvider, remember = true) {
   // في وضع mock (Supabase غير مضبوط) نُظهر رسالة واضحة بدل خطأ تقني.
@@ -323,25 +304,34 @@ export async function signInWithOAuth(provider: OAuthProvider, remember = true) 
   }
   await setRememberMe(remember);
 
-  // تدفّق أصلي على الجوال: منتقي حساب جوجل يظهر كنافذة سفلية داخل التطبيق بلا
-  // متصفح إطلاقًا، ثم نبادل idToken بجلسة Supabase. المتصفح يبقى مسارًا للويب
-  // فقط (حيث لا يوجد SDK أصلي). في Expo Go لا يتوفر المكوّن الناتف للمكتبة،
-  // فنرتدّ حتمًا للتدفّق أدناه عبر متصفح التطبيق الداخلي.
-  if (provider === "google" && Platform.OS !== "web" && isGoogleSigninAvailable()) {
+  if (provider === "google" && Platform.OS !== "web") {
+    // الجوال: أصلي فقط. غياب المكوّن الناتف = خطأ واضح، لا متصفح.
+    if (!isGoogleSigninAvailable()) {
+      console.warn("[auth] native Google sign-in unavailable; browser fallback disabled");
+      throw new Error(
+        "تسجيل الدخول بجوجل داخل التطبيق غير متاح في هذا البناء. حدّث التطبيق إلى أحدث نسخة أو سجّل الدخول بالبريد وكلمة المرور."
+      );
+    }
     // تدفّق أصلي: signInWithGoogleNative يمسح الجلسة المحلية أولًا فيُظهر
     // منتقي الحساب، ولا يمسّ جلسة Supabase الحالية إن ألغى المستخدم الاختيار.
     try {
       return await signInWithGoogleNative();
     } catch (e) {
-      // فشل إعداد/توفّر Google Play Services لا يجب أن يمنع الدخول كليًا؛
-      // نكمل بتدفّق المتصفح الذي يحمل prompt=select_account أيضًا.
-      console.warn("[auth] native Google sign-in unavailable, falling back to browser", e);
+      // ممنوع فتح المتصفح بعد ظهور المنتقي واختيار الحساب — الارتداد
+      // الصامت السابق كان يبتلع خطأ الإعداد (مثل DEVELOPER_ERROR لغياب
+      // تسجيل Android OAuth للحزمة+البصمة) ثم يفتح المتصفح، فيرى
+      // المستخدم دخولين. نفشل بصوت واضح مع رمز الخطأ للتشخيص.
+      const code = (e as { code?: string | number })?.code;
+      console.warn("[auth] native Google sign-in failed; browser fallback disabled", e);
+      throw new Error(
+        "تعذّر إكمال تسجيل الدخول بجوجل داخل التطبيق. حاول مرة أخرى." +
+          (code !== undefined ? ` (رمز الخطأ: ${code})` : ""),
+      );
     }
   }
 
+  // الويب فقط: إعادة توجيه طبيعية في المتصفح.
   const redirectTo = buildOAuthRedirectUrl();
-  // هذه المعاملات خاصة بـGoogle؛ لا نرسلها إلى Apple/Facebook حتى لا يرفضها
-  // مزوّد المصادقة أو يظهر منتقي حساب غير مدعوم.
   const googleAccountPickerParams =
     provider === "google"
       ? { prompt: "select_account", include_granted_scopes: "true" }
@@ -356,39 +346,10 @@ export async function signInWithOAuth(provider: OAuthProvider, remember = true) 
     return data;
   }
 
-  // ---- الجوال (iOS/Android) ----
-  // إلغاء جلسة Google المحفوظة محليًا فقط لفرض اختيار الحساب. لا نستخدم
-  // signOut({scope:"global"}) هنا: كان يُبطل جلسات المستخدم على كل أجهزته
-  // حتى لو ألغى اختيار الحساب. الرابط نفسه يحمل prompt=select_account.
-  if (provider === "google") {
-    await signOutGoogleNative().catch(() => {});
-  }
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider,
-    options: {
-      redirectTo,
-      skipBrowserRedirect: true,
-      queryParams: googleAccountPickerParams,
-    },
-  });
-  if (error) throw error;
-  if (!data?.url) {
-    throw new Error("تعذّر بدء تسجيل الدخول، حاول مرة أخرى.");
-  }
-
-  // فتح متصفح المصادقة الداخلي والانتظار حتى يعود المستخدم برابط العودة.
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-
-  if (result.type === "cancel" || result.type === "dismiss") {
-    // المستخدم أغلق المتصفح بنفسه — ليس خطأً تقنيًا يستحق رسالة تنبيه.
-    return null;
-  }
-  if (result.type !== "success" || !result.url) {
-    throw new Error("تعذّر إكمال تسجيل الدخول عبر " + provider + "، حاول مرة أخرى.");
-  }
-
-  await completeOAuthSession(result.url);
-  return getCurrentSession();
+  // دفاع أخير: أي مسار جوال غير أصلي مرفوض — لا متصفح على الجوال أبدًا.
+  throw new Error(
+    "تسجيل الدخول بجوجل داخل التطبيق غير متاح في هذا البناء. حدّث التطبيق إلى أحدث نسخة أو سجّل الدخول بالبريد وكلمة المرور."
+  );
 }
 
 /**
@@ -452,7 +413,10 @@ async function signOutGoogleNative(opts: { revoke?: boolean } = {}): Promise<voi
  * متطلبات إعداد خارجية لازم تتحقق مرة واحدة في Google Cloud Console (نفس مشروع
  * معرّف عميل الويب أدناه)، وإلا ظهر خطأ DEVELOPER_ERROR (رمز 10):
  *   - OAuth client من نوع Android باسم الحزمة com.aqari.app وبصمة SHA-1 الخاصة
- *     بمفتاح التوقيع الثابت f90a8a13106dc6ca4dd8cec6fcf81fb325d0a508.
+ *     بمفتاح توقيع البناء نفسه (زوج الحزمة+البصمة معًا). بصمة مفتاح احمد الأصلي
+ *     f90a8a13… مسجلة مع الحزمة القديمة sa.aqari.app فقط، ولا تعمل مع com.
+ *     لبناء المعاينة debug البصمة: 5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25
+ *     وللإنتاج عميل إضافي لكل بصمة (EAS ثم Play App Signing).
  *   - أن يكون GOOGLE_WEB_CLIENT_ID هو نفسه المُسجَّل في مزوّد Google بـSupabase.
  */
 async function signInWithGoogleNative() {
@@ -499,49 +463,6 @@ async function signInWithGoogleNative() {
     if (code === "SIGN_IN_CANCELLED" || code === "12501") return null;
     throw e;
   }
-}
-
-/**
- * يستخرج بيانات الجلسة من رابط العودة بعد مصادقة المزوّد على الجوال ويثبّتها
- * يدويًا. supabase-js لا "يلتقط" الروابط العميقة تلقائيًا خارج بيئة المتصفح،
- * فمجرّد فتح الرابط لا يكفي وحده لإنشاء جلسة.
- */
-async function completeOAuthSession(url: string): Promise<void> {
-  // تدفّق implicit (الافتراضي): التوكنات تصل في جزء الرابط بعد # مثل
-  // aqari://auth/callback#access_token=...&refresh_token=...&expires_in=...
-  const hashPart = url.split("#")[1];
-  if (hashPart) {
-    const params = new URLSearchParams(hashPart);
-    const accessToken = params.get("access_token");
-    const refreshToken = params.get("refresh_token");
-    if (accessToken && refreshToken) {
-      const { error } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-      if (error) throw error;
-      return;
-    }
-    const hashError = params.get("error_description") ?? params.get("error");
-    if (hashError) throw new Error(decodeURIComponent(hashError));
-  }
-
-  // تدفّق PKCE (إن كان مفعّلاً): كود واحد ضمن معاملات الاستعلام (?code=...)
-  // يُبادَل بجلسة عبر خادم Supabase.
-  const queryPart = url.split("#")[0].split("?")[1];
-  if (queryPart) {
-    const params = new URLSearchParams(queryPart);
-    const code = params.get("code");
-    if (code) {
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (error) throw error;
-      return;
-    }
-    const queryError = params.get("error_description") ?? params.get("error");
-    if (queryError) throw new Error(decodeURIComponent(queryError));
-  }
-
-  throw new Error("رابط العودة من المزوّد لا يحتوي بيانات جلسة صالحة.");
 }
 
 /**

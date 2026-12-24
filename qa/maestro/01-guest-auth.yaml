@@ -1,0 +1,64 @@
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 01-onboarding
+- tapOn: "ابدأ الآن"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 02-sign-in
+- tapOn: "تسجيل الدخول"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 03-sign-in-empty-validation
+- tapOn: "إبقائي مسجلاً الدخول"
+- takeScreenshot: 04-remember-toggled
+- tapOn: "إبقائي مسجلاً الدخول"
+- tapOn: "نسيت كلمة المرور؟"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 05-forgot-password
+- tapOn: "إرسال رابط الاستعادة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 06-forgot-empty-validation
+- tapOn: "عودة لتسجيل الدخول"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 07-back-to-sign-in
+- tapOn: "إنشاء حساب"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 08-sign-up
+- tapOn: "مكتب أو شركة عقارية — أدير عدة عقارات تحت اسم منشأة"
+- takeScreenshot: 09-sign-up-office-selected
+- tapOn: "محامٍ — أراجع وأوثّق صكوك الملكية للصفقات — حساب وحساب بنكي مستقلّان عن أي مكتب"
+- takeScreenshot: 10-sign-up-lawyer-selected
+- tapOn: "باحث عن عقار — أدوّر على عقار للشراء أو الإيجار"
+- takeScreenshot: 11-sign-up-seeker-selected
+- tapOn: "مالك عقار — أنشر عقاري للبيع أو الإيجار بنفسي"
+- takeScreenshot: 12-sign-up-owner-selected
+- tapOn: "متابعة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 13-sign-up-empty-validation
+- tapOn: "الشروط والأحكام"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 14-terms
+- back
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "سياسة الخصوصية"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 15-privacy
+- back
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn: "لديك حساب بالفعل؟ سجّل الدخول"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 16-returned-sign-in

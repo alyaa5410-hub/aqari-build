@@ -21,6 +21,10 @@ const CODE_PREFIX = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::\s*(.*))?$/s;
 
 /** أنماط معروفة → مفتاح i18n لرسالة بشرية مع إجراء. */
 const PATTERNS: { test: RegExp; key: string }[] = [
+  // تصدير العقد: بلا snapshot مجمّد / مشاركة أصلية غير متاحة (قبل أنماط missing_ العامة)
+  { test: /contract_snapshot_missing/i, key: "contract.snapshotMissing" },
+  { test: /contract_sharing_unavailable/i, key: "contract.sharingUnavailable" },
+  { test: /contract_download_cancelled/i, key: "contract.downloadCancelled" },
   // شبكة / انقطاع
   { test: /network|fetch failed|failed to fetch|timeout|timed out|econn|socket|offline|انقطع|الاتصال/i, key: "uxerr.network" },
   // مصادقة محددة (قبل نمط الجلسة العام: «Invalid login credentials» ليست
@@ -38,6 +42,9 @@ const PATTERNS: { test: RegExp; key: string }[] = [
   { test: /row-level security|rls|permission denied|not authorized|unauthorized|forbidden|insufficient_privilege|42501|_staff_only|_operator_only|_role_only|seat_mismatch|not_assigned/i, key: "uxerr.permission" },
   // إيصال/مرجع بنكي مستخدم من قبل في دفعة أخرى (قبل نمط التكرار العام)
   { test: /txn_proof_duplicate|receipt or bank reference was already used/i, key: "uxerr.receiptDuplicate" },
+  // SR-01: مرجع تحويل مستحقات مكرر / مبلغ أو عملة مؤكدة لا تطابق الحصة
+  { test: /payout_bank_reference_duplicate/i, key: "uxerr.payoutRefDuplicate" },
+  { test: /payout_amount_mismatch|payout_currency_mismatch/i, key: "uxerr.payoutAmountMismatch" },
   // طلب دفع/تعيين محامٍ منتهي المهلة — الحل إنشاء طلب جديد لا إعادة المحاولة
   { test: /txn_payment_expired|assignment_expired|payment request expired|response window closed/i, key: "uxerr.expired" },
   // تكرار

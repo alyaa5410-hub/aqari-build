@@ -32,6 +32,8 @@ export interface ContractBuildInput {
 
 /** سطر شاهد يُدمج في صندوق الإمضاءات النهائي. */
 export interface ContractWitnessLine {
+  /** معرّف الشاهد لربط حالة التنفيذ (توقيع/رابط صورة) بسطر الهوية المجمّد. */
+  witnessId?: string;
   fullName: string;
   /** نوع الهوية (بطاقة قومية/جواز سفر) — يُعرض قبل الرقم. */
   idType?: IdentityType | null;
@@ -39,6 +41,124 @@ export interface ContractWitnessLine {
   signed: boolean;
   /** رابط موقّع قصير الأجل لصورة توقيع الشاهد (من حاوية witness-docs). */
   signatureUrl?: string | null;
+}
+
+/** snapshot العقد الخادمي المجمّد (20261207) — مصدر العرض الوحيد. */
+export interface ServerContractSnapshot {
+  template: string;
+  deal: {
+    id: string; listing_id: string; buyer_id: string; seller_id: string;
+    deal_type: "sale" | "rent" | null; offer_amount: number | null;
+    created_at: string; contract_generated_at: string;
+    rent_months: number | null; lease_start: string | null;
+    lease_end: string | null; deposit_months: number | null;
+    notice_days: number | null;
+  };
+  listing: {
+    id: string; owner_id: string; title: string; price: number;
+    currency: Listing["currency"]; purpose: Listing["purpose"];
+    property_type: Listing["propertyType"]; city: string; district: string;
+    bedrooms: number; bathrooms: number; area_sqm: number;
+  };
+  seller: { id: string; full_name: string; id_type: IdentityType | null; id_number?: string | null; id_number_masked: string | null };
+  buyer: { id: string; full_name: string; id_type: IdentityType | null; id_number?: string | null; id_number_masked: string | null };
+  commission_percent: number | null;
+  escrow_clause_status: string;
+  lawyer: {
+    lawyer_id: string; fee_percent: number | null; full_name: string;
+    id_type?: IdentityType | null; id_number?: string | null;
+    id_number_masked?: string | null;
+    verification_kind: string | null; bar_number: string | null;
+    license_number: string | null;
+  } | null;
+  /** هويات مجمّدة خادميًا (20261209) مغطاة ببصمة snapshot — لا بيانات حية. */
+  identities?: {
+    seller: SnapshotIdentity | null;
+    buyer: SnapshotIdentity | null;
+    lawyer: SnapshotIdentity | null;
+    witnesses: Array<{
+      witness_id: string; full_name: string; nationality: string | null;
+      id_type: IdentityType | null; id_last4: string | null; id_hash: string;
+    }>;
+  } | null;
+}
+
+export interface SnapshotIdentity {
+  role: string; user_id: string; full_name: string;
+  id_type: IdentityType | null; id_number: string | null;
+  id_number_masked: string | null;
+}
+
+/**
+ * parity العرض: كل حقل قانوني معروض يأتي من snapshot الخادمي المجمّد،
+ * لا من بيانات حية قد تتغير بعد توليد العقد. خانات التنفيذ (تواقيع/
+ * شهود/هويات كاملة) تبقى ربطًا مستقلًا كما هي.
+ */
+export function applyServerContractSnapshot(
+  input: ContractBuildInput, snap: ServerContractSnapshot
+): ContractBuildInput {
+  const lawyerLabel = snap.lawyer
+    ? `${snap.lawyer.full_name}${snap.lawyer.bar_number || snap.lawyer.license_number
+        ? ` (${snap.lawyer.verification_kind === "firm" ? "ترخيص" : "قيد"} ${snap.lawyer.bar_number ?? snap.lawyer.license_number ?? ""})`
+        : ""}`
+    : null;
+  return {
+    ...input,
+    deal: {
+      ...input.deal, id: snap.deal.id, listingId: snap.deal.listing_id,
+      buyerId: snap.deal.buyer_id, sellerId: snap.deal.seller_id,
+      dealType: snap.deal.deal_type ?? input.deal.dealType,
+      offerAmount: snap.deal.offer_amount ?? undefined,
+      createdAt: snap.deal.created_at,
+      contractGeneratedAt: snap.deal.contract_generated_at,
+      rentMonths: snap.deal.rent_months, leaseStart: snap.deal.lease_start,
+      leaseEnd: snap.deal.lease_end, depositMonths: snap.deal.deposit_months,
+      noticeDays: snap.deal.notice_days,
+      escrowStatus: snap.escrow_clause_status === "hold" ? "hold" : input.deal.escrowStatus,
+    },
+    listing: {
+      ...input.listing, id: snap.listing.id, ownerId: snap.listing.owner_id,
+      title: snap.listing.title, price: snap.listing.price,
+      currency: snap.listing.currency, purpose: snap.listing.purpose,
+      propertyType: snap.listing.property_type, city: snap.listing.city,
+      district: snap.listing.district, bedrooms: snap.listing.bedrooms,
+      bathrooms: snap.listing.bathrooms, areaSqm: snap.listing.area_sqm,
+    },
+    sellerLegalName: snap.seller.full_name,
+    buyerLegalName: snap.buyer.full_name,
+    sellerIdLabel: snap.seller.id_number_masked,
+    buyerIdLabel: snap.buyer.id_number_masked,
+    lawyerLabel,
+    lawyerFeePercent: snap.lawyer?.fee_percent ?? null,
+    commissionPercent: snap.commission_percent,
+    generatedAt: snap.deal.contract_generated_at,
+    // الهويات من snapshot المجمّد فقط؛ غيابها (snapshot قديم) = بلا أرقام
+    // حية احتياطية — fail-closed على المقنّع المجمّد أعلاه.
+    identities: snap.identities
+      ? (["seller", "buyer", "lawyer"] as const)
+          .map((role) => snap.identities![role])
+          .filter((i): i is SnapshotIdentity => Boolean(i?.id_number))
+          .map((i) => ({
+            role: i.role as ContractIdentity["role"],
+            idType: i.id_type, idNumber: i.id_number as string,
+          }))
+      : [],
+    // أسطر الشهود (الاسم/النوع/المقنّع) من identities المجمّدة؛ حالة
+    // التنفيذ وحدها (وقّع/رابط الصورة) تُدمج بالمعرّف من القائمة الحية.
+    witnesses: snap.identities
+      ? snap.identities.witnesses.map((w) => {
+          const live = (input.witnesses ?? []).find((x) => x.witnessId === w.witness_id);
+          return {
+            witnessId: w.witness_id,
+            fullName: w.full_name,
+            idType: w.id_type,
+            idNumberMasked: w.id_last4 ? `••••••${w.id_last4}` : null,
+            signed: live?.signed ?? false,
+            signatureUrl: live?.signatureUrl ?? null,
+          };
+        })
+      : input.witnesses,
+  };
 }
 
 /** عائلات قوالب العقد — تُجمَّع الأنواع التسعة في ثلاث قوالب بأسس تفصيلية. */
@@ -197,9 +317,9 @@ function buildClauses(input: ContractBuildInput, family: ContractFamily): string
       ``,
       `البند الثامن (ضمان الملكية): يقرّ المؤجِّر بأن العين المؤجَّرة خالية من أي رهن أو حجز أو نزاعٍ قضائي يمنع الانتفاع بها، ويضمن عدم التعرض للمستأجر طوال مدة الإيجار، فإذا ظهر مستحق أو تعرّض منع الانتفاع التزم المؤجِّر بردّ التأمين والأجرة المدفوعة عن مدة الحرمان مع التعويض.`,
       ``,
-      `البند التاسع (الشهود): لا يصح إبرام هذا العقد إلا بشاهدين حاضرَين لِاجتماع التحقق عبر الفيديو الذي يرتيبه مشغّل المنصة قبل التوقيع، وأثبتا هويتهما ببطاقة قومية أو جواز سفر، ويشهدان بمعاينة الأطراف وتمام إرادتهم.`,
+      `البند التاسع (الشهود): لا يصح إبرام هذا العقد إلا بشاهدين حاضرَين لِاجتماع التحقق عبر الفيديو الذي يرتّبه مشغّل المنصة قبل التوقيع، وأثبتا هويتهما ببطاقة قومية أو جواز سفر، ويشهدان بمعاينة الأطراف وتمام إرادتهم.`,
       ``,
-      `البند العاشر (الموثِّق القانوني): يقوم ${notary} بتوثيق صحة التعامل، والإشراف على سالمة المستندات، وتوثيق حضور الأطراف والشهود اجتماعَ التحقق المذكور.`,
+      `البند العاشر (الموثِّق القانوني): يقوم ${notary} بتوثيق صحة التعامل، والإشراف على سلامة المستندات، وتوثيق حضور الأطراف والشهود اجتماعَ التحقق المذكور.`,
       ``,
       `البند الحادي عشر (الأحكام العامة): لا يصح تعديل أي بند من هذا العقد إلا بموافقة الطرفين والموثِّق، وتُحال النزاعات الناشئة عنه إلى المحاكم المختصة في جمهورية السودان وفق أحكام قانون المعاملات المدنية لسنة 1984م، وهذا العقد سند تعاقدي خاص بين الطرفين ولا يُغني بذاته عن أي إجراء رسمي تقتضيه الجهات المختصة.`,
       ``,
@@ -228,9 +348,9 @@ function buildClauses(input: ContractBuildInput, family: ContractFamily): string
     ``,
     `البند الخامس (ضمان الملكية): يقرّ الطرف الأول بأن المبيع خالٍ من أي رهن أو حجز أو حق ارتفاق للغير أو نزاعٍ قضائي، ولم يسبق تصرفه فيه أو الوعد ببيعه، ويضمن عدم التعرض والاستحقاق، فإذا ظهر له مستحق أو تعرّض للطرف الثاني التزم الطرف الأول برد المدفوع كاملًا مع التعويض.`,
     ``,
-    `البند السادس (الشهود): لا يصح إبرام هذا العقد إلا بشاهدين حاضرَين لِاجتماع التحقق عبر الفيديو الذي يرتيبه مشغّل المنصة قبل التوقيع، وأثبتا هويتهما ببطاقة قومية أو جواز سفر، ويشهدان بمعاينة الأطراف وتمام إرادتهم.`,
+    `البند السادس (الشهود): لا يصح إبرام هذا العقد إلا بشاهدين حاضرَين لِاجتماع التحقق عبر الفيديو الذي يرتّبه مشغّل المنصة قبل التوقيع، وأثبتا هويتهما ببطاقة قومية أو جواز سفر، ويشهدان بمعاينة الأطراف وتمام إرادتهم.`,
     ``,
-    `البند السابع (الموثِّق القانوني): يقوم ${notary} بتوثيق صحة التعامل، والإشراف على سالمة المستندات، وتوثيق حضور الأطراف والشهود اجتماعَ التحقق المذكور.`,
+    `البند السابع (الموثِّق القانوني): يقوم ${notary} بتوثيق صحة التعامل، والإشراف على سلامة المستندات، وتوثيق حضور الأطراف والشهود اجتماعَ التحقق المذكور.`,
     ``,
     `البند الثامن (الأحكام العامة): لا يصح تعديل أي بند من هذا العقد إلا بموافقة الطرفين والموثِّق، وتُحال النزاعات الناشئة عنه إلى المحاكم المختصة في جمهورية السودان وفق أحكام قانون المعاملات المدنية لسنة 1984م، وهذا العقد سند تعاقدي خاص بين الطرفين ولا يُغني بذاته عن أي إجراء نقل ملكية رسمي.`,
     ``,
@@ -512,7 +632,7 @@ export function buildContractHtml(input: ContractBuildInput): string {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/>
 <title>${escapeHtml(title)} — سوق العقار الموحد</title>
 <style>
-@page { size: A4; margin: 16mm; }
+@page { size: A4; margin: 16mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 10px; color: #546e7a; } }
 body { font-family: 'Segoe UI', Tahoma, sans-serif; color:#1B3A4B; background:#fff; padding:16px; line-height:1.9; direction:rtl; }
 h1 { font-size:20px; text-align:center; margin:2px 0; }
 .meta { color:#5b6b75; font-size:12px; text-align:center; margin-bottom:12px; }
@@ -544,4 +664,13 @@ ${clausesHtml}
 <div class="footer">${contractTail(input).map((l) => escapeHtml(l)).join("<br/>")}</div>
 <div class="fingerprint">بصمة المستند المُصدَّر: ${escapeHtml(fingerprint)} — نسخة مُتتبَّعة صادرة من منصّة عقاري.</div>
 </body></html>`;
+}
+
+/**
+ * مصدر PDF/الطباعة: نفس مستند HTML المبني من snapshot المجمّد حرفيًا —
+ * لا مسار عرض ثانٍ ولا بيانات حية. الشاشة تمرّره إلى expo-print
+ * (printToFileAsync/printAsync) فتطابق نسخة PDF النص والـHTML.
+ */
+export function buildContractPdfHtml(input: ContractBuildInput): string {
+  return buildContractHtml(input);
 }

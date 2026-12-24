@@ -122,7 +122,8 @@ export type PaymentDisplayState =
   | "rejected"
   | "expired"
   | "refund_pending"
-  | "refunded";
+  | "refunded"
+  | "historical_forfeited";
 
 function toEpochMs(value: string | number | Date | null | undefined): number | null {
   if (value == null) return null;
@@ -135,9 +136,11 @@ function toEpochMs(value: string | number | Date | null | undefined): number | n
  * - pending قبل المهلة: بانتظار التحويل؛ عند بلوغ المهلة أو تجاوزها: منتهية.
  * - proof_uploaded / under_verification: بانتظار التحقق اليدوي.
  * - verified / approved_for_release / released: دفع مؤكد (الإفراج تفصيل داخلي).
- * - forfeit_pending / forfeited: دفع مؤكد أيضًا — العربون المصادَر مبلغ
- *   مؤكد في طريقه للبائع أو صُرف له، كـ released تمامًا؛ عرضه «مستردًا»
- *   كذب على الدافع، وتفاصيل المصادرة تُعرض في سياق إلغاء الصفقة لا هنا.
+ * - forfeit_pending: حالة تاريخية قبل سياسة الاسترداد (2026-12-14)؛
+ *   لا تُنشأ جديدة، والمعلّق منها يتحول لاسترداد خادميًا، فيُعرض
+ *   بانتظار الاسترداد — لا «تم التحقق» أبدًا (شرط مجلس 2026-12-23).
+ * - forfeited: مصادرة تاريخية منفذة قبل السياسة؛ تُعرض كحالة تاريخية
+ *   صريحة، لا كتحقق ناجح.
  * - rejected: مرفوض. expired: منتهية المهلة. refund_pending / refunded:
  *   استرداد قيد التنفيذ/تم.
  * انتهاء المهلة يخص pending فقط: من رفع إثباته لا تنتهي دفعته بالمهلة.
@@ -162,9 +165,11 @@ export function paymentDisplayState(
     case "verified":
     case "approved_for_release":
     case "released":
-    case "forfeit_pending":
-    case "forfeited":
       return "verified";
+    case "forfeit_pending":
+      return "refund_pending";
+    case "forfeited":
+      return "historical_forfeited";
     case "rejected":
       return "rejected";
     case "expired":

@@ -166,12 +166,12 @@ export default function HomeScreen() {
     () =>
       filteredListings
         .filter(
-          (l) => { const pt = l.approxLocation ?? l.exactLocation; return pt != null && Number.isFinite(pt.lat) && Number.isFinite(pt.lng); }
+          (l) => { const pt = l.approxLocation; return pt != null && Number.isFinite(pt.lat) && Number.isFinite(pt.lng); }
         )
         .map((l) => ({
           id: l.id,
-          lat: (l.approxLocation ?? l.exactLocation)!.lat,
-          lng: (l.approxLocation ?? l.exactLocation)!.lng,
+          lat: l.approxLocation!.lat,
+          lng: l.approxLocation!.lng,
           title: l.title,
           priceLabel: formatPrice(l.price, l.currency),
           typeText: `${t(`type.${l.propertyType}`)} ${l.purpose === "sale" ? t("type.forSale") : t("type.forRent")}`,

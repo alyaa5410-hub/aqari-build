@@ -65,7 +65,7 @@ export function PropertyCard({ listing, onPress, isFavorited, onToggleFavorite, 
             <Text style={[styles.featuredText, variant === "grid" && styles.featuredTextGrid]}>{t("card.featured")}</Text>
           </View>
         )}
-        {isPremiumOffice && !isCurrentlyFeatured(listing.featuredUntil) && (
+        {isPremiumOffice && (
           <View style={styles.officeBadge}>
             <Ionicons name="business-outline" size={11} color="#fff" />
             <Text style={styles.officeText}>{t("card.trustedOffice")}</Text>

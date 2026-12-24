@@ -46,6 +46,8 @@ const CONDITIONS: { key: PropertyCondition; labelKey: string }[] = [
   { key: "shell", labelKey: "editlisting.condition.shell" },
 ];
 
+const PLACEHOLDER_IMAGE = "https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=1200";
+
 const MAX_IMAGES = 6;
 
 export default function EditListingScreen() {
@@ -160,7 +162,6 @@ export default function EditListingScreen() {
       notifyAlert(t("editlisting.missingDataTitle"), t("editlisting.missingFieldsMsg"));
       return;
     }
-    if (images.length === 0) { notifyAlert(t("editlisting.missingDataTitle"), t("addlisting.photoRequired")); return; }
     const priceNum = Number(price);
     const areaNum = Number(areaSqm);
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
@@ -194,8 +195,8 @@ export default function EditListingScreen() {
         condition,
         officialAdReference: officialAdReference.trim() || undefined,
         utilities: { electricity, water, sewage },
-        images: images.length ? images : [],
-        coverImage: coverUrl ?? images[0] ?? null,
+        images: images.length ? images : [PLACEHOLDER_IMAGE],
+        coverImage: images.length ? coverUrl ?? images[0] : PLACEHOLDER_IMAGE,
         exactLocation: loc ?? null,
       });
       await Promise.all(removedImages.map((url) => svc.removeListingImage(url).catch(() => {})));

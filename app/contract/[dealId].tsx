@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, Image } from "react-native";
+import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, Image, Platform } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
@@ -9,8 +9,9 @@ import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { getDataService } from "../../src/lib/dataService";
 import { SignaturePad } from "../../src/components/SignaturePad";
 import { SignaturePreview } from "../../src/components/SignaturePreview";
-import { buildContractText, buildContractHtml, buildContractSignatureBoxes, contractTextHash, roleLabel, signatureMethodLabel, formatContractDate, type ContractBuildInput, type ContractSignatureBox } from "../../src/lib/contractBuilder";
+import { buildContractText, buildContractPdfHtml, buildContractSignatureBoxes, roleLabel, signatureMethodLabel, formatContractDate, type ContractBuildInput, type ContractSignatureBox, applyServerContractSnapshot, type ServerContractSnapshot } from "../../src/lib/contractBuilder";
 import { currencyFullName } from "../../src/lib/format";
+import { hasContractExportContent, shareContractPdfWith, downloadContractPdfWith, contractPdfFileName } from "../../src/lib/contractExport";
 import { notifyAlert, confirmAndRun } from "../../src/lib/dialogs";
 import type { ContractSignature, Deal, DealWitness, ExclusiveListingAgreement, IdentityType, LawyerAssignment, LawyerVerification, Listing, PartyIdentitySlot, Profile, ContractIdentity } from "../../src/lib/types";
 import { useT } from "../../src/lib/i18n";
@@ -70,13 +71,86 @@ function printContract(html: string) {
 }
 
 async function shareContractPdf(html: string): Promise<void> {
-  if (isWeb()) {
-    printContract(html);
-    return;
-  }
-  const { uri } = await Print.printToFileAsync({ html });
-  if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "العقد — سوق العقار الموحد" });
+  // بلا snapshot المحتوى فارغ، والمشاركة الأصلية غير المتاحة خطأ صريح
+  // يُعرض للمستخدم — لا تصدير فارغ ولا نجاح صامت (contractExport).
+  await shareContractPdfWith(
+    {
+      isWeb,
+      printWeb: printContract,
+      printToFile: (h) => Print.printToFileAsync({ html: h }),
+      isSharingAvailable: () => Sharing.isAvailableAsync(),
+      shareFile: (uri) => Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "العقد — سوق العقار الموحد" }),
+    },
+    html
+  );
+}
+
+/**
+ * تنزيل PDF مباشر: أندرويد يحفظ في مجلد يختاره المستخدم (SAF، يبدأ من
+ * التنزيلات) بلا صلاحية تخزين؛ iOS يحفظ في مستندات التطبيق ثم يفتح ورقة
+ * النظام لحفظه في «الملفات». لا مكتبة جديدة — expo-file-system/sharing
+ * الموجودتان أصلًا، ونفس زر/أسلوب أزرار العقد الحالية بلا تغيير تصميم.
+ */
+async function downloadContractPdf(html: string, dealId: string | undefined) {
+  return downloadContractPdfWith(
+    {
+      isWeb,
+      printWeb: printContract,
+      platform: () => Platform.OS,
+      printToFile: (h) => Print.printToFileAsync({ html: h }),
+      saveToPickedDirectory: async (uri, fileName) => {
+        const legacy = await import("expo-file-system/legacy");
+        const { StorageAccessFramework, EncodingType } = legacy;
+        const initial = StorageAccessFramework.getUriForDirectoryInRoot("Download");
+        const permissions = await StorageAccessFramework.requestDirectoryPermissionsAsync(initial);
+        if (!permissions.granted) return null;
+        const targetUri = await StorageAccessFramework.createFileAsync(
+          permissions.directoryUri,
+          fileName,
+          "application/pdf"
+        );
+        const { File } = await import("expo-file-system");
+        const base64 = await new File(uri).base64();
+        await StorageAccessFramework.writeAsStringAsync(targetUri, base64, {
+          encoding: EncodingType.Base64,
+        });
+        return targetUri;
+      },
+      saveToDocuments: async (uri, fileName) => {
+        const { File, Paths } = await import("expo-file-system");
+        const dest = new File(Paths.document, fileName);
+        await new File(uri).copy(dest, { overwrite: true });
+        return dest.uri;
+      },
+      isSharingAvailable: () => Sharing.isAvailableAsync(),
+      shareFile: (uri) => Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "العقد — سوق العقار الموحد" }),
+    },
+    html,
+    contractPdfFileName(dealId)
+  );
+}
+
+async function handleDownloadContract(
+  html: string,
+  dealId: string | undefined,
+  setBusy: (b: boolean) => void,
+  notify: (title: string, msg: string) => void,
+  t: (key: string, vars?: Record<string, string | number>) => string
+): Promise<void> {
+  try {
+    setBusy(true);
+    const result = await downloadContractPdf(html, dealId);
+    // لا ادّعاء نجاح لورقة مشاركة/طباعة قد يلغيها المستخدم؛ التأكيد فقط
+    // عندما حُفظ الملف فعلًا (مجلد مختار أو مستندات التطبيق).
+    if (result.outcome === "saved") {
+      notify(t("common.opDone", { action: t("contract.downloadPdf") }), t("contract.downloadSaved"));
+    } else if (result.outcome === "saved-app") {
+      notify(t("common.opDone", { action: t("contract.downloadPdf") }), t("contract.downloadSavedApp"));
+    }
+  } catch (e) {
+    notify(t("common.opFail", { action: t("contract.downloadPdf") }), humanErrorMessage(e, t));
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -159,6 +233,8 @@ export default function ContractScreen() {
   const [formMessage, setFormMessage] = useState<string | null>(null);
   const [showContract, setShowContract] = useState(true);
   const [readAcks, setReadAcks] = useState<{ role: string; contractHash: string; acknowledgedAt: string }[]>([]);
+  const [serverContractHash, setServerContractHash] = useState<string | null>(null);
+  const [contractSnapshot, setContractSnapshot] = useState<ServerContractSnapshot | null>(null);
   const [readChecked, setReadChecked] = useState(false);
   const [acking, setAcking] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -223,6 +299,10 @@ export default function ContractScreen() {
       // هوية الأطراف الكاملة (نوع + رقم) لخانات العقد — مقيَّدة خادميًا بأطراف
       // الصفقة/المشغّل؛ غير المخوّل يحصل على قائمة فارغة بلا كشف.
       svc.getDealContractIdentities(d.id).then(setIdentities).catch(() => setIdentities([]));
+      svc.getContractSnapshot(d.id).then((snap) => {
+        setContractSnapshot(snap?.snapshot ?? null);
+        setServerContractHash(snap?.hash ?? null);
+      }).catch(() => { setContractSnapshot(null); setServerContractHash(null); });
       setSellerProfile(sP);
       setBuyerProfile(bP);
       setLawyerProfile(lP);
@@ -266,7 +346,7 @@ export default function ContractScreen() {
   // (للطباعة/المشاركة/التنزيل) فيبقى العرض والمخرجات متطابقين.
   const contractInput = useMemo<ContractBuildInput | null>(() => {
     if (!deal || !listing) return null;
-    return {
+    const liveInput: ContractBuildInput = {
       deal,
       listing,
       seller: sellerProfile,
@@ -287,6 +367,7 @@ export default function ContractScreen() {
       signatures,
       identities,
       witnesses: witnesses.map((w) => ({
+        witnessId: w.id,
         fullName: w.fullName,
         idType: w.idType ?? null,
         idNumberMasked: w.idNumberMasked ?? null,
@@ -296,12 +377,21 @@ export default function ContractScreen() {
       // تاريخ إصدار مجمّد خادميًا — لا نسخة جديدة بتاريخ جديد كل عرض.
       generatedAt: deal.contractGeneratedAt ?? deal.updatedAt,
     };
-  }, [deal, listing, sellerProfile, buyerProfile, lawyerProfile, lawyerVerification, assignment, agreement, signatures, witnesses, witnessSigUrls, identities, idSlots]);
+    // parity صارم: العرض من snapshot الخادمي المجمّد فقط؛ بلا snapshot
+    // لا عقد يُعرض من بيانات حية (fail-closed، قرار المجلس PR #31).
+    return contractSnapshot ? applyServerContractSnapshot(liveInput, contractSnapshot) : null;
+  }, [deal, listing, sellerProfile, buyerProfile, lawyerProfile, lawyerVerification, assignment, agreement, signatures, witnesses, witnessSigUrls, identities, idSlots, contractSnapshot]);
 
   const contractText = useMemo(() => (contractInput ? buildContractText(contractInput) : ""), [contractInput]);
-  const contractHash = useMemo(() => (contractInput ? contractTextHash(contractInput) : ""), [contractInput]);
+  // بصمة الإقرار/التوقيع خادمية (20261203)؛ بصمة النص المحلية للعرض فقط عند غيابها.
+  const contractHash = serverContractHash ?? "";
   const myAck = mySeat ? readAcks.find((a) => a.role === mySeat && a.contractHash === contractHash) : undefined;
-  const contractHtml = useMemo(() => (contractInput ? buildContractHtml(contractInput) : ""), [contractInput]);
+  const contractHtml = useMemo(() => (contractInput ? buildContractPdfHtml(contractInput) : ""), [contractInput]);
+  // بلا snapshot مجمّد لا عقد للتصدير: الأزرار معطّلة ورسالة واضحة،
+  // بدل مشاركة/طباعة/نسخ/تنزيل محتوى فارغ.
+  const contractReady = hasContractExportContent(contractText) && hasContractExportContent(contractHtml);
+  const notifyContractMissing = (actionKey: string) =>
+    notifyAlert(t("common.opFail", { action: t(actionKey) }), t("contract.snapshotMissing"));
 
   const acknowledgeRead = async () => {
     if (!mySeat || !deal || acking || !readChecked) return;
@@ -572,37 +662,73 @@ export default function ContractScreen() {
             <>
               <View style={styles.contractActions}>
                   <Pressable
-                    style={styles.actionBtn}
-                    disabled={busy}
-                    onPress={() => handleShareContract(contractHtml || contractText, setBusy, (m) => notifyAlert(t("common.opFail", { action: t("contract.sharePdf") }), m), t)}
+                    style={[styles.actionBtn, (!contractReady || busy) && styles.actionBtnDisabled]}
+                    disabled={busy || !contractReady}
+                    onPress={() => contractReady
+                      ? handleShareContract(contractHtml, setBusy, (m) => notifyAlert(t("common.opFail", { action: t("contract.sharePdf") }), m), t)
+                      : notifyContractMissing("contract.sharePdf")}
                   >
                     <Ionicons name="share-outline" size={15} color={colors.secondary} />
                     <Text style={styles.actionBtnText}>{busy ? t("contract.sharingPdf") : t("contract.sharePdf")}</Text>
                   </Pressable>
                   {!isWeb() && (
-                    <Pressable style={styles.actionBtn} onPress={() => printContractNative(contractHtml || contractText).catch(() => undefined)}>
+                    <Pressable
+                      style={[styles.actionBtn, !contractReady && styles.actionBtnDisabled]}
+                      disabled={!contractReady}
+                      onPress={() => contractReady
+                        ? printContractNative(contractHtml).catch((e) => notifyAlert(t("common.opFail", { action: t("contract.print") }), humanErrorMessage(e, t)))
+                        : notifyContractMissing("contract.print")}
+                    >
                       <Ionicons name="print-outline" size={15} color={colors.secondary} />
                       <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
                     </Pressable>
                   )}
+                  {!isWeb() && (
+                    <Pressable
+                      style={[styles.actionBtn, (!contractReady || busy) && styles.actionBtnDisabled]}
+                      disabled={busy || !contractReady}
+                      onPress={() => contractReady
+                        ? handleDownloadContract(contractHtml, dealId, setBusy, notifyAlert, t)
+                        : notifyContractMissing("contract.downloadPdf")}
+                    >
+                      <Ionicons name="download-outline" size={15} color={colors.secondary} />
+                      <Text style={styles.actionBtnText}>{busy ? t("contract.sharingPdf") : t("contract.downloadPdf")}</Text>
+                    </Pressable>
+                  )}
                   {isWeb() && (
                     <>
-                      <Pressable style={styles.actionBtn} onPress={() => copyContract(contractText)}>
+                      <Pressable
+                        style={[styles.actionBtn, !contractReady && styles.actionBtnDisabled]}
+                        disabled={!contractReady}
+                        onPress={() => contractReady ? copyContract(contractText) : notifyContractMissing("contract.copyText")}
+                      >
                         <Ionicons name="copy-outline" size={15} color={colors.secondary} />
                         <Text style={styles.actionBtnText}>{t("contract.copyText")}</Text>
                       </Pressable>
-                      <Pressable style={styles.actionBtn} onPress={() => printContract(contractHtml || contractText)}>
+                      <Pressable
+                        style={[styles.actionBtn, !contractReady && styles.actionBtnDisabled]}
+                        disabled={!contractReady}
+                        onPress={() => contractReady ? printContract(contractHtml) : notifyContractMissing("contract.print")}
+                      >
                         <Ionicons name="print-outline" size={15} color={colors.secondary} />
                         <Text style={styles.actionBtnText}>{t("contract.print")}</Text>
                       </Pressable>
-                      <Pressable style={styles.actionBtn} onPress={() => downloadContractHtml(contractHtml || contractText)}>
+                      <Pressable
+                        style={[styles.actionBtn, !contractReady && styles.actionBtnDisabled]}
+                        disabled={!contractReady}
+                        onPress={() => contractReady ? downloadContractHtml(contractHtml) : notifyContractMissing("contract.downloadHtml")}
+                      >
                         <Ionicons name="download-outline" size={15} color={colors.secondary} />
                         <Text style={styles.actionBtnText}>{t("contract.downloadHtml")}</Text>
                       </Pressable>
                     </>
                   )}
               </View>
-              <Text selectable style={styles.contractText}>{contractText}</Text>
+              {contractReady ? (
+                <Text selectable style={styles.contractText}>{contractText}</Text>
+              ) : (
+                <Text style={styles.hint}>{t("contract.snapshotMissing")}</Text>
+              )}
               <Text style={styles.hint}>
                 {t("contract.pdfHint")}
               </Text>
@@ -825,6 +951,7 @@ function createStyles(isArabic: boolean) {
     paddingVertical: spacing.xs,
   },
   actionBtnText: { color: colors.secondary, fontWeight: "600", fontSize: 12 },
+  actionBtnDisabled: { opacity: 0.45 },
   contractText: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,

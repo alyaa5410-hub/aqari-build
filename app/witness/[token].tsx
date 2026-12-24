@@ -91,7 +91,7 @@ export default function WitnessGuestScreen() {
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
-      if (asset.size != null && asset.size > 10 * 1024 * 1024) throw new Error("file_too_large");
+      if (asset.size != null && asset.size > 5 * 1024 * 1024) throw new Error("file_too_large");
       if (asset.mimeType && !asset.mimeType.startsWith("image/")) throw new Error("not_image");
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".png") ? "image/png" : "image/jpeg");

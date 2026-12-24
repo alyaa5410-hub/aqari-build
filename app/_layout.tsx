@@ -29,6 +29,7 @@ import { REMEMBER_KEY } from "../src/lib/authService";
 import { DEV_BYPASS_AUTH } from "../src/lib/devBypass";
 import { IS_CONFIG_ERROR, IS_MOCK_MODE } from "../src/lib/appConfig";
 import { useT } from "../src/lib/i18n";
+import { shouldShowUnverifiedOnTimeout } from "../src/lib/startupGate";
 import { initMonitoring } from "../src/lib/monitoring";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
 
@@ -91,6 +92,10 @@ export default function RootLayout() {
   // السبلاش ولا ننقل المستخدم الناشئ إلى (tabs) قبل اكتماله.
   const [setupChecked, setSetupChecked] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
   const [accountStatus, setAccountStatus] = useState<"active" | "suspended" | "banned" | null>(null);
+  // تعذّر التحقق عند انتهاء المهلة (Fail-Closed): لا فرض "active".
+  const [authUnverified, setAuthUnverified] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const verifyStateRef = useRef({ authChecked, setupChecked, accountStatus, onWitness: false });
   const segments = useSegments() as string[];
   const router = useRouter();
   const rootNavigationState = useRootNavigationState();
@@ -106,6 +111,7 @@ export default function RootLayout() {
   // مسار الشاهد (ضيف بلا حساب يوقّع عبر رابط دعوة 128-bit) — لا يخضع لبوابة
   // المصادقة: لا ندخّله إلى onboarding ولا نبقيه تحت السبلاش.
   const onWitnessRoute = current === "witness";
+  verifyStateRef.current = { authChecked, setupChecked, accountStatus, onWitness: onWitnessRoute };
 
   // الشاشات المسموح بها لكل حالة — أي شاشة خارجها تبقى طبقة السبلاش
   // (الناتيفية + طبقة JS فوق الشاشات) ظاهرة حتى توجّه البوابة إلى الوجهة
@@ -131,17 +137,18 @@ export default function RootLayout() {
   const fontsReady = fontsLoaded || !!fontError || splashEscaped;
   useEffect(() => {
     const timer = setTimeout(() => {
-      setAuthChecked(true);
-      setHasSession((prev) => (fontsLoaded ? prev : IS_MOCK_MODE));
-      setAccountSetupDone(true);
-      setSetupChecked(true);
-      setAccountStatus("active");
+      const v = verifyStateRef.current;
+      const exempt = !isSupabaseConfigured || DEV_BYPASS_AUTH || IS_MOCK_MODE || v.onWitness;
+      if (shouldShowUnverifiedOnTimeout({ authChecked: v.authChecked, setupChecked: v.setupChecked, accountStatus: v.accountStatus, exempt })) {
+        // Fail-Closed: لا فرض active/setupDone — حالة تعذّر مع إعادة محاولة.
+        setAuthUnverified(true);
+      }
       setSplashEscaped(true);
       SplashScreen.hideAsync().catch(() => {});
       setSplashVisible(false);
     }, 8000);
     return () => clearTimeout(timer);
-  }, [fontsLoaded]);
+  }, [fontsLoaded, retryNonce]);
   // ─────────────────────────────────────────────────────────────────
 
   // طبقة سبلاش JS فوق الشاشات: تُبقي الشعار والاستايل المعتمد ظاهرين منذ
@@ -286,10 +293,10 @@ export default function RootLayout() {
           .getProfile(session.user.id)
           .then((p) => {
             if (cancelled) return;
-            setAccountStatus(p?.moderationStatus ?? "active");
+            setAccountStatus(p?.moderationStatus ?? "active"); setAuthUnverified(false);
           })
           .catch(() => {
-            if (!cancelled) setAccountStatus("active");
+            if (!cancelled) setAuthUnverified(true);
           });
       } else {
         setAccountStatus("active");
@@ -315,10 +322,10 @@ export default function RootLayout() {
           .getProfile(userId)
           .then((p) => {
             if (cancelled) return;
-            setAccountStatus(p?.moderationStatus ?? "active");
+            setAccountStatus(p?.moderationStatus ?? "active"); setAuthUnverified(false);
           })
           .catch(() => {
-            if (!cancelled) setAccountStatus("active");
+            if (!cancelled) setAuthUnverified(true);
           });
       } else {
         setAccountSetupDone(true);
@@ -331,7 +338,7 @@ export default function RootLayout() {
       cancelled = true;
       unsubscribe();
     };
-  }, []);
+  }, [retryNonce]);
 
   // نقر إشعار Push يفتح الشاشة الصحيحة (مسارات مسموحة فقط — انظر
   // safeNotificationRoute). يُسلَّح بعد جاهزية التنقل حتى لا يضيع التوجيه.
@@ -383,6 +390,23 @@ export default function RootLayout() {
       <View style={styles.configErrorRoot}>
         <Text style={styles.configErrorTitle}>{t("configError.title")}</Text>
         <Text style={styles.configErrorBody}>{t("configError.body")}</Text>
+      </View>
+    );
+  }
+
+  if (authUnverified && !onWitnessRoute) {
+    SplashScreen.hideAsync().catch(() => {});
+    return (
+      <View style={styles.configErrorRoot}>
+        <Text style={styles.configErrorTitle}>{t("startup.unverifiedTitle")}</Text>
+        <Text style={styles.configErrorBody}>{t("startup.unverifiedBody")}</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => { setAuthUnverified(false); setSplashVisible(true); setRetryNonce((n) => n + 1); }}
+          style={styles.retryButton}
+        >
+          <Text style={styles.retryButtonText}>{t("common.retry")}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -533,6 +557,8 @@ const styles = StyleSheet.create({
   },
   configErrorTitle: { fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 12, color: colors.onSurface },
   configErrorBody: { fontSize: 16, lineHeight: 26, textAlign: "center", marginBottom: 16, color: colors.onSurfaceVariant },
+  retryButton: { backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 28, paddingVertical: 14 },
+  retryButtonText: { color: "#ffffff", fontSize: 16, fontWeight: "700", textAlign: "center" },
   configErrorCode: { fontSize: 12, textAlign: "center", opacity: 0.6 },
   // backgroundColor يطابق @color/splashscreen_background في app.json (#306799)
   // وهو لون أعلى صورة splash.jpg — فلا يوجد اختلاف لون بين أيقونة النظام

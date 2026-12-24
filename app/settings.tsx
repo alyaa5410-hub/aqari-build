@@ -6,7 +6,6 @@ import { useRouter } from "expo-router";
 import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { useAppLanguage } from "../src/lib/language";
 import { useT } from "../src/lib/i18n";
-import { notifyAlert } from "../src/lib/dialogs";
 
 /**
  * شاشة الإعدادات — لم تكن موجودة إطلاقًا في التطبيق. أضيفت لتكون المكان
@@ -76,20 +75,18 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
-      {process.env.EXPO_PUBLIC_SUPPORT_EMAIL ? (
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, isEn && styles.textLeft]}>{t("settings.contactSection")}</Text>
         <Pressable
           style={[styles.linkRow, isEn && styles.rowLTR]}
           accessibilityRole="button"
           accessibilityLabel={t("settings.supportEmail")}
-          onPress={() => { const email = process.env.EXPO_PUBLIC_SUPPORT_EMAIL; if (email) void Linking.openURL(`mailto:${email}`).catch(() => notifyAlert(t("settings.supportEmail"), email)); }}
+          onPress={() => Linking.openURL("mailto:support@aqari.sa")}
         >
           <Ionicons name="mail-outline" size={16} color={colors.onSurfaceVariant} />
           <Text style={styles.linkText}>{t("settings.supportEmail")}</Text>
         </Pressable>
       </View>
-      ) : null}
     </View>
   );
 }

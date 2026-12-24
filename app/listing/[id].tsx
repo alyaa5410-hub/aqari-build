@@ -208,7 +208,7 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   // شرط — لذا نحسب policy هنا بأمان (getDisclosurePolicy لا تفشل على null)
   // بدل حسابها بعد return، ونستخدمها كشرط داخل useEffect التالي لا كشرط توقّف
   // للـ effect نفسه.
-  const policyForEffect = getDisclosurePolicy(deal?.stage ?? "browsing");
+  const policyForEffect = getDisclosurePolicy(deal?.stage ?? "browsing", Boolean(deal?.viewingConfirmedAt));
   useEffect(() => {
     if (!listing || !policyForEffect.canSeeFullOwnerName || ownerProfile) return;
     getDataService().getProfile(listing.ownerId).then(setOwnerProfile);

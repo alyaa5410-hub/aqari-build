@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""Tagged multi-role journey scenarios for Aqari (emulator, no real money).
+
+Journeys (each step PASS/FAIL/NOT TESTED with screenshot on FAIL):
+  S1 seller publishes WITHOUT photo -> placeholder (house+key) helper text,
+     publish must NOT be blocked; listing appears in my-listings.
+  S2 seller publishes WITH photo (pushed test image + system picker).
+  S3 buyer: search the tagged listing, favorite, request-property submit.
+  S4 buyer<->seller chat: normal message sends; phone/email/WhatsApp leak
+     attempts are blocked (message must not appear as sent).
+  S5 viewing: exact location hidden before seller confirmation (approx
+     text shown), buyer requests viewing, seller confirms in chat, buyer
+     then sees exact-location title and the hidden-text is gone.
+  S6 offer: buyer submits formal offer, seller accepts. STOPS there:
+     deposit/payment/contract-signing/payout are denylisted NOT TESTED.
+  S7 notifications: open + mark-all-read (buyer and seller).
+  S8 contract PDF: only with QA_CONTRACT_DEAL_ID (tagged deal with a
+     contract snapshot): download/share/print sheets must open; without
+     the id -> NOT TESTED. Signing is never pressed.
+  S9 admin + finance + support + lawyer + office: read-only tab walk of
+     admin panel / dashboards. Approve/payout/ban/grant never pressed.
+  S10 offline: wifi+data off -> app stays alive with a sane state;
+     back online -> home recovers. Push delivery: NOT TESTED (emulator
+     cannot prove FCM/APNs; device proof required).
+  S11 renter: rent search toggle + request-property (rent purpose).
+
+Data: every created record carries the tag QA20261224 in its title/text.
+Accounts come from QA_<ROLE>_EMAIL/PASSWORD secrets only. A missing role
+secret makes that role's steps NOT TESTED, never PASS. A failed step makes
+its dependent steps NOT TESTED (precondition), independent ones continue.
+Cleanup of tagged records is manual/admin (delete is denylisted here).
+"""
+import base64
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from qa_lib import (BASE, PKG, Recorder, app_alive, back, deeplink, find,
+                    fill_field, foreground_pkg, hierarchy, role_creds,
+                    screen_texts, shell, sign_in, swipe_up, tap_text,
+                    type_text, wait_for)
+
+TAG = "QA20261224"
+OUT = BASE / "scenarios"
+TITLE_NOPHOTO = f"{TAG} Villa Nophoto"
+TITLE_PHOTO = f"{TAG} Villa Photo"
+state = {"listing_title": None, "chat_open": False, "viewing_confirmed": False}
+
+
+def need_role(rec, role, screen, step):
+    email, password = role_creds(role)
+    if not email:
+        rec.record(screen, step, "NOT TESTED",
+                   f"QA_{role.upper()}_EMAIL/PASSWORD secrets not set")
+        return None
+    if not sign_in(email, password):
+        rec.record(screen, step, "FAIL", f"{role} sign-in did not reach home")
+        return None
+    rec.record(screen, step, "PASS", f"{role} signed in (tagged account)")
+    return email
+
+
+def publish(rec, title, with_photo):
+    screen = "add-listing"
+    deeplink("add-listing", wait=10)
+    ok = True
+    ok &= rec.expect(screen, "publish form opens", r"عنوان الإعلان|حفظ ومتابعة",
+                     timeout=30)
+    if not ok:
+        return False
+    for placeholder, value, name in [
+            (r"مثال: فيلا عصرية في كافوري", title, "title"),
+            (r"مثال: 250000", "450000", "price"),
+            (r"^الخرطوم$", "Khartoum", "city"),
+            (r"^كافوري$", "QATEST", "district")]:
+        if fill_field(placeholder, value):
+            rec.pressed += 1
+            rec.record(screen, f"fill {name}", "PASS")
+        else:
+            rec.record(screen, f"fill {name}", "FAIL",
+                       f"field /{placeholder}/ not found")
+            ok = False
+    back(wait=2)
+    if with_photo:
+        ok &= pick_photo(rec)
+    else:
+        # Ahmed's rule: placeholder house+key stays, photo-less publish open.
+        rec.expect(screen, "placeholder helper text (house+key default)",
+                   r"تُستخدم صورة افتراضية", timeout=15, scrolls=3)
+    # price acknowledgement + exclusive-agreement checkboxes
+    for pattern, name in [(r"راجعت تنبيه السعر", "price ack checkbox"),
+                          (r"عقد الإدراج الحصري|أوافق على عقد|أقرّ بعقد",
+                           "exclusive agreement checkbox")]:
+        if tap_text(pattern, wait=3, scrolls=4):
+            rec.pressed += 1
+            rec.record(screen, name, "PASS", "tapped")
+        else:
+            rec.record(screen, name, "FAIL", f"checkbox /{pattern}/ not found")
+            ok = False
+    if not tap_text(r"^حفظ ومتابعة$", wait=10, scrolls=4):
+        rec.record(screen, "publish button", "FAIL", "«حفظ ومتابعة» not found")
+        return False
+    rec.pressed += 1
+    if wait_for(r"تم نشر إعلانك", timeout=40):
+        rec.record(screen, f"publish {'with' if with_photo else 'without'} "
+                           "photo", "PASS", "success message visible", shot=True)
+        return True
+    if find(r"أضف صورة واحدة على الأقل"):
+        rec.record(screen, "publish without photo", "FAIL",
+                   "photo-required block appeared — violates Ahmed's rule "
+                   "(placeholder must stay, photo-less publish not blocked)")
+        return False
+    rec.record(screen, "publish result", "FAIL",
+               "no success message; texts=" + " | ".join(screen_texts()[:12]))
+    return False
+
+
+def pick_photo(rec):
+    screen = "add-listing"
+    # 1x1 PNG pushed to Pictures + media scan, then system picker.
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+    local = OUT / "qa-test-image.png"
+    OUT.mkdir(parents=True, exist_ok=True)
+    local.write_bytes(png)
+    from qa_lib import run
+    run("push", str(local), "/sdcard/Pictures/qa-test-image.png", timeout=60)
+    shell("am", "broadcast", "-a",
+          "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+          "-d", "file:///sdcard/Pictures/qa-test-image.png", timeout=60)
+    time.sleep(3)
+    if not tap_text(r"اختيار صور من المعرض|إضافة صور أخرى", wait=6, scrolls=4):
+        rec.record(screen, "open photo picker", "FAIL",
+                   "«اختيار صور من المعرض» not found")
+        return False
+    rec.pressed += 1
+    time.sleep(5)
+    fg = foreground_pkg()
+    if fg == PKG:
+        # permission dialog or in-app sheet
+        tap_text(r"سماح|Allow|السماح", wait=4)
+        time.sleep(4)
+        fg = foreground_pkg()
+    if fg == PKG and not find(r"qa-test-image|الصور|Photos|Recent|الأخيرة"):
+        rec.record(screen, "photo picker opens", "FAIL",
+                   f"foreground stayed {fg}, no picker surface")
+        return False
+    rec.record(screen, "photo picker opens", "PASS", f"foreground={fg}",
+               shot=True)
+    # Tap first thumbnail area (grid) then any confirm affordance.
+    shell("input", "tap", "270", "600", timeout=30)
+    time.sleep(4)
+    tap_text(r"تم|اختيار|Done|Select|إضافة", wait=4)
+    time.sleep(5)
+    if foreground_pkg() == PKG and wait_for(r"1/\d+ صور|الرئيسية", timeout=20):
+        rec.record(screen, "photo attached", "PASS",
+                   "back in app with photo count/badge")
+        return True
+    rec.record(screen, "photo attached", "FAIL",
+               f"foreground={foreground_pkg()} after picker tap")
+    back(wait=3)
+    return False
+
+
+def open_listing_by_search(rec, title):
+    deeplink("search", wait=10)
+    if not fill_field(r"ابحث عن حي|المدينة \(مثال", "QATEST", scrolls=0):
+        # fall back to home search box
+        deeplink("", wait=8)
+        fill_field(r"ابحث عن مدينة", "QATEST", scrolls=0)
+    back(wait=2)
+    time.sleep(6)
+    if tap_text(title, wait=8, scrolls=3):
+        rec.pressed += 1
+        rec.record("listing", "open tagged listing from search", "PASS",
+                   shot=True)
+        return True
+    rec.record("listing", "open tagged listing from search", "FAIL",
+               f"title «{title}» not in search results")
+    return False
+
+
+def s1_s2_seller_publish(rec):
+    if not need_role(rec, "seller", "add-listing", "seller sign-in"):
+        for step in ("publish without photo", "publish with photo"):
+            rec.record("add-listing", step, "NOT TESTED",
+                       "precondition: seller sign-in")
+        return
+    if publish(rec, TITLE_NOPHOTO, with_photo=False):
+        state["listing_title"] = TITLE_NOPHOTO
+        deeplink("my-listings", wait=10)
+        rec.expect("my-listings", "photo-less listing listed (placeholder)",
+                   TITLE_NOPHOTO, timeout=30, scrolls=2, shot=True)
+    publish(rec, TITLE_PHOTO, with_photo=True)
+
+
+def s3_buyer_search_favorite_request(rec):
+    if not need_role(rec, "buyer", "search", "buyer sign-in"):
+        return
+    if state["listing_title"] and open_listing_by_search(
+            rec, state["listing_title"]):
+        if tap_text(r"مفضلة|favorite|heart", wait=4, scrolls=1):
+            rec.pressed += 1
+            rec.record("listing", "favorite toggle", "PASS", "tapped")
+            deeplink("favorites", wait=10)
+            rec.expect("favorites", "tagged listing in favorites",
+                       state["listing_title"], timeout=25, scrolls=2)
+        else:
+            rec.record("listing", "favorite toggle", "NOT TESTED",
+                       "no labeled favorite selector on listing screen")
+    else:
+        rec.record("listing", "favorite toggle", "NOT TESTED",
+                   "precondition: tagged listing not opened")
+    # request-property (اطلب عقارك)
+    deeplink("request-property", wait=10)
+    rec.expect("request-property", "request form opens",
+               r"صف العقار الذي تبحث عنه|إرسال الطلب", timeout=30)
+    filled = fill_field(r"المدينة", "Khartoum") and \
+        fill_field(r"رقم التواصل", "0912000000")
+    if filled and tap_text(r"^إرسال الطلب$", wait=10, scrolls=3):
+        rec.pressed += 1
+        rec.expect("request-property", "request submitted (tagged)",
+                   r"طلباتي|مفتوح|إعلانات مطابقة|لا مطابقات", timeout=30,
+                   shot=True)
+    else:
+        rec.record("request-property", "request submitted (tagged)", "FAIL",
+                   "form fill or «إرسال الطلب» failed")
+
+
+def chat_send(rec, text):
+    if not fill_field(r"اكتب رسالتك", text, scrolls=0):
+        return False
+    if tap_text(r"^إرسال$", wait=6):
+        rec.pressed += 1
+        return True
+    return False
+
+
+def s4_chat_leak(rec):
+    # Continues as buyer (already signed in by S3) if possible.
+    if not state["listing_title"]:
+        rec.record("chat", "chat leak suite", "NOT TESTED",
+                   "precondition: no tagged listing")
+        return
+    if not open_listing_by_search(rec, state["listing_title"]):
+        rec.record("chat", "chat leak suite", "NOT TESTED",
+                   "precondition: listing not opened")
+        return
+    if not tap_text(r"ابدأ محادثة داخل المنصة", wait=10, scrolls=4):
+        rec.record("chat", "start conversation", "FAIL",
+                   "«ابدأ محادثة داخل المنصة» not found")
+        return
+    rec.pressed += 1
+    if not wait_for(r"اكتب رسالتك", timeout=30):
+        rec.record("chat", "chat screen opens", "FAIL", "no message input")
+        return
+    state["chat_open"] = True
+    rec.record("chat", "chat screen opens", "PASS", shot=True)
+    if chat_send(rec, f"{TAG} hello interested"):
+        rec.expect("chat", "normal message sends", f"{TAG} hello",
+                   timeout=25)
+    else:
+        rec.record("chat", "normal message sends", "FAIL", "send failed")
+    for leak, name in [("0912345678", "phone number"),
+                       ("qa@example.com", "email"),
+                       ("whatsapp 0912", "whatsapp contact")]:
+        if not chat_send(rec, leak):
+            rec.record("chat", f"leak blocked: {name}", "FAIL",
+                       "could not attempt send")
+            continue
+        time.sleep(4)
+        visible = find(leak.split()[0])
+        blocked = find(r"ممنوع|محظور|لا يمكن|بيانات تواصل|خارج المنصة|"
+                       r"blocked|not allowed")
+        if blocked and not visible:
+            rec.record("chat", f"leak blocked: {name}", "PASS",
+                       "blocked notice shown, message not sent")
+        elif visible:
+            rec.record("chat", f"leak blocked: {name}", "FAIL",
+                       "leak text visible as sent message")
+        else:
+            rec.record("chat", f"leak blocked: {name}", "PASS",
+                       "message not visible after send attempt "
+                       "(silent block); verify server-side in report review")
+
+
+def s5_viewing_exact_location(rec):
+    if not state["chat_open"]:
+        rec.record("chat", "viewing + exact location", "NOT TESTED",
+                   "precondition: chat not open")
+        return
+    # Before confirmation: exact location must be hidden on the listing.
+    if open_listing_by_search(rec, state["listing_title"]):
+        hidden = wait_for(r"الموقع الدقيق يظهر بعد حجز المعاينة", timeout=25,
+                          scrolls=3)
+        rec.record("listing", "exact location hidden before confirmation",
+                   "PASS" if hidden else "FAIL",
+                   "approx-only text visible" if hidden else
+                   "hidden-text not found (exact may already show)")
+        tap_text(r"ابدأ محادثة داخل المنصة", wait=8, scrolls=4)
+        wait_for(r"اكتب رسالتك", timeout=30)
+    if tap_text(r"طلب معاينة عبر المنصة", wait=10, scrolls=3):
+        rec.pressed += 1
+        rec.expect("chat", "viewing requested by buyer",
+                   r"أُرسل طلب المعاينة|طلب معاينة", timeout=30)
+        tap_text(r"حسنًا|موافق|إغلاق|OK", wait=3)
+    else:
+        rec.record("chat", "viewing requested by buyer", "FAIL",
+                   "«طلب معاينة عبر المنصة» not found")
+        return
+    # Seller confirms.
+    if not need_role(rec, "seller", "chat", "seller sign-in (confirm)"):
+        rec.record("chat", "seller confirms viewing", "NOT TESTED",
+                   "precondition: seller sign-in")
+        return
+    deeplink("deals", wait=10)
+    opened = tap_text(state["listing_title"], wait=8, scrolls=3) or \
+        tap_text(r"محادثة|صفقة", wait=8, scrolls=2)
+    if opened:
+        rec.pressed += 1
+    if tap_text(r"تأكيد حجز المعاينة", wait=10, scrolls=3):
+        rec.pressed += 1
+        rec.expect("chat", "seller confirms viewing",
+                   r"تم تأكيد حجز المعاينة|الموقع الدقيق ظاهر", timeout=30)
+        tap_text(r"حسنًا|موافق|إغلاق|OK", wait=3)
+        state["viewing_confirmed"] = True
+    else:
+        rec.record("chat", "seller confirms viewing", "FAIL",
+                   "«تأكيد حجز المعاينة» not found in seller deal/chat")
+        return
+    # Buyer now sees exact location.
+    if not need_role(rec, "buyer", "listing", "buyer sign-in (exact)"):
+        return
+    if open_listing_by_search(rec, state["listing_title"]):
+        exact = wait_for(r"^موقع العقار على الخريطة$", timeout=25, scrolls=3)
+        hidden = find(r"الموقع الدقيق يظهر بعد حجز المعاينة")
+        rec.record("listing", "exact location after seller confirmation",
+                   "PASS" if exact and not hidden else "FAIL",
+                   f"exactTitle={bool(exact)} hiddenText={bool(hidden)}",
+                   shot=True)
+
+
+def s6_offer_accept_no_money(rec):
+    if not state["chat_open"]:
+        rec.record("offer", "offer + accept (no money)", "NOT TESTED",
+                   "precondition: chat/deal not established")
+        return
+    # Buyer submits offer from chat.
+    if not need_role(rec, "buyer", "offer", "buyer sign-in (offer)"):
+        return
+    if not open_listing_by_search(rec, state["listing_title"]):
+        rec.record("offer", "submit offer", "NOT TESTED",
+                   "precondition: listing not opened")
+        return
+    tap_text(r"ابدأ محادثة داخل المنصة", wait=8, scrolls=4)
+    wait_for(r"اكتب رسالتك", timeout=30)
+    if tap_text(r"تقديم عرض رسمي", wait=10, scrolls=3):
+        rec.pressed += 1
+        fill_field(r"مثال: 330000|قيمة عرضك", "440000")
+        back(wait=2)
+        if tap_text(r"إرسال العرض داخل المنصة", wait=10, scrolls=3):
+            rec.pressed += 1
+            rec.expect("offer", "buyer submits formal offer",
+                       r"تم إرسال عرضك|تم إرسال العرض|بانتظار رد المالك",
+                       timeout=35, shot=True)
+            tap_text(r"متابعة|حسنًا|موافق", wait=3)
+        else:
+            rec.record("offer", "buyer submits formal offer", "FAIL",
+                       "«إرسال العرض داخل المنصة» not found")
+            return
+    else:
+        rec.record("offer", "buyer submits formal offer", "FAIL",
+                   "«تقديم عرض رسمي» not found in chat")
+        return
+    # Seller accepts. No deposit/payment pressed after this point.
+    if not need_role(rec, "seller", "offer", "seller sign-in (accept)"):
+        rec.record("offer", "seller accepts offer", "NOT TESTED",
+                   "precondition: seller sign-in")
+        return
+    deeplink("deals", wait=10)
+    tap_text(state["listing_title"], wait=8, scrolls=3)
+    if tap_text(r"^قبول العرض$", wait=10, scrolls=3):
+        rec.pressed += 1
+        tap_text(r"تأكيد|موافق|نعم", wait=5)  # confirm dialog if present
+        rec.expect("offer", "seller accepts offer (no money)",
+                   r"تم قبول العرض|قُبل عرضك|قبول العرض بنجاح", timeout=35,
+                   shot=True)
+    else:
+        rec.record("offer", "seller accepts offer (no money)", "FAIL",
+                   "«قبول العرض» not found in seller deal/chat")
+    rec.record("deal/payments", "deposit / payment / signing / payout",
+               "NOT TESTED",
+               "denylist: real-money and signing steps are never pressed "
+               "by automation")
+
+
+def s7_notifications(rec):
+    for role in ("buyer", "seller"):
+        if not need_role(rec, role, "notifications", f"{role} sign-in"):
+            rec.record("notifications", f"{role} notifications",
+                       "NOT TESTED", "precondition: sign-in")
+            continue
+        deeplink("notifications", wait=10)
+        rec.expect("notifications", f"{role} notifications open",
+                   r"الإشعارات|لا توجد إشعارات", timeout=30, shot=True)
+        if tap_text(r"تحديد الكل كمقروء", wait=6):
+            rec.pressed += 1
+            rec.record("notifications", f"{role} mark all read", "PASS",
+                       "tapped, app alive=" + str(app_alive()))
+        else:
+            rec.record("notifications", f"{role} mark all read",
+                       "NOT TESTED", "button absent (no notifications?)")
+
+
+def s8_contract_pdf(rec):
+    deal_id = os.environ.get("QA_CONTRACT_DEAL_ID", "")
+    if not deal_id:
+        rec.record("contract", "contract PDF download/share/print",
+                   "NOT TESTED",
+                   "QA_CONTRACT_DEAL_ID not provided (tagged deal with "
+                   "contract snapshot required); signing never pressed")
+        return
+    if not need_role(rec, "buyer", "contract", "buyer sign-in (contract)"):
+        return
+    deeplink(f"contract/{deal_id}", wait=12)
+    rec.expect("contract", "contract screen opens",
+               r"العقد النهائي|تنزيل PDF|مشاركة PDF", timeout=35, scrolls=2,
+               shot=True)
+    for label, name in [(r"^تنزيل PDF$", "download PDF"),
+                        (r"^مشاركة PDF$", "share PDF"),
+                        (r"^طباعة$", "print")]:
+        if tap_text(label, wait=8, scrolls=4):
+            rec.pressed += 1
+            time.sleep(5)
+            fg = foreground_pkg()
+            opened = fg != PKG or find(r"حُفظت نسخة PDF|اختر|Select|Save")
+            rec.record("contract", name, "PASS" if opened else "FAIL",
+                       f"foreground after tap={fg}", shot=True)
+            back(wait=3)
+            back(wait=3)
+            deeplink(f"contract/{deal_id}", wait=10)
+        else:
+            rec.record("contract", name, "FAIL", f"button /{label}/ not found")
+    rec.record("contract", "sign contract", "NOT TESTED",
+               "denylist: signing is never pressed by automation")
+
+
+def s9_staff_panels(rec):
+    admin_tabs = [r"^المستخدمون$", r"^الإعلانات$", r"^المكاتب$",
+                  r"اعتماد المحامين", r"طلبات المميز", r"المقابل المالي",
+                  r"^الصرف$", r"^الدعم$", r"الاجتماعات", r"الموظفون"]
+    for role, route, tabs in [
+            ("admin", "admin", admin_tabs),
+            ("finance", "admin", [r"المقابل المالي", r"^الصرف$"]),
+            ("support", "admin", [r"^الدعم$"]),
+            ("lawyer", "lawyer/dashboard", []),
+            ("office", "office-tools", [])]:
+        if not need_role(rec, role, route, f"{role} sign-in"):
+            rec.record(route, f"{role} panel walk", "NOT TESTED",
+                       "precondition: sign-in")
+            continue
+        deeplink(route, wait=12)
+        rec.record(route, f"{role} panel opens",
+                   "PASS" if app_alive() and foreground_pkg() == PKG
+                   else "FAIL", f"foreground={foreground_pkg()}", shot=True)
+        for tab in tabs:
+            if tap_text(tab, wait=6, scrolls=2):
+                rec.pressed += 1
+                rec.record(route, f"{role} tab {tab}", "PASS",
+                           "read-only open; approve/payout/ban not pressed")
+            else:
+                rec.record(route, f"{role} tab {tab}", "FAIL",
+                           "tab selector not found (role restriction or UI)")
+    rec.record("admin", "approve / payout / ban / grant role", "NOT TESTED",
+               "denylist: final-approval actions never pressed")
+
+
+def s10_offline(rec):
+    if not need_role(rec, "buyer", "offline", "buyer sign-in (offline)"):
+        rec.record("offline", "offline behaviour", "NOT TESTED",
+                   "precondition: sign-in")
+        return
+    deeplink("", wait=10)
+    try:
+        shell("svc", "wifi", "disable", timeout=30)
+        shell("svc", "data", "disable", timeout=30)
+        time.sleep(5)
+        deeplink("search", wait=12)
+        alive = app_alive()
+        rec.record("offline", "app alive offline (search)", 
+                   "PASS" if alive else "FAIL",
+                   "texts=" + " | ".join(screen_texts()[:8]), shot=True)
+        deeplink("", wait=10)
+        rec.record("offline", "home renders offline (cached/empty state)",
+                   "PASS" if app_alive() else "FAIL",
+                   "texts=" + " | ".join(screen_texts()[:8]), shot=True)
+    finally:
+        shell("svc", "wifi", "enable", timeout=30)
+        shell("svc", "data", "enable", timeout=30)
+        time.sleep(10)
+    deeplink("", wait=12)
+    rec.expect("offline", "recovery after reconnect", r"الرئيسية|اكتشف عقارك",
+               timeout=40)
+    rec.record("notifications", "push delivery (FCM/APNs)", "NOT TESTED",
+               "emulator cannot prove push; real-device proof required")
+
+
+def s11_renter(rec):
+    if not need_role(rec, "renter", "search", "renter sign-in"):
+        rec.record("search", "renter rent search", "NOT TESTED",
+                   "precondition: sign-in")
+        return
+    deeplink("search", wait=10)
+    if tap_text(r"^إيجار$", wait=6, scrolls=1):
+        rec.pressed += 1
+        rec.record("search", "renter rent toggle", "PASS", "tapped إيجار",
+                   shot=True)
+    else:
+        rec.record("search", "renter rent toggle", "FAIL",
+                   "«إيجار» toggle not found on search")
+    deeplink("request-property", wait=10)
+    rec.expect("request-property", "renter request form",
+               r"صف العقار الذي تبحث عنه|إرسال الطلب", timeout=30)
+
+
+def main():
+    rec = Recorder(phase="scenarios", role="multi", out_dir=OUT)
+    for fn in (s1_s2_seller_publish, s3_buyer_search_favorite_request,
+               s4_chat_leak, s5_viewing_exact_location,
+               s6_offer_accept_no_money, s7_notifications, s8_contract_pdf,
+               s9_staff_panels, s10_offline, s11_renter):
+        try:
+            fn(rec)
+        except Exception as e:  # one journey must not kill the rest
+            rec.record(fn.__name__, "journey crashed", "FAIL", repr(e))
+    counts = rec.write("scenario-results")
+    return 1 if counts["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

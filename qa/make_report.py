@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Aggregate all QA result JSONs under AQARI_QA_BASE into REPORT.md +
+summary.json: buttons actually pressed, PASS/FAIL/NOT TESTED per role and
+per screen, FAIL list with screenshot paths, denylist NOT TESTED section.
+
+A press counts only from crawler/scenario `pressed` counters (actual taps).
+Missing phase files are reported NOT TESTED, never silently omitted.
+Env: AQARI_QA_BASE, AQARI_QA_ENV_LABEL, AQARI_QA_SOURCE_COMMIT,
+AQARI_QA_EXPECTED_PHASES (comma list of phase tags to account for).
+"""
+import json
+import os
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+BASE = Path(os.environ.get("AQARI_QA_BASE", "qa-output"))
+ENV_LABEL = os.environ.get("AQARI_QA_ENV_LABEL",
+                           "staging (تجريبي — لا يثبت الإنتاج)")
+COMMIT = os.environ.get("AQARI_QA_SOURCE_COMMIT", "unknown")
+
+DENYLIST_NEVER = [
+    "دفع / عربون / تأكيد دفع / رفع إيصال (مال حقيقي)",
+    "حذف حساب / حذف إعلان / حذف طلب",
+    "توقيع عقد / توقيع شاهد",
+    "صرف / توزيع مستحقات / اعتماد نهائي (محامٍ/مكتب/بريميوم)",
+    "حظر / إيقاف / استعادة حساب، منح/سحب صلاحية",
+    "إلغاء صفقة، تأكيد استلام، رفض عرض/طلب من الزاحف",
+    "اشتراك مدفوع / شراء (Play Billing)",
+    "Push فعلي FCM/APNs وiOS (يحتاج جهازًا حقيقيًا)",
+    "إكمال دخول Google بحساب فعلي (المنتقي فقط يُفحص آليًا)",
+]
+
+
+def main():
+    files = sorted(BASE.rglob("*.json"))
+    phases, rows = [], []
+    pressed_total = 0
+    for f in files:
+        if f.name == "summary.json":
+            continue
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except Exception as e:
+            phases.append({"phase": str(f), "error": repr(e)})
+            continue
+        if "rows" not in data:
+            continue
+        phases.append({"phase": data.get("phase"), "role": data.get("role"),
+                       "pressed": data.get("pressed", 0),
+                       "counts": data.get("counts", {}), "file": str(f)})
+        pressed_total += data.get("pressed", 0)
+        rows.extend(data["rows"])
+    expected = [p for p in os.environ.get(
+        "AQARI_QA_EXPECTED_PHASES", "").split(",") if p]
+    seen = {p["phase"] for p in phases}
+    missing = [p for p in expected if p not in seen]
+
+    by_role, by_screen = defaultdict(lambda: defaultdict(int)), \
+        defaultdict(lambda: defaultdict(int))
+    for r in rows:
+        by_role[r["role"]][r["status"]] += 1
+        by_screen[r["screen"]][r["status"]] += 1
+    totals = {s: sum(1 for r in rows if r["status"] == s)
+              for s in ("PASS", "FAIL", "NOT TESTED")}
+    fails = [r for r in rows if r["status"] == "FAIL"]
+
+    summary = {
+        "environment": ENV_LABEL, "source_commit": COMMIT,
+        "buttons_actually_pressed": pressed_total,
+        "totals": totals, "phases": phases, "missing_phases": missing,
+        "by_role": {k: dict(v) for k, v in sorted(by_role.items())},
+        "by_screen": {k: dict(v) for k, v in sorted(by_screen.items())},
+        "fails": fails, "denylist_never_pressed": DENYLIST_NEVER,
+    }
+    BASE.mkdir(parents=True, exist_ok=True)
+    (BASE / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    lines = [
+        "# عقاري — تقرير اختبار الأزرار الشامل (محاكي أندرويد)",
+        "",
+        f"- البيئة: **{ENV_LABEL}**",
+        f"- كود المصدر: `{COMMIT}`",
+        f"- **أزرار ضُغطت فعلًا: {pressed_total}**",
+        f"- المجموع: PASS ‏{totals['PASS']} · FAIL ‏{totals['FAIL']} · "
+        f"NOT TESTED ‏{totals['NOT TESTED']}",
+        "- قاعدة الحكم: لا PASS لما لم يُضغط؛ الغائب/الممنوع = NOT TESTED.",
+        "",
+        "## المراحل",
+        "",
+        "| المرحلة | الدور | مضغوط فعلًا | PASS | FAIL | NOT TESTED |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for p in phases:
+        c = p.get("counts", {})
+        lines.append(f"| {p.get('phase')} | {p.get('role')} | "
+                     f"{p.get('pressed', 0)} | {c.get('PASS', 0)} | "
+                     f"{c.get('FAIL', 0)} | {c.get('NOT TESTED', 0)} |")
+    for m in missing:
+        lines.append(f"| {m} | — | 0 | 0 | 0 | NOT TESTED (لم تُنتج ملف "
+                     "نتائج — أسرار/مرحلة غائبة) |")
+    lines += ["", "## لكل دور", "",
+              "| الدور | PASS | FAIL | NOT TESTED |", "|---|---:|---:|---:|"]
+    for role, c in sorted(by_role.items()):
+        lines.append(f"| {role} | {c['PASS']} | {c['FAIL']} | "
+                     f"{c['NOT TESTED']} |")
+    lines += ["", "## لكل شاشة", "",
+              "| الشاشة/المسار | PASS | FAIL | NOT TESTED |",
+              "|---|---:|---:|---:|"]
+    for screen, c in sorted(by_screen.items()):
+        lines.append(f"| {screen} | {c['PASS']} | {c['FAIL']} | "
+                     f"{c['NOT TESTED']} |")
+    lines += ["", f"## الفشل ({len(fails)}) — لقطات مرفقة في artifacts", ""]
+    if not fails:
+        lines.append("لا FAIL مسجل في هذه الجولة (لا يعني اكتمالًا: راجع "
+                     "NOT TESTED).")
+    for i, r in enumerate(fails, 1):
+        lines.append(f"{i}. [{r['role']}] {r['screen']} :: {r['step']} — "
+                     f"{r['note']} — لقطة: `{r['screenshot'] or 'لا لقطة'}`")
+    lines += ["", "## قائمة المنع — NOT TESTED بالتصميم (لم تُضغط أبدًا)", ""]
+    lines += [f"- {item}" for item in DENYLIST_NEVER]
+    lines += ["",
+              "ملاحظة بيئة: نتيجة staging تُوسم دائمًا «تجريبي — لا يثبت "
+              "الإنتاج»؛ نتيجة الإنتاج بحسابات موسومة وبلا مال حقيقي ولا "
+              "تغني عن اختبار جهاز احمد والبناء النهائي الموقّع."]
+    (BASE / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"pressed={pressed_total} totals={totals} "
+          f"missing_phases={missing}")
+    print(BASE / "REPORT.md")
+    return 1 if totals["FAIL"] or missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
