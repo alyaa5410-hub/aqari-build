@@ -98,7 +98,7 @@ def routes_for(role):
         if env_name is None:
             routes.append(template)
             continue
-        value = os.environ.get(env_name, "") or (mock_id if TAG == "mock"
+        value = os.environ.get(env_name, "") or (mock_id if TAG.startswith("mock")
                                                  else "")
         if value:
             routes.append(template.format(id=value))
@@ -144,10 +144,18 @@ def main():
     else:
         routes, missing = routes_for(ROLE)
     part = os.environ.get("AQARI_QA_ROUTE_PART", "")
+    # Partition forms: "a"/"b" (legacy halves) or "k/n" (60-shard split:
+    # shard k of n takes routes[k-1::n]; union = all, intersection empty).
+    idx = total = None
     if part in ("a", "b"):
-        idx = 0 if part == "a" else 1
-        routes = routes[idx::2]
-        missing = missing[idx::2]
+        idx, total = (0 if part == "a" else 1), 2
+    elif "/" in part:
+        k, _, n = part.partition("/")
+        if k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n):
+            idx, total = int(k) - 1, int(n)
+    if idx is not None:
+        routes = routes[idx::total]
+        missing = missing[idx::total]
     for template, env_name in missing:
         rec.record(template, "open route", "NOT TESTED",
                    f"{env_name} not provided (tagged id required)")

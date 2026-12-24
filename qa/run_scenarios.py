@@ -527,9 +527,16 @@ def s11_renter(rec):
 
 
 PARTS = {
-    "a": (s1_s2_seller_publish, s3_buyer_search_favorite_request, s11_renter),
-    "b": (s4_chat_leak, s5_viewing_exact_location, s6_offer_accept_no_money),
-    "c": (s7_notifications, s8_contract_pdf, s9_staff_panels, s10_offline),
+    # 60-shard split: one journey per shard (i carries the two staff ones).
+    "a": (s1_s2_seller_publish,),
+    "b": (s3_buyer_search_favorite_request,),
+    "c": (s11_renter,),
+    "d": (s4_chat_leak,),
+    "e": (s5_viewing_exact_location,),
+    "f": (s6_offer_accept_no_money,),
+    "g": (s7_notifications,),
+    "h": (s8_contract_pdf,),
+    "i": (s9_staff_panels, s10_offline),
 }
 
 

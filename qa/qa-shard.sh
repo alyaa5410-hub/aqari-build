@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One parallel QA shard on one emulator (qa-parallel workflow matrix).
-# Usage: qa-shard.sh <24 shards: guest-auth|guest-screens|google|
-#   mock-a|mock-b|<role>-a|<role>-b for 8 roles|scenarios-a|b|c>
+# Usage: qa-shard.sh <60 shards: guest-1..4|google|mock-1..6|
+#   <role>-1..5 for 8 roles (40)|scenarios-a..i (9)> = 60 emulators
 # Each shard is independent: own emulator, own Metro, own output dir.
 # Role credentials: GitHub secrets if set, else runtime self-seeding
 # (qa/seed_self.py) for non-staff roles; staff roles without secrets
@@ -69,29 +69,31 @@ curl -fsSL "https://get.maestro.mobile.dev" | bash || true
 export PATH="$HOME/.maestro/bin:$PATH"
 
 case "$SHARD" in
-  guest-auth|guest-screens)
+  guest-1|guest-2|guest-3|guest-4)
     backend_metro || exit 1; fresh_app
-    if [ "$SHARD" = "guest-auth" ]; then
+    PART="${SHARD##*-}"
+    if [ "$SHARD" = "guest-1" ]; then
       mkdir -p "$OUT/guest-maestro"
       maestro test qa/maestro/01-guest-auth.yaml --format junit \
         --output "$OUT/guest-maestro/junit.xml" > "$OUT/guest-maestro.log" 2>&1
       echo "guest maestro exit=$?" | tee "$OUT/guest-maestro-exit.txt"
-      python3 qa/qa_lib.py dismiss-dialogs || true
-      AQARI_QA_TAG=guest python3 qa/run_button_crawler.py \
-        > "$OUT/guest-crawler.log" 2>&1
-      echo "guest crawler exit=$?" | tee "$OUT/guest-crawler-exit.txt"
-    else
+    elif [ "$SHARD" = "guest-2" ]; then
       maestro test qa/maestro/04-guest-screens.yaml --format junit \
         --output "$OUT/guest-screens-junit.xml" > "$OUT/guest-screens.log" 2>&1
       echo "guest screens exit=$?" | tee "$OUT/guest-screens-exit.txt"
     fi
+    python3 qa/qa_lib.py dismiss-dialogs || true
+    AQARI_QA_TAG="$SHARD" AQARI_QA_ROLE=guest \
+      AQARI_QA_ROUTE_PART="$PART/4" python3 qa/run_route_crawler.py \
+      > "$OUT/guest-crawler-$SHARD.log" 2>&1
+    echo "guest crawler $SHARD exit=$?" | tee "$OUT/guest-crawler-exit.txt"
     ;;
   google)
     backend_metro || exit 1; fresh_app
     python3 qa/check_google_picker.py > "$OUT/google-picker.log" 2>&1
     echo "google picker exit=$?" | tee "$OUT/google-picker-exit.txt"
     ;;
-  mock-a|mock-b)
+  mock-1|mock-2|mock-3|mock-4|mock-5|mock-6)
     start_metro mock EXPO_PUBLIC_SUPABASE_URL= \
       EXPO_PUBLIC_SUPABASE_ANON_KEY= EXPO_PUBLIC_ALLOW_MOCK_DATA=true || exit 1
     fresh_app
@@ -103,11 +105,11 @@ case "$SHARD" in
       > "$OUT/maestro-mock-main.log" 2>&1
     echo "mock main maestro exit=$?" | tee "$OUT/maestro-mock-main-exit.txt"
     python3 qa/qa_lib.py dismiss-dialogs || true
-    AQARI_QA_TAG="$SHARD" AQARI_QA_ROLE=buyer AQARI_QA_ROUTE_PART="${SHARD##*-}" python3 qa/run_route_crawler.py \
+    AQARI_QA_TAG="$SHARD" AQARI_QA_ROLE=buyer AQARI_QA_ROUTE_PART="${SHARD##*-}/6" python3 qa/run_route_crawler.py \
       > "$OUT/route-crawler-mock.log" 2>&1
     echo "mock crawler exit=$?" | tee "$OUT/route-crawler-mock-exit.txt"
     ;;
-  scenarios-a|scenarios-b|scenarios-c)
+  scenarios-a|scenarios-b|scenarios-c|scenarios-d|scenarios-e|scenarios-f|scenarios-g|scenarios-h|scenarios-i)
     backend_metro || exit 1; fresh_app
     if [ "${QA_RUN_SCENARIOS:-true}" = "true" ]; then
       QA_SCENARIO_PART="${SHARD##*-}" python3 qa/run_scenarios.py > "$OUT/scenarios-$SHARD.log" 2>&1
@@ -117,7 +119,7 @@ case "$SHARD" in
       not_tested "$SHARD" multi "scenarios disabled by workflow input"
     fi
     ;;
-  seller-a|seller-b|buyer-a|buyer-b|renter-a|renter-b|lawyer-a|lawyer-b|office-a|office-b|admin-a|admin-b|finance-a|finance-b|support-a|support-b)
+  seller-[1-5]|buyer-[1-5]|renter-[1-5]|lawyer-[1-5]|office-[1-5]|admin-[1-5]|finance-[1-5]|support-[1-5])
     ROLE="${SHARD%-*}"; PART="${SHARD##*-}"
     UPPER=$(echo "$ROLE" | tr '[:lower:]' '[:upper:]')
     EMAIL_VAR="QA_${UPPER}_EMAIL"; PASS_VAR="QA_${UPPER}_PASSWORD"
@@ -154,7 +156,7 @@ case "$SHARD" in
       --output "$OUT/maestro-$ROLE-main-junit.xml" \
       > "$OUT/maestro-$ROLE-main.log" 2>&1
     echo "main maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-main-exit.txt"
-    AQARI_QA_TAG="$TAG" AQARI_QA_ROLE="$ROLE" AQARI_QA_ROUTE_PART="$PART" \
+    AQARI_QA_TAG="$TAG" AQARI_QA_ROLE="$ROLE" AQARI_QA_ROUTE_PART="$PART/5" \
       python3 qa/run_route_crawler.py > "$OUT/route-crawler-$ROLE.log" 2>&1
     echo "route crawler $ROLE exit=$?" | tee "$OUT/route-crawler-$ROLE-exit.txt"
     ;;
