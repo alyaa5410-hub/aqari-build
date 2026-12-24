@@ -32,6 +32,11 @@ on:
         description: "تشغيل رحلات QA20261224"
         type: boolean
         default: true
+      shard_set:
+        description: "الشظايا: all الستون / roles-scenarios الأدوار والرحلات فقط (49)"
+        type: choice
+        options: [all, roles-scenarios]
+        default: all
       max_taps_per_route:
         description: "سقف الضغطات لكل مسار"
         type: string
@@ -52,6 +57,7 @@ jobs:
     outputs:
       env_name: ${{ steps.guard.outputs.env_name }}
       env_label: ${{ steps.guard.outputs.env_label }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,6 +101,25 @@ jobs:
           echo "environment: $LABEL"
           echo "env_name=$QA_ENV_NAME" >> "$GITHUB_OUTPUT"
           echo "env_label=$LABEL" >> "$GITHUB_OUTPUT"
+
+      - name: Select shard matrix
+        id: matrix
+        run: |
+          ROLES=""
+          for R in seller buyer renter lawyer office admin finance support; do
+            for i in 1 2 3 4 5; do ROLES="$ROLES\"$R-$i\","; done
+          done
+          SCEN=""
+          for c in a b c d e f g h i; do SCEN="$SCEN\"scenarios-$c\","; done
+          if [ "${{ inputs.shard_set }}" = "roles-scenarios" ]; then
+            MATRIX="[${ROLES}${SCEN%,}]"
+          else
+            GUEST='"guest-1","guest-2","guest-3","guest-4","google",'
+            MOCK='"mock-1","mock-2","mock-3","mock-4","mock-5","mock-6",'
+            MATRIX="[${GUEST}${MOCK}${ROLES}${SCEN%,}]"
+          fi
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "shard_set=${{ inputs.shard_set }} matrix=$MATRIX"
 
       - name: Restore binary assets if stored as base64 (aqari-build tree)
         run: |
@@ -159,23 +184,12 @@ jobs:
   shard:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 60
       matrix:
-        shard: [guest-1, guest-2, guest-3, guest-4, google,
-                mock-1, mock-2, mock-3, mock-4, mock-5,
-                mock-6, seller-1, seller-2, seller-3, seller-4,
-                seller-5, buyer-1, buyer-2, buyer-3, buyer-4,
-                buyer-5, renter-1, renter-2, renter-3, renter-4,
-                renter-5, lawyer-1, lawyer-2, lawyer-3, lawyer-4,
-                lawyer-5, office-1, office-2, office-3, office-4,
-                office-5, admin-1, admin-2, admin-3, admin-4,
-                admin-5, finance-1, finance-2, finance-3, finance-4,
-                finance-5, support-1, support-2, support-3, support-4,
-                support-5, scenarios-a, scenarios-b, scenarios-c, scenarios-d,
-                scenarios-e, scenarios-f, scenarios-g, scenarios-h, scenarios-i]
+        shard: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -276,6 +290,7 @@ jobs:
           retention-days: 30
 
   web:
+    if: inputs.shard_set == 'all'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -335,10 +350,13 @@ jobs:
           AQARI_QA_ENV_LABEL: ${{ needs.build.outputs.env_label }}
           AQARI_QA_SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
-          EXPECTED="google-picker,crawler-web"
-          for i in 1 2 3 4; do EXPECTED="$EXPECTED,crawler-guest-$i"; done
-          for i in 1 2 3 4 5 6; do EXPECTED="$EXPECTED,crawler-mock-$i"; done
-          for c in a b c d e f g h i; do EXPECTED="$EXPECTED,scenarios-$c"; done
+          EXPECTED=""
+          if [ "${{ inputs.shard_set }}" = "all" ]; then
+            EXPECTED="google-picker,crawler-web"
+            for i in 1 2 3 4; do EXPECTED="$EXPECTED,crawler-guest-$i"; done
+            for i in 1 2 3 4 5 6; do EXPECTED="$EXPECTED,crawler-mock-$i"; done
+          fi
+          for c in a b c d e f g h i; do EXPECTED="${EXPECTED:+$EXPECTED,}scenarios-$c"; done
           for R in seller buyer renter lawyer office admin finance support; do
             for i in 1 2 3 4 5; do EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R-$i"; done
           done
