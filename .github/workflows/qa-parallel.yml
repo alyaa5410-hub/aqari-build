@@ -1,8 +1,8 @@
 name: qa-parallel
 
-# اختبار أزرار عقاري المتوازي: بناء واحد ثم 12 وظيفة محاكي متوازية
+# اختبار أزرار عقاري المتوازي: بناء واحد ثم 24 وظيفة محاكي متوازية
 # (زائر/Google/Mock/8 أدوار/رحلات) + وظيفة ويب سريعة + تجميع.
-# بدل وظيفة تسلسلية واحدة بمهلة 240 دقيقة: كل شظية مهلة 45 دقيقة
+# بدل وظيفة تسلسلية واحدة بمهلة 240 دقيقة: كل شظية مهلة 30 دقيقة
 # وتعمل بالتوازي، فالزمن الكلي = بناء + أبطأ شظية + تجميع.
 # حسابات الأدوار: أسرار GitHub إن وُجدت، وإلا توليد داخل التشغيل
 # (qa/seed_self.py) للأدوار غير الإدارية؛ أدمن/مالي/دعم بلا أسرار
@@ -159,13 +159,16 @@ jobs:
   shard:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 24
       matrix:
-        shard: [guest, google, mock, seller, buyer, renter, lawyer,
-                office, admin, finance, support, scenarios]
+        shard: [guest-auth, guest-screens, google, mock-a, mock-b,
+                seller-a, seller-b, buyer-a, buyer-b, renter-a, renter-b,
+                lawyer-a, lawyer-b, office-a, office-b, admin-a, admin-b,
+                finance-a, finance-b, support-a, support-b,
+                scenarios-a, scenarios-b, scenarios-c]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -325,9 +328,9 @@ jobs:
           AQARI_QA_ENV_LABEL: ${{ needs.build.outputs.env_label }}
           AQARI_QA_SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
-          EXPECTED="google-picker,crawler-guest,crawler-mock,crawler-web,scenarios"
+          EXPECTED="google-picker,crawler-guest,crawler-mock-a,crawler-mock-b,crawler-web,scenarios-a,scenarios-b,scenarios-c"
           for R in seller buyer renter lawyer office admin finance support; do
-            EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R"
+            EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R-a,crawler-${{ inputs.environment }}-$R-b"
           done
           AQARI_QA_BASE="$PWD/qa-output" AQARI_QA_EXPECTED_PHASES="$EXPECTED" python3 qa/make_report.py || true
           cat qa-output/REPORT.md >> "$GITHUB_STEP_SUMMARY" || true
@@ -341,7 +344,7 @@ jobs:
           TAG="qa-parallel-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" \
             --title "Aqari parallel button QA ${GITHUB_RUN_NUMBER} (${{ inputs.environment }})" \
-            --notes "12 emulator shards + web layer in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
+            --notes "24 emulator shards + web layer in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
             --target "${GITHUB_SHA}" --latest=false 2>/dev/null || \
           gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" --clobber
           echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
