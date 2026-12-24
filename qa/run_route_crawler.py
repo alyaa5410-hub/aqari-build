@@ -35,7 +35,7 @@ from qa_lib import (BASE, DENY, PKG, Recorder, app_alive,
                     foreground_pkg, hierarchy, label_of, launch,
                     node_identity, relocate, screen_signature, screen_texts,
                     screenshot, shell, swipe_up, tap_node, is_dev_node,
-                    wait_signature_change)
+                    wait_signature_change, diagnostic_note)
 
 TAG = os.environ.get("AQARI_QA_TAG", "mock")
 ROLE = os.environ.get("AQARI_QA_ROLE", "buyer")
@@ -161,6 +161,14 @@ def main():
             nodes = discover()
         except Exception as e:
             rec.record(route or "(home)", "hierarchy", "FAIL (tool)", str(e))
+            continue
+        if not nodes:
+            try: _diag = diagnostic_note(hierarchy())
+            except Exception as _e: _diag = f"hierarchy error {_e!r}"
+            rec.record(route or "(home)", "discover clickable nodes",
+                       "FAIL (tool)",
+                       "zero clickable Aqari nodes on route; " + _diag)
+            rec.write("crawler-results")
             continue
         tapped = 0
         for node in nodes:

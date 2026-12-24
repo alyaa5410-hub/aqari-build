@@ -72,12 +72,15 @@ start_metro backend \
   EXPO_PUBLIC_ALLOW_MOCK_DATA=false
 adb shell pm clear "$PKG" || true
 adb reverse tcp:8081 tcp:8081 || true
+python3 qa/qa_lib.py dismiss-dialogs || true
 mkdir -p "$OUT/guest-maestro"
 maestro test qa/maestro/01-guest-auth.yaml --format junit \
   --output "$OUT/guest-maestro/junit.xml" > "$OUT/guest-maestro.log" 2>&1
 echo "guest maestro exit=$?" | tee "$OUT/guest-maestro-exit.txt"
+python3 qa/qa_lib.py dismiss-dialogs || true
 python3 qa/check_google_picker.py > "$OUT/google-picker.log" 2>&1
 echo "google picker exit=$?" | tee "$OUT/google-picker-exit.txt"
+python3 qa/qa_lib.py dismiss-dialogs || true
 AQARI_QA_TAG=guest python3 qa/run_button_crawler.py \
   > "$OUT/guest-crawler.log" 2>&1
 echo "guest crawler exit=$?" | tee "$OUT/guest-crawler-exit.txt"
@@ -91,6 +94,11 @@ adb shell pm clear "$PKG" || true
 adb reverse tcp:8081 tcp:8081 || true
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
 sleep 45
+python3 qa/qa_lib.py dismiss-dialogs || true
+maestro test qa/maestro/03-main-screens.yaml --format junit \
+  --output "$OUT/maestro-mock-main-junit.xml" > "$OUT/maestro-mock-main.log" 2>&1
+echo "mock main maestro exit=$?" | tee "$OUT/maestro-mock-main-exit.txt"
+python3 qa/qa_lib.py dismiss-dialogs || true
 AQARI_QA_TAG=mock AQARI_QA_ROLE=buyer python3 qa/run_route_crawler.py \
   > "$OUT/route-crawler-mock.log" 2>&1
 echo "mock crawler exit=$?" | tee "$OUT/route-crawler-mock-exit.txt"
@@ -125,6 +133,10 @@ for ROLE in $ROLES; do
       "sign-in flow failed (see maestro-$ROLE.log); crawler not run"
     continue
   fi
+  python3 qa/qa_lib.py dismiss-dialogs || true
+  maestro test qa/maestro/03-main-screens.yaml --format junit \
+    --output "$OUT/maestro-$ROLE-main-junit.xml" > "$OUT/maestro-$ROLE-main.log" 2>&1
+  echo "main maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-main-exit.txt"
   AQARI_QA_TAG="$TAG" AQARI_QA_ROLE="$ROLE" \
     python3 qa/run_route_crawler.py > "$OUT/route-crawler-$ROLE.log" 2>&1
   echo "route crawler $ROLE exit=$?" | tee "$OUT/route-crawler-$ROLE-exit.txt"

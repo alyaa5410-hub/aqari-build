@@ -2,10 +2,15 @@ appId: com.aqari.app
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 15000
 - takeScreenshot: 01-onboarding
-- tapOn: "ابدأ الآن"
+- tapOn:
+    text: "ابدأ الآن"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 10000
 - takeScreenshot: 02-sign-in

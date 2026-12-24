@@ -1,0 +1,51 @@
+# Deterministic main-screen taps (independent of the crawler): bottom tabs
+# and home guide cards, by visible Arabic label. Run signed-in (mock or
+# tagged role). Denylisted actions are never tapped here.
+appId: com.aqari.app
+---
+- tapOn:
+    text: "Wait"
+    optional: true
+- assertVisible: "الرئيسية"
+- takeScreenshot: main-01-home
+- tapOn: "بحث"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-02-search
+- tapOn: "المفضلة"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-03-favorites
+- tapOn: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-04-profile
+- tapOn: "الرئيسية"
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    text: "دليل الصفقات"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-05-deal-guide
+- back
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    text: "دليل المكاتب"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-06-offices
+- back
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    text: "دليل المحامين"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: main-07-lawyers
+- back
+- assertVisible: "الرئيسية"

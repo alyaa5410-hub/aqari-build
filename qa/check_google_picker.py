@@ -20,7 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (BASE, BROWSER_PKGS, GOOGLE_PKGS, PKG, Recorder, back,
                     clear_and_launch, deeplink, find, foreground_pkg,
-                    tap_text, wait_for)
+                    tap_text, wait_for, dismiss_system_dialogs,
+                    diagnostic_note, hierarchy, screen_texts)
 
 OUT = BASE / "google-picker"
 
@@ -28,16 +29,27 @@ OUT = BASE / "google-picker"
 def main():
     rec = Recorder(phase="google-picker", role="guest", out_dir=OUT)
     clear_and_launch()
+    dismiss_system_dialogs()
     tap_text(r"^ابدأ الآن$", wait=6)
+    dismiss_system_dialogs()
     deeplink("auth/sign-in", wait=10)
-    if not wait_for(r"المتابعة عبر جوجل", timeout=30):
-        rec.record("auth/sign-in", "google button visible", "FAIL",
-                   "«المتابعة عبر جوجل» not found on sign-in screen")
+    dismiss_system_dialogs()
+    if not wait_for(r"المتابعة عبر جوجل|Continue with Google", timeout=30,
+                    scrolls=2):
+        _nodes = hierarchy()
+        _texts = " | ".join(screen_texts(_nodes))
+        _on_signin = "تسجيل الدخول" in _texts or "Sign in" in _texts
+        rec.record("auth/sign-in", "google button visible",
+                   "FAIL (app)" if _on_signin else "FAIL (tool)",
+                   "«المتابعة عبر جوجل» not found; "
+                   + ("on sign-in screen" if _on_signin
+                      else "sign-in screen not reached")
+                   + "; " + diagnostic_note(_nodes))
         rec.write("google-picker-results")
         return 1
     rec.record("auth/sign-in", "google button visible", "PASS", shot=True)
     if not tap_text(r"المتابعة عبر جوجل", wait=2):
-        rec.record("auth/sign-in", "tap google button", "FAIL",
+        rec.record("auth/sign-in", "tap google button", "FAIL (tool)",
                    "button visible but not tappable")
         rec.write("google-picker-results")
         return 1

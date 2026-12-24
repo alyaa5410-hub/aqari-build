@@ -8,6 +8,9 @@ appId: com.aqari.app
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 20000
 - takeScreenshot: ${QA_ROLE}-01-launch

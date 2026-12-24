@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (PKG, classify_outcome, node_identity, parse_foreground,
+from qa_lib import (PKG, classify_outcome, diagnostic_note,
+                    find_anr_dialog, node_identity, parse_foreground,
                     relocate, tap_node)
 
 FAILURES = []
@@ -110,6 +111,23 @@ check("launcher exit = FAIL (tool)",
       "FAIL (tool)")
 check("healthy tap = PASS",
       classify_outcome(True, PKG, ["الرئيسية"])[0], "PASS")
+
+# --- ANR system dialog (run #3 root cause) ---
+LAUNCHER = "com.google.android.apps.nexuslauncher"
+anr_nodes = [node(text="Pixel Launcher isn't responding", pkg=LAUNCHER),
+             node(text="Close app", pkg=LAUNCHER, y=1200),
+             node(text="Wait", pkg=LAUNCHER, y=1400)]
+title, btn = find_anr_dialog(anr_nodes)
+check("ANR dialog detected", title, "Pixel Launcher isn't responding")
+check("ANR prefers Wait button", btn["text"], "Wait")
+check("no ANR on normal Aqari screen",
+      find_anr_dialog([node(text="الرئيسية"), node(text="بحث")]),
+      (None, None))
+check("Aqari crash text is not system ANR",
+      find_anr_dialog([node(text="Aqari isn't responding", pkg=PKG)]),
+      (None, None))
+check("diagnostic note lists packages",
+      LAUNCHER in diagnostic_note(anr_nodes), True)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

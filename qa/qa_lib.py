@@ -114,6 +114,7 @@ def ensure_in_app(route=None, wait=25):
     """Guarantee Aqari is foreground before any tap. Returns
     (ok, foreground_before). Relaunches (deeplink if given) when outside;
     caller records the exit as FAIL (tool), never taps outside the app."""
+    dismiss_system_dialogs()
     fg = foreground_pkg()
     if fg == PKG and app_alive():
         return True, fg
@@ -188,8 +189,8 @@ def swipe_up(wait=2):
     time.sleep(wait)
 
 
-def hierarchy():
-    """Return list of node dicts from the current UIAutomator dump."""
+def _dump_hierarchy():
+    """Raw UIAutomator dump (may be a system dialog window only)."""
     remote = "/sdcard/aqari-window.xml"
     shell("uiautomator", "dump", "--compressed", remote, timeout=120)
     local = BASE / "_window.xml"
@@ -216,6 +217,69 @@ def hierarchy():
         })
     return out
 
+
+ANR_RE = re.compile(r"isn.t responding|keeps stopping|لا يستجيب", re.I)
+ANR_BUTTONS = ("Wait", "انتظار", "Close app", "إغلاق التطبيق")
+
+def find_anr_dialog(nodes):
+    """Run #3 root cause: a Pixel Launcher ANR dialog covered Aqari for
+    the whole run; UIAutomator then returns ONLY the system dialog
+    window, so every Aqari node vanished and phases exited empty.
+    Returns (title, button_node) preferring Wait, else (None, None)."""
+    title = None
+    buttons = {}
+    for n in nodes or []:
+        t = (n.get("text") or "").strip()
+        if ANR_RE.search(t) and n.get("package") != PKG:
+            title = t
+        if t in ANR_BUTTONS and n.get("package") != PKG:
+            buttons[t] = n
+    if not title:
+        return None, None
+    for label in ANR_BUTTONS:
+        if label in buttons:
+            return title, buttons[label]
+    return title, None
+
+def dismiss_system_dialogs(max_rounds=5):
+    """Tap Wait/Close on system ANR dialogs (explicit, logged; this is
+    the ONLY foreign-package tap ever made, and only on ANR dialogs).
+    Returns list of dismissed dialog titles."""
+    dismissed = []
+    for _ in range(max_rounds):
+        try:
+            nodes = _dump_hierarchy()
+        except Exception:
+            break
+        title, button = find_anr_dialog(nodes)
+        if not title:
+            break
+        dismissed.append(title)
+        print(f"[qa] dismissing system ANR dialog: {title!r} "
+              f"via {button['text'] if button else 'BACK'}")
+        if button:
+            shell("input", "tap", str(button["x"]), str(button["y"]),
+                  timeout=30)
+        else:
+            shell("input", "keyevent", "4", timeout=30)
+        time.sleep(3)
+    return dismissed
+
+def hierarchy():
+    """Aqari-visible hierarchy: dismiss ANR dialogs first, then dump.
+    If a dialog persists, return its nodes so callers can diagnose."""
+    nodes = _dump_hierarchy()
+    title, _ = find_anr_dialog(nodes)
+    if title:
+        dismiss_system_dialogs()
+        nodes = _dump_hierarchy()
+    return nodes
+
+def diagnostic_note(nodes, limit=12):
+    pkgs = sorted({n.get("package", "") for n in nodes or []})
+    texts = [label_of(n) for n in nodes or []
+             if label_of(n) != "(unlabeled)"][:limit]
+    return f"packages={pkgs} texts={texts}"
 
 DEV_NODE_RE = re.compile(r"debugger|dev menu|developer menu|expo.*dev|reload|open debugger", re.I)
 def is_dev_node(node):
@@ -367,6 +431,13 @@ class Recorder:
         if shot or status.startswith("FAIL"):
             slug = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{self.role}-{screen}-{step}")
             shot_path = screenshot(self.shots, f"{self._seq:03d}-{slug}"[:90])
+            try:
+                import shutil as _sh
+                _xml = BASE / "_window.xml"
+                if _xml.exists():
+                    _sh.copy(_xml, self.shots / f"{self._seq:03d}-{slug}-hierarchy.xml"[:95])
+            except Exception:
+                pass
         self.rows.append({
             "phase": self.phase, "role": self.role, "screen": screen,
             "step": step, "status": status, "note": note,
@@ -429,3 +500,11 @@ def role_creds(role):
     email = os.environ.get(f"QA_{role.upper()}_EMAIL", "")
     password = os.environ.get(f"QA_{role.upper()}_PASSWORD", "")
     return (email, password) if email and password else (None, None)
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if len(_sys.argv) > 1 and _sys.argv[1] == "dismiss-dialogs":
+        print("dismissed:", dismiss_system_dialogs())
+    else:
+        print("usage: qa_lib.py dismiss-dialogs")

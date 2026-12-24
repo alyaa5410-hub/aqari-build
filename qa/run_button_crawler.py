@@ -22,7 +22,8 @@ from qa_lib import (BASE, DENY, PKG, Recorder, app_alive, back,
                     classify_outcome, ensure_in_app, foreground_pkg,
                     hierarchy, label_of, launch, node_identity, relocate,
                     screen_signature, screen_texts, tap_node, is_dev_node,
-                    wait_signature_change, deeplink)
+                    wait_signature_change, deeplink, diagnostic_note,
+                    dismiss_system_dialogs)
 
 TAG = os.environ.get("AQARI_QA_TAG", "guest")
 OUT = BASE / TAG
@@ -55,12 +56,23 @@ def main(max_taps=120):
     # Directed onboarding: splash is pointerEvents=none but hierarchy shows
     # buttons under it; wait for Start, tap, poll for sign-in marker.
     import time as _t
+    _nodes, _start = [], []
     for _ in range(10):
-        try: _nodes=hierarchy()
-        except Exception: _nodes=[]
-        _start=[n for n in clickable_nodes(_nodes) if label_of(n).strip() in ("ابدأ الآن","Start Now","تخطي","Skip")]
-        if _start: break
+        try: _nodes = hierarchy()
+        except Exception: _nodes = []
+        _start = [n for n in clickable_nodes(_nodes)
+                  if label_of(n).strip() in ("ابدأ الآن", "Start Now",
+                                             "تخطي", "Skip")]
+        if _start:
+            break
         _t.sleep(2)
+    if not _start:
+        _texts = " | ".join(screen_texts(_nodes))
+        if "تسجيل الدخول" not in _texts and "Sign in" not in _texts:
+            rec.record("onboarding", "directed onboarding", "FAIL (tool)",
+                       "no Start/Skip and no sign-in marker; "
+                       + diagnostic_note(_nodes))
+            rec.write("crawler-results")
     if _start:
         _node=sorted(_start,key=lambda n:-n["y"])[0]
         _before=screen_signature(_nodes); tap_node(_node,wait=2); rec.pressed+=1
@@ -86,6 +98,15 @@ def main(max_taps=120):
         fresh = [n for n in clickable_nodes(nodes)
                  if node_identity(n) not in visited]
         if not fresh:
+            if rec.pressed == 0:
+                rec.record("guest", "discover clickable nodes",
+                           "FAIL (tool)",
+                           "zero clickable Aqari nodes discovered; "
+                           + diagnostic_note(nodes))
+            else:
+                rec.record("guest", "crawl exhausted", "PASS",
+                           f"all discovered nodes visited, "
+                           f"pressed={rec.pressed}")
             break
         node = fresh[0]
         visited.add(node_identity(node))
@@ -124,4 +145,14 @@ def main(max_taps=120):
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(os.environ.get("AQARI_QA_MAX_TAPS", "120"))))
+    try:
+        sys.exit(main(int(os.environ.get("AQARI_QA_MAX_TAPS", "120"))))
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        try:
+            r = Recorder(phase=f"crawler-{TAG}", role="guest", out_dir=OUT)
+            r.record("(phase)", "crawler crash", "FAIL (tool)", repr(e))
+            r.write("crawler-results")
+        except Exception:
+            pass
+        sys.exit(1)

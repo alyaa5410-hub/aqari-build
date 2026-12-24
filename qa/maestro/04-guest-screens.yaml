@@ -1,0 +1,26 @@
+# Deterministic guest screens by label (independent of the crawler).
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 20000
+- tapOn:
+    text: "ابدأ الآن"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- assertVisible: "تسجيل الدخول"
+- takeScreenshot: guest-01-sign-in
+- tapOn:
+    text: "نسيت كلمة المرور؟"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: guest-02-forgot
+- back
+- waitForAnimationToEnd:
+    timeout: 10000
