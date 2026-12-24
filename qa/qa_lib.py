@@ -444,8 +444,12 @@ def wait_for(pattern, timeout=30, scrolls=0):
 
 
 def type_text(text):
-    """ASCII/digits only (adb input text limitation); spaces become %s."""
-    safe = text.replace(" ", "%s").replace("@", "\\@")
+    """ASCII/digits only (adb input text limitation); spaces become %s.
+    Derived passwords contain '!' — escape shell-active chars so adb
+    shell does not mangle them (sign-in would fail with wrong password)."""
+    safe = text.replace(" ", "%s")
+    for ch in "@!$&*()<>|;`\\\"'":
+        safe = safe.replace(ch, "\\" + ch)
     shell("input", "text", safe, timeout=30)
     time.sleep(1)
 
@@ -607,6 +611,17 @@ def ensure_account_setup_confirmed(email, password):
         return False
 
 
+def hide_keyboard():
+    """BACK only when the soft keyboard is actually shown; a blind BACK
+    navigates away from the form when no keyboard is open."""
+    try:
+        out = shell("dumpsys", "input_method", timeout=30).stdout
+    except Exception:
+        out = ""
+    if "mInputShown=true" in out or "mShowRequested=true" in out:
+        back(wait=2)
+
+
 def sign_in(email, password, wait_home=60):
     """Fresh sign-in via UI. Returns True iff home tab label appears.
 
@@ -638,7 +653,7 @@ def sign_in(email, password, wait_home=60):
             print(f"[qa] sign-in attempt {attempt}: password field "
                   f"not visible; {diagnostic_note(hierarchy())}")
             continue
-        back(wait=2)  # hide keyboard
+        hide_keyboard()
         dismiss_system_dialogs()
         if not tap_text(r"^تسجيل الدخول$", wait=8):
             continue

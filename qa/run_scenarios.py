@@ -249,7 +249,11 @@ def chat_send(rec, text):
 
 
 def s4_chat_leak(rec):
-    # Continues as buyer (already signed in by S3) if possible.
+    # Own shard (d): sign in itself — S3 runs on another emulator.
+    if not need_role(rec, "buyer", "chat", "buyer sign-in (chat)"):
+        rec.record("chat", "chat leak suite", "NOT TESTED",
+                   "precondition: buyer sign-in")
+        return
     if not state["listing_title"]:
         rec.record("chat", "chat leak suite", "NOT TESTED",
                    "precondition: no tagged listing")
@@ -297,10 +301,12 @@ def s4_chat_leak(rec):
 
 
 def s5_viewing_exact_location(rec):
-    if not state["chat_open"]:
+    # Own shard (e): sign in and open the seeded chat itself.
+    if not need_role(rec, "buyer", "chat", "buyer sign-in (viewing)"):
         rec.record("chat", "viewing + exact location", "NOT TESTED",
-                   "precondition: chat not open")
+                   "precondition: buyer sign-in")
         return
+    state["chat_open"] = True
     # Before confirmation: exact location must be hidden on the listing.
     if open_listing_by_search(rec, state["listing_title"]):
         hidden = wait_for(r"الموقع الدقيق يظهر بعد حجز المعاينة", timeout=25,
@@ -353,12 +359,11 @@ def s5_viewing_exact_location(rec):
 
 
 def s6_offer_accept_no_money(rec):
-    if not state["chat_open"]:
-        rec.record("offer", "offer + accept (no money)", "NOT TESTED",
-                   "precondition: chat/deal not established")
-        return
-    # Buyer submits offer from chat.
+    # Own shard (f): sign in itself; seeded deal is offer_accepted, so a
+    # fresh offer may be refused by stage — recorded honestly either way.
     if not need_role(rec, "buyer", "offer", "buyer sign-in (offer)"):
+        rec.record("offer", "offer + accept (no money)", "NOT TESTED",
+                   "precondition: buyer sign-in")
         return
     if not open_listing_by_search(rec, state["listing_title"]):
         rec.record("offer", "submit offer", "NOT TESTED",
@@ -517,7 +522,15 @@ def s9_staff_panels(rec):
                    "PASS" if app_alive() and foreground_pkg() == PKG
                    else "FAIL", f"foreground={foreground_pkg()}", shot=True)
         for tab in tabs:
-            if tap_text(tab, wait=6, scrolls=2):
+            found = tap_text(tab, wait=6, scrolls=2)
+            for _ in range(4):  # tab bar scrolls horizontally (RTL)
+                if found:
+                    break
+                shell("input", "swipe", "200", "320", "800", "320",
+                      "300", timeout=30)
+                import time as _t; _t.sleep(2)
+                found = tap_text(tab, wait=6, scrolls=0)
+            if found:
                 rec.pressed += 1
                 rec.record(route, f"{role} tab {tab}", "PASS",
                            "read-only open; approve/payout/ban not pressed")

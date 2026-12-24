@@ -91,6 +91,79 @@ PARAM = [
 ]
 
 
+def resolve_tagged_ids(role):
+    """Staging: find QA20261224 listing/deal/conversation/office/lawyer/
+    document ids by tag via REST as the derived role account, so param
+    routes are pressed instead of NOT TESTED for missing secret ids.
+    Env-provided ids always win; failures leave routes NOT TESTED."""
+    if os.environ.get("QA_ENV_NAME", "") != "staging":
+        return
+    url = os.environ.get("QA_SUPABASE_URL", "").rstrip("/")
+    anon = os.environ.get("QA_SUPABASE_ANON_KEY", "")
+    if not url or not anon:
+        return
+    import json as _json
+    import urllib.parse
+    import urllib.request
+    sys.path.insert(0, str(Path(__file__).parent))
+    from qa_lib import role_creds
+    email, password = role_creds(role if role in (
+        "seller", "buyer", "renter", "lawyer", "office", "admin",
+        "finance", "support") else "buyer")
+    if not email:
+        return
+    def req(method, path, body=None, token=None):
+        r = urllib.request.Request(url + path, method=method,
+            data=_json.dumps(body).encode() if body else None,
+            headers={"apikey": anon, "Content-Type": "application/json",
+                     **({"Authorization": f"Bearer {token}"} if token
+                        else {})})
+        last = None
+        for _ in range(3):
+            try:
+                with urllib.request.urlopen(r, timeout=30) as resp:
+                    return _json.loads(resp.read().decode() or "null")
+            except Exception as e:  # transient network/proxy resets
+                last = e
+        raise last
+    try:
+        token = req("POST", "/auth/v1/token?grant_type=password",
+                    {"email": email, "password": password})["access_token"]
+        q = urllib.parse.urlencode({
+            "select": "id,owner_id", "title": "like.*QA20261224*",
+            "limit": "1"})
+        listings = req("GET", f"/rest/v1/listings?{q}", token=token)
+        if not listings:
+            return
+        lid = listings[0]["id"]
+        os.environ.setdefault("QA_LISTING_ID", lid)
+        q = urllib.parse.urlencode({
+            "select": "id", "listing_id": f"eq.{lid}", "limit": "1"})
+        deals = req("GET", f"/rest/v1/deals?{q}", token=token)
+        if deals:
+            os.environ.setdefault("QA_DEAL_ID", deals[0]["id"])
+            os.environ.setdefault("QA_CONTRACT_DEAL_ID", deals[0]["id"])
+        convs = req("GET", f"/rest/v1/conversations?{q}", token=token)
+        if convs:
+            os.environ.setdefault("QA_CONVERSATION_ID", convs[0]["id"])
+        docs = req("GET", f"/rest/v1/property_documents?{q}",
+                   token=token)
+        if docs:
+            os.environ.setdefault("QA_DOC_ID", docs[0]["id"])
+        offices = req("GET", "/rest/v1/offices?select=id&limit=1",
+                      token=token)
+        if offices:
+            os.environ.setdefault("QA_OFFICE_ID", offices[0]["id"])
+        q = urllib.parse.urlencode({
+            "select": "id", "is_lawyer": "eq.true", "limit": "1"})
+        lawyers = req("GET", f"/rest/v1/profiles?{q}", token=token)
+        if lawyers:
+            os.environ.setdefault("QA_LAWYER_ID", lawyers[0]["id"])
+        print("[qa] tagged ids resolved by tag (staging)")
+    except Exception as e:  # noqa: BLE001
+        print(f"[qa] tagged id resolution failed: {e}")
+
+
 def routes_for(role):
     routes = list(COMMON) + ROLE_EXTRA.get(role, [])
     missing = []
@@ -138,6 +211,7 @@ def discover():
 
 def main():
     rec = Recorder(phase=f"crawler-{TAG}", role=ROLE, out_dir=OUT)
+    resolve_tagged_ids(ROLE)
     if os.environ.get("AQARI_QA_ROUTES"):
         routes = [r for r in os.environ["AQARI_QA_ROUTES"].split(",")]
         missing = []
@@ -175,6 +249,15 @@ def main():
         except Exception as e:
             rec.record(route or "(home)", "hierarchy", "FAIL (tool)", str(e))
             continue
+        if not nodes:
+            from qa_lib import dismiss_system_dialogs
+            dismiss_system_dialogs()
+            deeplink(route)
+            ensure_in_app(route=route)
+            try:
+                nodes = discover()
+            except Exception:
+                nodes = []
         if not nodes:
             try: _diag = diagnostic_note(hierarchy())
             except Exception as _e: _diag = f"hierarchy error {_e!r}"

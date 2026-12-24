@@ -121,8 +121,8 @@ def main():
                      f"{c.get('FAIL (tool)', 0)} | "
                      f"{c.get('NOT TESTED', 0)} |")
     for m in missing:
-        lines.append(f"| {m} | — | 0 | 0 | 0 | NOT TESTED (لم تُنتج ملف "
-                     "نتائج — أسرار/مرحلة غائبة) |")
+        lines.append(f"| {m} | — | 0 | 0 | 0 | 0 | NOT TESTED (لم تُنتج "
+                     "ملف نتائج — أسرار/مرحلة غائبة) |")
     lines += ["", "## لكل دور", "",
               "| الدور | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |", "|---|---:|---:|---:|---:|"]
     for role, c in sorted(by_role.items()):
