@@ -25,8 +25,11 @@ Journeys (each step PASS/FAIL/NOT TESTED with screenshot on FAIL):
   S11 renter: rent search toggle + request-property (rent purpose).
 
 Data: every created record carries the tag QA20261224 in its title/text.
-Accounts come from QA_<ROLE>_EMAIL/PASSWORD secrets only. A missing role
-secret makes that role's steps NOT TESTED, never PASS. A failed step makes
+Accounts come from QA_<ROLE>_EMAIL/PASSWORD secrets, or on staging from
+deterministic derived tagged accounts (qa/derived_creds.py, no new
+secrets). Tagged listing/deal/conversation are found by title/tag, not
+secret ids. No account makes that role's steps NOT TESTED, never PASS.
+A failed step makes
 its dependent steps NOT TESTED (precondition), independent ones continue.
 Cleanup of tagged records is manual/admin (delete is denylisted here).
 """
@@ -47,14 +50,20 @@ PART = os.environ.get("QA_SCENARIO_PART", "")
 OUT = BASE / (f"scenarios-{PART}" if PART else "scenarios")
 TITLE_NOPHOTO = f"{TAG} Villa Nophoto"
 TITLE_PHOTO = f"{TAG} Villa Photo"
-state = {"listing_title": None, "chat_open": False, "viewing_confirmed": False}
+# Seeded tagged listing on staging (owner = derived seller account,
+# district QATEST so search finds it). Shards b/d/e/f run on separate
+# emulators from shard a, so they find it by tag/title, not by secret id.
+SEEDED_TITLE = f"{TAG} إعلان اختبار"
+state = {"listing_title": SEEDED_TITLE, "chat_open": False,
+         "viewing_confirmed": False}
 
 
 def need_role(rec, role, screen, step):
     email, password = role_creds(role)
     if not email:
         rec.record(screen, step, "NOT TESTED",
-                   f"QA_{role.upper()}_EMAIL/PASSWORD secrets not set")
+                   f"no QA_{role.upper()} secrets and no derived staging "
+                   "account (QA_ENV_NAME/QA_SUPABASE_ANON_KEY absent)")
         return None
     if not sign_in(email, password):
         rec.record(screen, step, "FAIL", f"{role} sign-in did not reach home")
@@ -415,14 +424,55 @@ def s7_notifications(rec):
                        "NOT TESTED", "button absent (no notifications?)")
 
 
+def find_tagged_contract_deal():
+    """Find the tagged deal by listing title via REST as derived buyer.
+
+    Returns (deal_id, has_snapshot) or (None, False). No secret ids."""
+    import json as _json
+    import urllib.parse
+    import urllib.request
+    url = os.environ.get("QA_SUPABASE_URL", "").rstrip("/")
+    anon = os.environ.get("QA_SUPABASE_ANON_KEY", "")
+    email, password = role_creds("buyer")
+    if not (url and anon and email):
+        return None, False
+    try:
+        req = urllib.request.Request(
+            f"{url}/auth/v1/token?grant_type=password",
+            data=_json.dumps({"email": email,
+                              "password": password}).encode(),
+            method="POST",
+            headers={"apikey": anon, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            token = _json.loads(resp.read().decode()).get("access_token")
+        q = urllib.parse.urlencode({
+            "select": "id,contract_snapshot_at,listings!inner(title)",
+            "listings.title": f"like.*{TAG}*", "limit": "5"})
+        req = urllib.request.Request(
+            f"{url}/rest/v1/deals?{q}",
+            headers={"apikey": anon, "Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            rows = _json.loads(resp.read().decode())
+    except Exception:
+        return None, False
+    for row in rows:
+        if row.get("contract_snapshot_at"):
+            return row["id"], True
+    return (rows[0]["id"], False) if rows else (None, False)
+
+
 def s8_contract_pdf(rec):
     deal_id = os.environ.get("QA_CONTRACT_DEAL_ID", "")
     if not deal_id:
-        rec.record("contract", "contract PDF download/share/print",
-                   "NOT TESTED",
-                   "QA_CONTRACT_DEAL_ID not provided (tagged deal with "
-                   "contract snapshot required); signing never pressed")
-        return
+        deal_id, has_snapshot = find_tagged_contract_deal()
+        if not deal_id or not has_snapshot:
+            rec.record("contract", "contract PDF download/share/print",
+                       "NOT TESTED",
+                       "tagged deal found by title has no contract "
+                       "snapshot yet" if deal_id else
+                       "no tagged deal found by title; signing never "
+                       "pressed")
+            return
     if not need_role(rec, "buyer", "contract", "buyer sign-in (contract)"):
         return
     deeplink(f"contract/{deal_id}", wait=12)

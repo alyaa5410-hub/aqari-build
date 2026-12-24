@@ -3,9 +3,11 @@
 # Usage: qa-shard.sh <60 shards: guest-1..4|google|mock-1..6|
 #   <role>-1..5 for 8 roles (40)|scenarios-a..i (9)> = 60 emulators
 # Each shard is independent: own emulator, own Metro, own output dir.
-# Role credentials: GitHub secrets if set, else runtime self-seeding
-# (qa/seed_self.py) for non-staff roles; staff roles without secrets
-# record NOT TESTED, never PASS. No real money; denylist unchanged.
+# Role credentials: GitHub secrets if set, else on staging deterministic
+# derived tagged accounts for all 8 roles incl. staff (qa/seed_self.py +
+# qa/derived_creds.py, from existing QA_STAGING_ANON_KEY, login-verified);
+# elsewhere runtime self-seeding for non-staff only, staff NOT TESTED.
+# No real money; denylist unchanged.
 set -u
 SHARD="${1:?shard required}"
 PKG="com.aqari.app"

@@ -511,7 +511,14 @@ def sign_in(email, password, wait_home=35):
 def role_creds(role):
     email = os.environ.get(f"QA_{role.upper()}_EMAIL", "")
     password = os.environ.get(f"QA_{role.upper()}_PASSWORD", "")
-    return (email, password) if email and password else (None, None)
+    if email and password:
+        return email, password
+    # Staging fallback: deterministic derived tagged account (no stored
+    # secret; see derived_creds.py). Refused outside staging.
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).parent))
+    from derived_creds import derived_creds
+    return derived_creds(role)
 
 
 if __name__ == "__main__":
