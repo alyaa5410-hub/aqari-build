@@ -30,6 +30,8 @@ import { useT } from "../../../src/lib/i18n";
 import { useIsArabic } from "../../../src/lib/language";
 import { buildBankQrPayload } from "../../../src/lib/bankQr";
 import { proofKindFromPath, type ProofKind } from "../../../src/lib/proofKind";
+import { normalizeBankReference } from "../../../src/lib/payments";
+import type { PayoutTransferConfirmation } from "../../../src/lib/types";
 import { confirmAndRun, notifyAlert } from "../../../src/lib/dialogs";
 import { humanErrorMessage } from "../../../src/components/humanError";
 import { rentRequiredHeld, rentSecurityAmount } from "../../../src/lib/rentTerms";
@@ -57,6 +59,9 @@ const TXN_STATUS_LABELS: Record<FinancialTransaction["status"], string> = {
   cancelled: "admin.txnStatus.cancelled",
   refund_pending: "admin.txnStatus.refund_pending",
   refunded: "admin.txnStatus.refunded",
+  // حالتان تاريخيتان قبل سياسة الاسترداد الدائم تُعرضان بمعنى صادق،
+  // لا «تم التحقق» أبدًا (شرط مجلس 2026-12-23): المعلّقة بانتظار
+  // الاسترداد، والمنفذة مصادرة تاريخية صريحة.
   forfeit_pending: "admin.txnStatus.forfeit_pending",
   forfeited: "admin.txnStatus.forfeited",
 };
@@ -127,6 +132,12 @@ export default function DealPaymentsScreen() {
   const [payoutReceipts, setPayoutReceipts] = useState<EscrowPayoutReceipt[]>([]);
   const [signatures, setSignatures] = useState<{ role: string }[]>([]);
   const [payoutNote, setPayoutNote] = useState<Record<PayoutPayee, string>>({ seller: "", lawyer: "" });
+  // SR-01: مرجع التحويل البنكي ومبلغه وعملته المؤكدة عند تسجيل التحويل،
+  // وسبب نزاع الاستلام من المستلم.
+  const [payoutBankRef, setPayoutBankRef] = useState<Record<PayoutPayee, string>>({ seller: "", lawyer: "" });
+  const [payoutAmountConfirmed, setPayoutAmountConfirmed] = useState<Record<PayoutPayee, string>>({ seller: "", lawyer: "" });
+  const [payoutCurrencyConfirmed, setPayoutCurrencyConfirmed] = useState<Partial<Record<PayoutPayee, string>>>({});
+  const [payoutDisputeReason, setPayoutDisputeReason] = useState<Record<PayoutPayee, string>>({ seller: "", lawyer: "" });
 
   const myId = svc.currentUserId;
   const isBuyer = deal?.buyerId === myId;
@@ -488,7 +499,26 @@ export default function DealPaymentsScreen() {
     }
   };
 
+  // SR-01: يتحقق من حقول التحويل المؤكدة قبل اختيار الإثبات ورفعه.
+  const payoutTransferFor = (payee: PayoutPayee): PayoutTransferConfirmation | null => {
+    const bankReference = payoutBankRef[payee].trim();
+    const amountConfirmed = Number(
+      payoutAmountConfirmed[payee]
+        .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+        .replace(/٫/g, ".")
+        .replace(/,/g, ""),
+    );
+    const confirmedCurrency = (payoutCurrencyConfirmed[payee] ?? currency).trim();
+    if (!normalizeBankReference(bankReference) || !Number.isFinite(amountConfirmed) || amountConfirmed <= 0 || !confirmedCurrency) {
+      notifyAlert(t("pays.createFail"), t("pays.payoutTransferFieldsRequired"));
+      return null;
+    }
+    return { bankReference, amountConfirmed, currency: confirmedCurrency };
+  };
+
   const pickPayoutProof = async (payee: PayoutPayee) => {
+    const transfer = payoutTransferFor(payee);
+    if (!transfer) return;
     try {
       setProofBusy(`payout:${payee}`);
       const result = await DocumentPicker.getDocumentAsync({
@@ -501,7 +531,7 @@ export default function DealPaymentsScreen() {
       const lower = (asset.name ?? asset.uri).toLowerCase();
       const mime = asset.mimeType ?? (lower.endsWith(".pdf") ? "application/pdf" : "image/jpeg");
       const base64 = await fileToBase64(asset.uri);
-      await svc.storePayoutProof(deal!.id, payee, base64, payoutNote[payee] ?? null, mime);
+      await svc.storePayoutProof(deal!.id, payee, base64, payoutNote[payee] ?? null, mime, transfer);
       await reloadFin();
       notifyAlert(t("pays.opDone", { action: t("pays.payoutAction") }), t("pays.payoutDoneMsg"));
     } catch (e) {
@@ -519,12 +549,27 @@ export default function DealPaymentsScreen() {
       t("pays.payoutResendDone")
     );
 
-  const confirmPayout = (payee: PayoutPayee) => {
+  const confirmPayout = (payee: PayoutPayee, ackText: string) => {
+    // SR-01: حوار التأكيد يعرض نص الإقرار نفسه الذي سيُحفظ مع التأكيد.
     confirmAndRun(
       t("pays.payoutConfirmTitle"),
-      t("pays.payoutConfirmConfirmMsg"),
+      ackText,
       t("pays.payoutConfirmButton"),
-      () => void runBusy(`payoutconfirm:${payee}`, () => svc.confirmPayoutReceipt(deal!.id, payee), t("pays.payoutConfirmAction"), t("pays.payoutConfirmDone"))
+      () => void runBusy(`payoutconfirm:${payee}`, () => svc.confirmPayoutReceipt(deal!.id, payee, ackText), t("pays.payoutConfirmAction"), t("pays.payoutConfirmDone"))
+    );
+  };
+
+  const disputePayout = (payee: PayoutPayee) => {
+    const reason = payoutDisputeReason[payee].trim();
+    if (!reason) {
+      notifyAlert(t("pays.createFail"), t("pays.payoutDisputeReasonRequired"));
+      return;
+    }
+    confirmAndRun(
+      t("pays.payoutDisputeButton"),
+      reason,
+      t("pays.payoutDisputeButton"),
+      () => void runBusy(`payoutdispute:${payee}`, () => svc.disputePayoutReceipt(deal!.id, payee, reason), t("pays.payoutDisputeAction"), t("pays.payoutDisputeDone"))
     );
   };
 
@@ -707,6 +752,7 @@ export default function DealPaymentsScreen() {
             <View style={styles.txnCard}>
               <Text style={styles.cardTitle}>{t("pays.createTitle")}</Text>
               <Text style={styles.hint}>{t("pays.createExplainShort")}</Text>
+              <Text style={styles.hint}>{t("pays.depositRefundPolicy")}</Text>
               {dealType === "rent" && deal?.offerAmount != null && deal.offerAmount > 0 && (
                 <Text style={styles.hint}>
                   {t("pays.rentSecurityCapMsg", {
@@ -956,6 +1002,8 @@ export default function DealPaymentsScreen() {
                   {receipt?.receivedAt ? (
                     <>
                       <Text style={styles.hint}>{t("pays.payoutReceived", { amount: amountLabel, currency })}</Text>
+                      {receipt.bankReference ? <Text style={styles.hint}>{t("pays.payoutBankReference", { ref: receipt.bankReference })}</Text> : null}
+                      {receipt.disputedAt ? <Text style={styles.hint}>{t("pays.payoutDisputedLine", { reason: receipt.disputeReason ?? "" })}</Text> : null}
                       {receipt.proofPath ? (
                         <Pressable onPress={() => void viewPayoutProof(receipt)} disabled={proofBusy != null}>
                           <Text style={styles.secondaryButtonText}>{t("pays.payoutViewProof")}</Text>
@@ -965,6 +1013,8 @@ export default function DealPaymentsScreen() {
                   ) : receipt?.sentAt ? (
                     <>
                       <Text style={styles.hint}>{t("pays.payoutSent", { amount: amountLabel, currency })}</Text>
+                      {receipt.bankReference ? <Text style={styles.hint}>{t("pays.payoutBankReference", { ref: receipt.bankReference })}</Text> : null}
+                      {receipt.disputedAt ? <Text style={styles.hint}>{t("pays.payoutDisputedLine", { reason: receipt.disputeReason ?? "" })}</Text> : null}
                       {receipt.note ? <Text style={styles.hint}>{receipt.note}</Text> : null}
                       {receipt.proofPath ? (
                         <Pressable onPress={() => void viewPayoutProof(receipt)} disabled={proofBusy != null}>
@@ -983,6 +1033,28 @@ export default function DealPaymentsScreen() {
                     </>
                   ) : (
                     <>
+                      <TextInput
+                        style={styles.input}
+                        placeholder={t("pays.payoutBankReferencePlaceholder")}
+                        placeholderTextColor={colors.onSurfaceVariant}
+                        value={payoutBankRef[payee]}
+                        onChangeText={(v) => setPayoutBankRef((prev) => ({ ...prev, [payee]: v }))}
+                      />
+                      <TextInput
+                        style={styles.input}
+                        keyboardType="numeric"
+                        placeholder={t("pays.payoutAmountConfirmedPlaceholder")}
+                        placeholderTextColor={colors.onSurfaceVariant}
+                        value={payoutAmountConfirmed[payee]}
+                        onChangeText={(v) => setPayoutAmountConfirmed((prev) => ({ ...prev, [payee]: v }))}
+                      />
+                      <TextInput
+                        style={styles.input}
+                        placeholder={t("pays.payoutCurrencyPlaceholder")}
+                        placeholderTextColor={colors.onSurfaceVariant}
+                        value={payoutCurrencyConfirmed[payee] ?? currency}
+                        onChangeText={(v) => setPayoutCurrencyConfirmed((prev) => ({ ...prev, [payee]: v }))}
+                      />
                       <TextInput
                         style={styles.input}
                         multiline
@@ -1013,14 +1085,21 @@ export default function DealPaymentsScreen() {
           const receipt = payoutReceipts.find((r) => r.payee === myPayee);
           if (!receipt?.sentAt) return null;
           const amountLabel = receipt.amount == null ? "—" : receipt.amount.toLocaleString("en-US");
+          // SR-01: نص الإقرار المعروض قبل التأكيد هو نفسه المحفوظ معه.
+          const ackText = t("pays.payoutAckText", { amount: amountLabel, currency });
           return (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>{t("pays.payoutConfirmTitle")}</Text>
+              {receipt.bankReference ? <Text style={styles.hint}>{t("pays.payoutBankReference", { ref: receipt.bankReference })}</Text> : null}
               {receipt.receivedAt ? (
-                <Text style={styles.hint}>{t("pays.payoutConfirmDone")}</Text>
+                <>
+                  <Text style={styles.hint}>{t("pays.payoutConfirmDone")}</Text>
+                  {receipt.ackText ? <Text style={styles.hint}>{receipt.ackText}</Text> : null}
+                </>
               ) : (
                 <>
                   <Text style={styles.hint}>{t("pays.payoutConfirmBody", { amount: amountLabel, currency })}</Text>
+                  <Text style={styles.hint}>{ackText}</Text>
                   {receipt.proofPath ? (
                     <Pressable onPress={() => void viewPayoutProof(receipt)} disabled={proofBusy != null}>
                       <Text style={styles.secondaryButtonText}>{t("pays.payoutViewProof")}</Text>
@@ -1028,13 +1107,36 @@ export default function DealPaymentsScreen() {
                   ) : null}
                   <Pressable
                     style={[styles.primaryButton, busy != null && styles.disabled]}
-                    onPress={() => confirmPayout(myPayee)}
+                    onPress={() => confirmPayout(myPayee, ackText)}
                     disabled={busy != null}
                   >
                     <Text style={styles.primaryButtonText}>
                       {busy === `payoutconfirm:${myPayee}` ? "…" : t("pays.payoutConfirmButton")}
                     </Text>
                   </Pressable>
+                  {receipt.disputedAt ? (
+                    <Text style={styles.hint}>{t("pays.payoutDisputedLine", { reason: receipt.disputeReason ?? "" })}</Text>
+                  ) : (
+                    <>
+                      <TextInput
+                        style={styles.input}
+                        multiline
+                        placeholder={t("pays.payoutDisputeReasonPlaceholder")}
+                        placeholderTextColor={colors.onSurfaceVariant}
+                        value={payoutDisputeReason[myPayee]}
+                        onChangeText={(v) => setPayoutDisputeReason((prev) => ({ ...prev, [myPayee]: v }))}
+                      />
+                      <Pressable
+                        style={[styles.secondaryButton, busy != null && styles.disabled]}
+                        onPress={() => disputePayout(myPayee)}
+                        disabled={busy != null}
+                      >
+                        <Text style={styles.secondaryButtonText}>
+                          {busy === `payoutdispute:${myPayee}` ? "…" : t("pays.payoutDisputeButton")}
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
                 </>
               )}
             </View>

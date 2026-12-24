@@ -31,6 +31,8 @@ import { useT } from "../../src/lib/i18n";
 import { useIsArabic } from "../../src/lib/language";
 import { sectionToApply } from "../../src/lib/adminSection";
 import { humanErrorMessage } from "../../src/components/humanError";
+import { normalizeBankReference } from "../../src/lib/payments";
+import type { PayoutTransferConfirmation } from "../../src/lib/types";
 
 // فقط الأدوار ذات مدخل فعلي في اللوحة؛ منح admin/auditor/support كان
 // «منظرًا» إذ لا قسم يفتح لها (الأدمن الكامل عبر profiles.is_admin).
@@ -100,6 +102,9 @@ const TXN_STATUS_LABELS: Record<FinancialTransaction["status"], string> = {
   cancelled: "admin.txnStatus.cancelled",
   refund_pending: "admin.txnStatus.refund_pending",
   refunded: "admin.txnStatus.refunded",
+  // حالتان تاريخيتان قبل سياسة الاسترداد الدائم تُعرضان بمعنى صادق،
+  // لا «تم التحقق» أبدًا (شرط مجلس 2026-12-23): المعلّقة بانتظار
+  // الاسترداد، والمنفذة مصادرة تاريخية صريحة.
   forfeit_pending: "admin.txnStatus.forfeit_pending",
   forfeited: "admin.txnStatus.forfeited",
 };
@@ -271,6 +276,10 @@ export default function AdminScreen() {
   const [meetingConfirmRequest, setMeetingConfirmRequest] = useState<Record<string, boolean>>({});
   const [payoutReceipts, setPayoutReceipts] = useState<Record<string, any[]>>({});
   const [payoutNote, setPayoutNote] = useState<Record<string, string>>({});
+  // SR-01: مرجع التحويل البنكي ومبلغه وعملته المؤكدة عند تسجيل التحويل.
+  const [payoutBankRef, setPayoutBankRef] = useState<Record<string, string>>({});
+  const [payoutAmountConfirmed, setPayoutAmountConfirmed] = useState<Record<string, string>>({});
+  const [payoutCurrencyConfirmed, setPayoutCurrencyConfirmed] = useState<Record<string, string>>({});
   const [payoutProofUri, setPayoutProofUri] = useState<Record<string, string>>({});
   const [payoutLoading, setPayoutLoading] = useState<Record<string, boolean>>({});
 
@@ -586,8 +595,30 @@ export default function AdminScreen() {
     }
   };
 
-  const sendPayout = (dealId: string, payee: PayoutPayee) =>
+  // SR-01: حقول التحويل المؤكدة (مرجع/مبلغ/عملة) — تُتحقق قبل التأكيد والرفع.
+  const payoutTransferFor = (dealId: string, payee: PayoutPayee): PayoutTransferConfirmation | null => {
+    const key = `${dealId}:${payee}`;
+    const bankReference = (payoutBankRef[key] ?? "").trim();
+    const amountConfirmed = Number(
+      (payoutAmountConfirmed[key] ?? "")
+        .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+        .replace(/٫/g, ".")
+        .replace(/,/g, ""),
+    );
+    const deal = deals.find((d) => d.id === dealId);
+    const listingCurrency = listings.find((l) => l.id === deal?.listingId)?.currency ?? "";
+    const currency = (payoutCurrencyConfirmed[key] ?? listingCurrency).trim();
+    if (!normalizeBankReference(bankReference) || !Number.isFinite(amountConfirmed) || amountConfirmed <= 0 || !currency) {
+      notifyAlert(t('admin.opFailedTitle'), t("pays.payoutTransferFieldsRequired"));
+      return null;
+    }
+    return { bankReference, amountConfirmed, currency };
+  };
+
+  const sendPayout = (dealId: string, payee: PayoutPayee) => {
+    if (!payoutTransferFor(dealId, payee)) return;
     confirmAction(t("admin.payoutRecordTransfer"), t("admin.payoutRecordTransfer"), () => void sendPayoutRun(dealId, payee), false);
+  };
   const sendPayoutRun = async (dealId: string, payee: PayoutPayee) => {
     try {
       setBusyId(`payout:${dealId}:${payee}`);
@@ -597,9 +628,11 @@ export default function AdminScreen() {
         notifyAlert(t('admin.opFailedTitle'), t('pays.proofRequired') || 'يرجى إرفاق إيصال التحويل');
         return;
       }
+      const transfer = payoutTransferFor(dealId, payee);
+      if (!transfer) return;
       const [proofUri, proofMime] = payoutProofUri[`${dealId}:${payee}`].split("|");
       const base64 = await fileToBase64(proofUri);
-      await svc.storePayoutProof(dealId, payee, base64, note || null, proofMime || "image/jpeg");
+      await svc.storePayoutProof(dealId, payee, base64, note || null, proofMime || "image/jpeg", transfer);
       setPayoutProofUri((prev) => ({ ...prev, [`${dealId}:${payee}`]: "" }));
       await loadPayoutReceipts(dealId);
       notifyAlert(t('admin.opDoneTitle'), t('admin.opDoneMsg') || 'تم');
@@ -1417,10 +1450,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       onPress={() => confirmAction(t("admin.contestedRefund"), t("admin.contestedRefund"), () => void runOp(`cancelDecide:${req.id}`, t("admin.contestedRefund"), () => svc.decideCancellationRequest(req.id, "refund")), false)}>
                       <Text style={styles.decideBtnText}>{t("admin.contestedRefund")}</Text>
                     </Pressable>
-                    <Pressable style={[styles.decideBtn, styles.rejectBtn]} disabled={busyId != null}
-                      onPress={() => confirmAction(t("admin.contestedForfeit"), t("admin.contestedForfeit"), () => void runOp(`cancelDecide:${req.id}`, t("admin.contestedForfeit"), () => svc.decideCancellationRequest(req.id, "forfeit")))}>
-                      <Text style={styles.rejectBtnText}>{t("admin.contestedForfeit")}</Text>
-                    </Pressable>
                   </View>
                 </View>
               ))}
@@ -1562,12 +1591,11 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
 
           {(() => {
             const refundPending = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && txn.status === "refund_pending");
-            const forfeitPending = txns.filter((txn) => !txn.isVoid && !txn.correctionOf && txn.status === "forfeit_pending");
             const refundable = txns.filter(
               (txn) => !txn.isVoid && !txn.correctionOf && (txn.status === "verified" || txn.status === "approved_for_release") &&
                 deals.find((d) => d.id === txn.dealId)?.stage !== "contract_generated"
             );
-            if (refundPending.length === 0 && refundable.length === 0 && forfeitPending.length === 0) return null;
+            if (refundPending.length === 0 && refundable.length === 0) return null;
             return (
               <View style={styles.card}>
                 <Text style={styles.regStatusLabel}>{t("admin.opRefundHeader")}</Text>
@@ -1592,28 +1620,6 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                       <Text style={styles.flagConfirmBtnText}>
                         {busyId === `refundProof:${txn.id}` ? t("pays.refundProofUp") : t("pays.refundProofButton")}
                       </Text>
-                    </Pressable>
-                  </View>
-                ))}
-                {forfeitPending.map((txn) => (
-                  <View key={txn.id} style={styles.card}>
-                    <Text style={styles.regStatusLabel}>{t("admin.opForfeitHeader")}</Text>
-                    <View style={styles.txnHead}>
-                      <Text style={styles.txnTitle} numberOfLines={1}>
-                        {(txn.txnRef ?? txn.id.slice(0, 8))} — {t(TXN_KIND_LABELS[txn.kind])} — {txn.amount} {txn.currency}
-                      </Text>
-                      <View style={styles.txnStatusBox}>
-                        <Text style={styles.txnStatus}>{t(TXN_STATUS_LABELS[txn.status])}</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.txnMeta} numberOfLines={1}>{txnDealTitle(txn.dealId)}</Text>
-                    <Text style={styles.hint} numberOfLines={3}>{t("admin.opForfeitHint")}</Text>
-                    <Pressable
-                      style={styles.flagConfirmBtn}
-                      onPress={() => confirmAction(t("admin.opForfeitConfirm"), t("admin.opForfeitConfirm"), () => void runOp(`forfeit:${txn.id}`, t("admin.opForfeitConfirm"), () => svc.markTxnForfeited(txn.id)))}
-                      disabled={busyId != null}
-                    >
-                      <Text style={styles.flagConfirmBtnText}>{t("admin.opForfeitConfirm")}</Text>
                     </Pressable>
                   </View>
                 ))}
@@ -2010,12 +2016,20 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
                 {(["seller", "lawyer"] as PayoutPayee[]).map((payee) => {
                   const rec = receipts.find((r: any) => r.payee === payee);
                   // المحامي يظهر دائمًا حتى يمكن تسجيل تحويله أول مرة.
-                  const status = rec?.receivedAt ? t("admin.payoutReceived") : rec?.sentAt ? t("admin.payoutAwaitingReceipt") : t("admin.payoutNotSent");
+                  const status = rec?.receivedAt ? t("admin.payoutReceived") : rec?.disputedAt ? t("admin.payoutDisputed") : rec?.sentAt ? t("admin.payoutAwaitingReceipt") : t("admin.payoutNotSent");
                   return (
                     <View key={payee}>
                       <View style={styles.divider} />
                       <Text style={styles.regStatusLabel}>{payee === "seller" ? t("admin.payoutSeller") : t("admin.payoutLawyer")}</Text>
                       <Text style={styles.meta}>{t("admin.payoutStatus")}: {status}{rec?.amount != null ? ` — ${rec.amount.toLocaleString("en-US")} ${listing?.currency || ""}` : ""}</Text>
+                      {rec?.bankReference ? <Text style={styles.meta}>{t("pays.payoutBankReference", { ref: rec.bankReference })}</Text> : null}
+                      {rec?.disputedAt ? <Text style={styles.meta}>{t("pays.payoutDisputedLine", { reason: rec.disputeReason ?? "" })}</Text> : null}
+                      {rec?.ackRemindedAt ? <Text style={styles.meta}>{t("admin.payoutAckReminded")}</Text> : null}
+                      {rec?.ackEscalatedAt ? <Text style={styles.meta}>{t("admin.payoutAckEscalated")}</Text> : null}
+                      {rec?.ackText ? <Text style={styles.meta}>{t("admin.payoutAckTextLine", { text: rec.ackText })}</Text> : null}
+                      <TextInput style={styles.regNotesInput} placeholder={t("pays.payoutBankReferencePlaceholder")} placeholderTextColor={colors.onSurfaceVariant} value={payoutBankRef[`${deal.id}:${payee}`] || ""} onChangeText={(v) => setPayoutBankRef((p) => ({ ...p, [`${deal.id}:${payee}`]: v }))} />
+                      <TextInput style={styles.regNotesInput} keyboardType="numeric" placeholder={t("pays.payoutAmountConfirmedPlaceholder")} placeholderTextColor={colors.onSurfaceVariant} value={payoutAmountConfirmed[`${deal.id}:${payee}`] || ""} onChangeText={(v) => setPayoutAmountConfirmed((p) => ({ ...p, [`${deal.id}:${payee}`]: v }))} />
+                      <TextInput style={styles.regNotesInput} placeholder={t("pays.payoutCurrencyPlaceholder")} placeholderTextColor={colors.onSurfaceVariant} value={payoutCurrencyConfirmed[`${deal.id}:${payee}`] ?? listing?.currency ?? ""} onChangeText={(v) => setPayoutCurrencyConfirmed((p) => ({ ...p, [`${deal.id}:${payee}`]: v }))} />
                       <TextInput style={styles.regNotesInput} placeholder={t("pays.notePlaceholder")} placeholderTextColor={colors.onSurfaceVariant} value={payoutNote[`${deal.id}:${payee}`] || ""} onChangeText={(v) => setPayoutNote((p) => ({ ...p, [`${deal.id}:${payee}`]: v }))} />
                       <View style={styles.actionsRow}>
                         <Pressable style={styles.decideBtn} onPress={() => pickPayoutProof(`${deal.id}:${payee}`)} disabled={busyId != null} accessibilityRole="button"><Text style={styles.txnStatus}>{payoutProofUri[`${deal.id}:${payee}`] ? "✓ " : ""}{t("admin.payoutAttachProof")}</Text></Pressable>

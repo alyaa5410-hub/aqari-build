@@ -55,6 +55,7 @@ const WITNESS_STATUS: Record<DealWitness["status"], { key: string; color: string
   signed: { key: "witness.statusSigned", color: colors.secondary },
   verified: { key: "witness.statusVerified", color: colors.secondary },
   rejected: { key: "witness.statusRejected", color: colors.error },
+  revoked: { key: "witness.statusRevoked", color: colors.error },
 };
 
 const BUYER_CANCEL_CAUSES: DealCancelCause[] = [
@@ -561,7 +562,7 @@ export default function DealDetailScreen() {
     );
   };
 
-  // قرار نزاع الإلغاء (refund/forfeit) لدور 'verifier' فقط (fn_cancel_decide*).
+  // قرار نزاع الإلغاء (استرداد دائمًا) لدور 'verifier' فقط (fn_cancel_decide*).
   const isStaffMember = isAdmin || staffRoles.includes("verifier");
 
   const doStaffDecide = (outcome: "refund" | "forfeit") => {
@@ -869,9 +870,6 @@ export default function DealDetailScreen() {
               <View style={styles.cancelCauseRow}>
                 <Pressable style={styles.dangerButton} onPress={() => doStaffDecide("refund")} disabled={respondBusy}>
                   <Text style={styles.dangerButtonText}>{t("deal.cancelDecideRefund")}</Text>
-                </Pressable>
-                <Pressable style={styles.secondaryButton} onPress={() => doStaffDecide("forfeit")} disabled={respondBusy}>
-                  <Text style={styles.secondaryButtonText}>{t("deal.cancelDecideForfeit")}</Text>
                 </Pressable>
               </View>
             ) : null}

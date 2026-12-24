@@ -357,6 +357,20 @@ export default function ChatScreen() {
     }
   };
 
+  const confirmViewing = async () => {
+    if (!deal || stageBusy) return;
+    setStageBusy(true);
+    try {
+      const updated = await svc.confirmViewing(deal.id);
+      setDeal(updated);
+      notifyAlert(t("chat.confirmViewing"), t("chat.viewingConfirmed"));
+    } catch (e) {
+      notifyAlert(t("common.opFail", { action: t("chat.confirmViewing") }), humanErrorMessage(e, t, t("ux.viewingFail")));
+    } finally {
+      setStageBusy(false);
+    }
+  };
+
   const acceptOffer = () => {
     if (!deal || stageBusy) return;
     confirmAndRun(
@@ -520,6 +534,19 @@ export default function ChatScreen() {
       {!policy.canSubmitOffer && isBuyer && (
         <View style={styles.actionsRow}>
           <PrimaryButton label={t("chat.requestViewing")} onPress={requestViewing} variant="outline" loading={stageBusy} />
+        </View>
+      )}
+
+      {isSeller && deal && !deal.viewingConfirmedAt &&
+        ["viewing_requested", "offer_submitted", "offer_rejected", "offer_accepted", "deposit_paid", "contract_generated"].includes(deal.stage) && (
+        <View style={styles.actionsRow}>
+          <PrimaryButton label={t("chat.confirmViewing")} onPress={confirmViewing} loading={stageBusy} />
+        </View>
+      )}
+
+      {isBuyer && deal?.stage === "viewing_requested" && !deal.viewingConfirmedAt && (
+        <View style={styles.statusRow}>
+          <Text style={styles.statusText}>{t("chat.viewingAwaitingConfirm")}</Text>
         </View>
       )}
 

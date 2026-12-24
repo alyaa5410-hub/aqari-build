@@ -45,6 +45,8 @@ import { humanErrorMessage } from "../src/components/humanError";
  */
 
 
+const PLACEHOLDER_IMAGE = "https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=1200";
+
 const MAX_IMAGES = 6;
 
 const PROPERTY_TYPES: { key: PropertyType; labelKey: string }[] = [
@@ -406,7 +408,6 @@ export default function AddListingScreen() {
     if (ESCROW_COMMISSION_PERCENT <= 0 || ESCROW_COMMISSION_PERCENT > 100) {
       return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.incompleteCommissionMsg"));
     }
-    if (pickedImages.length === 0) return notifyAlert(t("addlisting.incompleteTitle"), t("addlisting.photoRequired"));
     if (!agreedToExclusive) {
       return notifyAlert(
         t("addlisting.agreementRequiredTitle"),
@@ -466,7 +467,7 @@ export default function AddListingScreen() {
         bathrooms: bathroomsNum,
         areaSqm: areaNum,
         condition,
-        images: uploadedImages,
+        images: uploadedImages.length ? uploadedImages : [PLACEHOLDER_IMAGE],
         coverImage: coverUrl,
         featuredUntil: null,
         officeId: myOffice?.id ?? null,
@@ -851,6 +852,8 @@ export default function AddListingScreen() {
         <Text style={styles.helperText}>
           {t("addlisting.excludedHelper")}
         </Text>
+
+        <Text style={styles.helperText}>{t("addlisting.depositRefundPolicy")}</Text>
 
         <Pressable style={styles.checkboxRow} onPress={() => setAgreedToExclusive((v) => !v)}>
           <Ionicons

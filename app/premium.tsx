@@ -705,7 +705,9 @@ export default function PremiumScreen() {
           </View>
         </ScrollView>
         <Text style={styles.compareNote}>{t("premium.compareInclusive")}</Text>
-        <Text style={styles.compareNote}>{t("premium.soonHint")}</Text>
+        {PLANS.some((p) => p.soonKeys.length > 0) && (
+          <Text style={styles.compareNote}>{t("premium.soonHint")}</Text>
+        )}
       </View>
     );
   };

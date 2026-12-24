@@ -161,10 +161,10 @@ export interface LawyerVerification {
   licenseImageUrl?: string | null;
   specialization?: string | null;
   documents?: string | null;
-  /** ملف المحامي المعرَّض (lawyer_services.sql): حقول إدارته الذاتية بعد
+  /** ملف المحامي المعروض (lawyer_services.sql): حقول إدارته الذاتية بعد
    *  الاعتماد وحدها — هيئة المحامي/النقابة تبقى نهائية. إلغاء القيمة يعني
    *  إخفاء الخدمة من البروفايل والدليل.
-   *  - bio: نبذة قصيرة عن المحامي/المكتب المعرَّضة في البروفايل.
+   *  - bio: نبذة قصيرة عن المحامي/المكتب المعروضة في البروفايل.
    *  - city: المدينة التي يعمل بها (فلترة الدليل).
    *  - consultationFee: رسوم الاستشارة القانونية.
    *  - verificationFee: رسوم توثيق أوراق ملكية عقار (صفقة).
@@ -289,6 +289,9 @@ export interface Profile {
    */
   isAdmin: boolean;
   trustScore: number;
+  /** تجاوز إداري صريح لدرجة الثقة (0..100)؛ null/غياب = درجة مشتقة.
+   *  إعادة الحساب التلقائية تحترمه ولا تمحوه (مرآة trust_score_override). */
+  trustScoreOverride?: number | null;
   /**
    * نوع الحساب (انظر خطة هوية المنصة): فرد / مكتب / شركة. المحول الحقيقي
    * للثقة هو الاعتماد الإداري لتسجيل المنشأة (انظر OfficeRegistration) —
@@ -490,6 +493,9 @@ export interface Deal {
   buyerId: string;
   sellerId: string;
   stage: DealStage;
+  /** تأكيد البائع حجز المعاينة — طلب المشتري وحده لا يفتح الموقع الدقيق. */
+  viewingConfirmedAt?: string | null;
+  viewingConfirmedBy?: string | null;
   offerAmount?: number;
   /** مرجع/رابط مستند العقد المرفوع بعد بلوغ توليد العقد (رفع الملف الفعلي عبر
    *  Supabase Storage منفصل — الحقل يسجّل المرجع فقط). */
@@ -557,6 +563,8 @@ export interface EscrowPayoutReceipt {
   amount: number | null;
   proofPath: string | null;
   note: string | null;
+  /** مرجع التحويل البنكي كما أدخله المشغّل عند تسجيل التحويل (SR-01). */
+  bankReference: string | null;
   sentAt: string | null;
   sentBy: string | null;
   /** رقم الإصدار الحالي للإيصال (يبدأ 1 ويزيد مع كل استبدال). */
@@ -565,8 +573,29 @@ export interface EscrowPayoutReceipt {
   receivedBy: string | null;
   /** الإصدار الذي يخصّه الإقرار؛ الإقرار صالح فقط إن طابق version الحالي. */
   receivedVersion: number | null;
+  /** نص الإقرار كما عُرض على المستلم ووافق عليه — يُحفظ مع الإقرار (SR-01). */
+  ackText: string | null;
+  /** نزاع استلام فتحه المستلم نفسه («لم يصلني/المبلغ مختلف») — SR-01. */
+  disputedAt: string | null;
+  disputedBy: string | null;
+  disputeReason: string | null;
+  /** طابع تذكير المستلم بالإقرار بعد يومي عمل من الإرسال (SR-01). */
+  ackRemindedAt: string | null;
+  /** طابع تصعيد غياب الإقرار للإدارة (SR-01). */
+  ackEscalatedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * تأكيد المشغّل لبيانات التحويل البنكي الفعلي عند تسجيله (SR-01): المرجع
+ * البنكي والمبلغ والعملة كما نُفِّذ التحويل — يرفض الخادم أي اختلاف عن
+ * الحصة المحسوبة خادميًا أو تكرار المرجع.
+ */
+export interface PayoutTransferConfirmation {
+  bankReference: string;
+  amountConfirmed: number;
+  currency: string;
 }
 
 /**
@@ -580,10 +609,17 @@ export interface EscrowPayoutReceiptHistory {
   amount: number | null;
   proofPath: string | null;
   note: string | null;
+  bankReference: string | null;
   sentAt: string | null;
   sentBy: string | null;
   receivedAt: string | null;
   receivedBy: string | null;
+  ackText: string | null;
+  disputedAt: string | null;
+  disputedBy: string | null;
+  disputeReason: string | null;
+  ackRemindedAt: string | null;
+  ackEscalatedAt: string | null;
   archivedAt: string;
 }
 
@@ -787,7 +823,7 @@ export interface DocumentViewSession {
 }
 
 /** حالات شاهد العقد (ضيف بلا حساب — يُدعى عبر رابط مشوَّر برمز فريد). */
-export type DealWitnessStatus = "invited" | "identified" | "signed" | "verified" | "rejected";
+export type DealWitnessStatus = "invited" | "identified" | "signed" | "verified" | "rejected" | "revoked";
 
 /** نوع إثبات الهوية المقبول في توثيق الأطراف والشهود: بطاقة قومية أو جواز سفر. */
 export type IdentityType = "national" | "passport";
@@ -807,6 +843,10 @@ export interface DealWitness {
   idPhotoFrontPath: string | null;
   idPhotoBackPath: string | null;
   signaturePath: string | null;
+  /** بصمة العقد النهائي التي خُتم بها توقيع الشاهد (20261202) — null = غير مربوط لا يُحتسب في الصرف. */
+  contractHash?: string | null;
+  /** بصمة SHA-256 لمحتوى ملف التوقيع (20261203) — فريدة بين الشهود. */
+  signatureContentHash?: string | null;
   createdAt: string;
   expiresAt: string;
 }
@@ -862,16 +902,15 @@ export interface WhatsAppLead {
   createdAt: string;
 }
 
-/** سبب إلغاء الصفقة — يحدد مصير العربون المحجوز (استرداد أو مصادرة).
- *  الأسباب الخمسة الأولى تُسترد بها الأموال دائمًا؛ الأخيران يُصرفان للبائع. */
+/** سبب إلغاء الصفقة — العربون يرجع للمشتري كاملًا في كل الحالات (لا مصادرة). */
 export type DealCancelCause =
   | "mutual_agreement" // ١) اتفاق الطرفين
   | "seller_fault" // ٢) تسبّب البائع في عدم إتمام البيع
   | "sale_impossible" // ٣) تعذّر البيع لسبب لا يعود للمشتري
   | "agreed_condition" // ٤) تحقق شرط الاسترداد المتفق عليه
   | "contract_void" // ٥) بطلان عقد البيع أو الحكم بإبطاله
-  | "buyer_withdrawal" // انسحاب المشتري بلا عذر مقبول — يُصرف للبائع
-  | "buyer_default"; // تقصير المشتري — يُصرف للبائع
+  | "buyer_withdrawal" // انسحاب المشتري بلا عذر مقبول — يرجع العربون للمشتري كاملًا
+  | "buyer_default"; // تقصير المشتري — يرجع العربون للمشتري كاملًا
 
 export interface DealCancellationRequest {
   id: string;
