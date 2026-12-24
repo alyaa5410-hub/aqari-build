@@ -1,8 +1,8 @@
 name: qa-parallel
 
-# اختبار أزرار عقاري المتوازي: بناء واحد ثم 24 وظيفة محاكي متوازية
+# اختبار أزرار عقاري المتوازي: بناء واحد ثم 60 وظيفة محاكي متوازية
 # (زائر/Google/Mock/8 أدوار/رحلات) + وظيفة ويب سريعة + تجميع.
-# بدل وظيفة تسلسلية واحدة بمهلة 240 دقيقة: كل شظية مهلة 30 دقيقة
+# بدل وظيفة تسلسلية واحدة بمهلة 240 دقيقة: كل شظية مهلة 20 دقيقة
 # وتعمل بالتوازي، فالزمن الكلي = بناء + أبطأ شظية + تجميع.
 # حسابات الأدوار: أسرار GitHub إن وُجدت، وإلا توليد داخل التشغيل
 # (qa/seed_self.py) للأدوار غير الإدارية؛ أدمن/مالي/دعم بلا أسرار
@@ -159,16 +159,23 @@ jobs:
   shard:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 24
+      max-parallel: 60
       matrix:
-        shard: [guest-auth, guest-screens, google, mock-a, mock-b,
-                seller-a, seller-b, buyer-a, buyer-b, renter-a, renter-b,
-                lawyer-a, lawyer-b, office-a, office-b, admin-a, admin-b,
-                finance-a, finance-b, support-a, support-b,
-                scenarios-a, scenarios-b, scenarios-c]
+        shard: [guest-1, guest-2, guest-3, guest-4, google,
+                mock-1, mock-2, mock-3, mock-4, mock-5,
+                mock-6, seller-1, seller-2, seller-3, seller-4,
+                seller-5, buyer-1, buyer-2, buyer-3, buyer-4,
+                buyer-5, renter-1, renter-2, renter-3, renter-4,
+                renter-5, lawyer-1, lawyer-2, lawyer-3, lawyer-4,
+                lawyer-5, office-1, office-2, office-3, office-4,
+                office-5, admin-1, admin-2, admin-3, admin-4,
+                admin-5, finance-1, finance-2, finance-3, finance-4,
+                finance-5, support-1, support-2, support-3, support-4,
+                support-5, scenarios-a, scenarios-b, scenarios-c, scenarios-d,
+                scenarios-e, scenarios-f, scenarios-g, scenarios-h, scenarios-i]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -328,9 +335,12 @@ jobs:
           AQARI_QA_ENV_LABEL: ${{ needs.build.outputs.env_label }}
           AQARI_QA_SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
-          EXPECTED="google-picker,crawler-guest,crawler-mock-a,crawler-mock-b,crawler-web,scenarios-a,scenarios-b,scenarios-c"
+          EXPECTED="google-picker,crawler-web"
+          for i in 1 2 3 4; do EXPECTED="$EXPECTED,crawler-guest-$i"; done
+          for i in 1 2 3 4 5 6; do EXPECTED="$EXPECTED,crawler-mock-$i"; done
+          for c in a b c d e f g h i; do EXPECTED="$EXPECTED,scenarios-$c"; done
           for R in seller buyer renter lawyer office admin finance support; do
-            EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R-a,crawler-${{ inputs.environment }}-$R-b"
+            for i in 1 2 3 4 5; do EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R-$i"; done
           done
           AQARI_QA_BASE="$PWD/qa-output" AQARI_QA_EXPECTED_PHASES="$EXPECTED" python3 qa/make_report.py || true
           cat qa-output/REPORT.md >> "$GITHUB_STEP_SUMMARY" || true
@@ -344,7 +354,7 @@ jobs:
           TAG="qa-parallel-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" \
             --title "Aqari parallel button QA ${GITHUB_RUN_NUMBER} (${{ inputs.environment }})" \
-            --notes "24 emulator shards + web layer in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
+            --notes "60 emulator shards + web layer in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
             --target "${GITHUB_SHA}" --latest=false 2>/dev/null || \
           gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" --clobber
           echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
