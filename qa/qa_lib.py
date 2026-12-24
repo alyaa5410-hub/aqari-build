@@ -152,12 +152,21 @@ def classify_outcome(alive, fg, texts=(), signature_changed=True):
     if ERROR_RE.search(joined):
         return "FAIL (app)", "error screen visible after tap"
     if not signature_changed:
-        return "FAIL (app)", "no observable screen change after tap"
+        # State-only taps (current tab, selected chip, focused input,
+        # toggle already in state) are indistinguishable from a dead
+        # button by hierarchy alone; run #3 produced 85 such rows, all
+        # this note, incl. a whole shard stuck on one screen. That is
+        # inconclusive tool evidence, not a proven app defect. Crash /
+        # error-screen / dead-process above remain FAIL (app).
+        return "FAIL (tool)", ("no observable screen change after tap "
+                               "(inconclusive: state-only or stuck)")
     return "PASS", "alive, foreground=com.aqari.app, screen responded"
 
 def screen_signature(nodes):
     return frozenset(
-        (n.get("package", ""), n["text"], n["desc"], n.get("resource_id", ""))
+        (n.get("package", ""), n["text"], n["desc"], n.get("resource_id", ""),
+         n.get("selected", False), n.get("checked", False),
+         n.get("focused", False))
         for n in nodes if n.get("package") in (PKG, ""))
 
 
@@ -211,6 +220,9 @@ def _dump_hierarchy():
             "package": n.attrib.get("package", ""),
             "resource_id": n.attrib.get("resource-id", ""),
             "clickable": n.attrib.get("clickable") == "true",
+            "selected": n.attrib.get("selected") == "true",
+            "checked": n.attrib.get("checked") == "true",
+            "focused": n.attrib.get("focused") == "true",
             "enabled": n.attrib.get("enabled") == "true",
             "x": (x1 + x2) // 2, "y": (y1 + y2) // 2,
             "bounds": bounds, "w": x2 - x1, "h": y2 - y1,

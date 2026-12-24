@@ -129,14 +129,18 @@ case "$SHARD" in
     if [ -z "$EMAIL" ] || [ -z "$PASS" ]; then
       # Runtime self-seeding: account born and dies inside this job.
       export QA_CREDS_FILE="$PWD/$OUT/.creds-$ROLE.env"
-      if python3 qa/seed_self.py "$ROLE"; then
+      export QA_SHARD_PART="$PART"
+      SEED_LOG="$OUT/seed-$ROLE-$PART.log"
+      if python3 qa/seed_self.py "$ROLE" > "$SEED_LOG" 2>&1; then
+        cat "$SEED_LOG"
         # shellcheck disable=SC1090
         . "$QA_CREDS_FILE"; EMAIL="$QA_EMAIL"; PASS="$QA_PASSWORD"
         rm -f "$QA_CREDS_FILE"
         echo "role $ROLE: using runtime self-seeded tagged account"
       else
+        cat "$SEED_LOG" || true
         not_tested "$TAG" "$ROLE" \
-          "no QA_${UPPER} secrets and self-seeding unavailable (staff role or email confirmation)"
+          "no QA_${UPPER} secrets; self-seeding failed: $(tail -1 "$SEED_LOG" 2>/dev/null)"
         stop_metro; exit 0
       fi
     fi

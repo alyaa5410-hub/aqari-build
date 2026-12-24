@@ -30,8 +30,16 @@ def main():
     rec = Recorder(phase="google-picker", role="guest", out_dir=OUT)
     clear_and_launch()
     dismiss_system_dialogs()
-    tap_text(r"^ابدأ الآن$", wait=6)
-    dismiss_system_dialogs()
+    # Onboarding gate: run #3 stayed on onboarding (deeplink before
+    # dismissing it does not reach sign-in). Tap start/skip until the
+    # sign-in screen or its Google button is actually visible.
+    for _ in range(6):
+        if find(r"المتابعة عبر جوجل|Continue with Google|تسجيل الدخول"):
+            break
+        if not (tap_text(r"^ابدأ الآن$", wait=3)
+                or tap_text(r"^تخطي$", wait=3)):
+            break
+        dismiss_system_dialogs()
     deeplink("auth/sign-in", wait=10)
     dismiss_system_dialogs()
     if not wait_for(r"المتابعة عبر جوجل|Continue with Google", timeout=30,

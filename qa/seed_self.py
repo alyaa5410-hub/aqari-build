@@ -19,6 +19,7 @@ import os
 import secrets
 import string
 import sys
+import urllib.error
 import urllib.request
 
 ROLE_TYPE = {
@@ -35,7 +36,11 @@ def main() -> int:
     url = os.environ["QA_SUPABASE_URL"].rstrip("/")
     anon = os.environ["QA_SUPABASE_ANON_KEY"]
     run = os.environ.get("GITHUB_RUN_ID", "local")
-    email = f"qa20261224.{role}.{run}@aqari-qa.example.com"
+    # Unique per shard: run #3 had 5 shards per role all signing up the
+    # SAME email in parallel (duplicate/rate-limit 400s). QA_SHARD_PART
+    # is set by qa-shard.sh; random suffix covers local/manual runs.
+    part = os.environ.get("QA_SHARD_PART") or secrets.token_hex(3)
+    email = f"qa20261224.{role}.{run}.{part}@aqari-qa.example.com"
     alphabet = string.ascii_letters + string.digits
     password = "Qa1!" + "".join(secrets.choice(alphabet) for _ in range(20))
     body = json.dumps({
@@ -49,6 +54,10 @@ def main() -> int:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        print(f"seed_self: signup failed for {role}: HTTP {e.code} {detail}")
+        return 3
     except Exception as e:  # noqa: BLE001 - reason goes to shard log
         print(f"seed_self: signup failed for {role}: {e}")
         return 3

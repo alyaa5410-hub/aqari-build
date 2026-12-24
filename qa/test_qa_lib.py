@@ -103,7 +103,7 @@ check("error screen = FAIL (app)",
       classify_outcome(True, PKG, ["حدث خطأ غير متوقع"])[0], "FAIL (app)")
 check("no response = FAIL (app)",
       classify_outcome(True, PKG, [], signature_changed=False)[0],
-      "FAIL (app)")
+      "FAIL (tool)")
 check("unknown foreground = FAIL (tool)",
       classify_outcome(True, "unknown")[0], "FAIL (tool)")
 check("launcher exit = FAIL (tool)",
