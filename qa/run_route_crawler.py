@@ -143,6 +143,11 @@ def main():
         missing = []
     else:
         routes, missing = routes_for(ROLE)
+    part = os.environ.get("AQARI_QA_ROUTE_PART", "")
+    if part in ("a", "b"):
+        idx = 0 if part == "a" else 1
+        routes = routes[idx::2]
+        missing = missing[idx::2]
     for template, env_name in missing:
         rec.record(template, "open route", "NOT TESTED",
                    f"{env_name} not provided (tagged id required)")

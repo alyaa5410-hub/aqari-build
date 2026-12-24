@@ -51,3 +51,11 @@
    `environment=staging`، الباقي افتراضي.
 3. النتيجة: إصدار `qa-parallel-<run>` بتقرير مجمع بعدد المضغوط فعلًا
    لكل شظية ودور وشاشة.
+
+## توسعة 24 محاكيًا (2026-12-24، بأمر احمد)
+الشظايا الـ24: guest-auth، guest-screens، google، mock-a، mock-b،
+وكل دور من الثمانية مقسم نصفين مسارات متناوبة (role-a/role-b عبر
+AQARI_QA_ROUTE_PART)، وscenarios-a (نشر/بحث/مستأجر) وscenarios-b
+(شات/معاينة/عرض) وscenarios-c (إشعارات/PDF/كادر/offline).
+max-parallel 24 ومهلة الشظية 30 دقيقة، fail-fast false، وطبقة الويب
+والتجميع كما هما. لا تكرار فارغ: كل نصف يزحف مسارات مختلفة.

@@ -43,7 +43,8 @@ from qa_lib import (BASE, PKG, Recorder, app_alive, back, deeplink, find,
                     type_text, wait_for)
 
 TAG = "QA20261224"
-OUT = BASE / "scenarios"
+PART = os.environ.get("QA_SCENARIO_PART", "")
+OUT = BASE / (f"scenarios-{PART}" if PART else "scenarios")
 TITLE_NOPHOTO = f"{TAG} Villa Nophoto"
 TITLE_PHOTO = f"{TAG} Villa Photo"
 state = {"listing_title": None, "chat_open": False, "viewing_confirmed": False}
@@ -525,12 +526,18 @@ def s11_renter(rec):
                r"صف العقار الذي تبحث عنه|إرسال الطلب", timeout=30)
 
 
+PARTS = {
+    "a": (s1_s2_seller_publish, s3_buyer_search_favorite_request, s11_renter),
+    "b": (s4_chat_leak, s5_viewing_exact_location, s6_offer_accept_no_money),
+    "c": (s7_notifications, s8_contract_pdf, s9_staff_panels, s10_offline),
+}
+
+
 def main():
-    rec = Recorder(phase="scenarios", role="multi", out_dir=OUT)
-    for fn in (s1_s2_seller_publish, s3_buyer_search_favorite_request,
-               s4_chat_leak, s5_viewing_exact_location,
-               s6_offer_accept_no_money, s7_notifications, s8_contract_pdf,
-               s9_staff_panels, s10_offline, s11_renter):
+    phase = f"scenarios-{PART}" if PART else "scenarios"
+    rec = Recorder(phase=phase, role="multi", out_dir=OUT)
+    for fn in PARTS.get(PART, tuple(
+            f for group in PARTS.values() for f in group)):
         try:
             fn(rec)
         except Exception as e:  # one journey must not kill the rest
