@@ -37,7 +37,7 @@ import { rankOffices, type OfficeDirectoryItem } from "./officeRanking";
 import { localGet, localSet } from "./localStore";
 import { thumbnailStoragePath } from "./offlineCore";
 import { normalizeBankReference, sha256Hex, verificationChecklistComplete } from "./payments";
-import { validateDocumentFile } from "./documentUpload";
+import { sniffDocumentMime, validateDocumentFile } from "./documentUpload";
 import {
   listMockNotifications,
   markAllMockNotificationsRead,
@@ -86,6 +86,7 @@ import type {
   EscrowDisbursement,
   EscrowPayoutReceipt,
   PayoutPayee,
+  PayoutTransferConfirmation,
   ExclusiveListingAgreement,
   Office,
   Profile,
@@ -197,6 +198,148 @@ function makeInviteToken(): string {
 /** إعادة ضبط ملفات الشهود في وضع المحاكاة (لاختبارات الوحدة فقط). */
 export function clearMockWitnessRows(): void {
   mockWitnessRows.splice(0, mockWitnessRows.length);
+}
+
+/** مرآة fn_server_contract_hash (20261204 v2): بصمة كل حقل قانوني معروض
+ *  في بنود العقد (الصفقة/العقار/الأطراف بهوياتهم المقنّعة/العمولة/المحامي
+ *  واعتماده) — خانات التنفيذ (التواقيع والشهود) ربطها مستقل. */
+function mockServerContractHash(dealId: string): string | null {
+  const deal = mockDeals.find((d) => d.id === dealId);
+  if (!deal || deal.stage !== "contract_generated") return null;
+  const listing = mockListings.find((l) => l.id === deal.listingId) ?? null;
+  const agreement = mockExclusiveAgreements.find((a) => a.listingId === deal.listingId) ?? null;
+  const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
+  const party = (uid: string) => ({
+    id: uid,
+    fullName: mockProfiles[uid]?.fullName ?? null,
+    idType: mockProfileIdentities[uid]?.idType ?? null,
+    idNumberMasked: mockProfileIdentities[uid]?.idNumberMasked ?? null,
+    idNumber: mockProfileIdentities[uid]?.idNumber?.trim().toLowerCase() ?? null,
+  });
+  const content = JSON.stringify({
+    template: "aqari-contract-v2",
+    deal: {
+      id: deal.id, listingId: deal.listingId, buyerId: deal.buyerId, sellerId: deal.sellerId,
+      dealType: deal.dealType ?? null, offerAmount: deal.offerAmount ?? null,
+      createdAt: deal.createdAt, contractGeneratedAt: deal.contractGeneratedAt ?? null,
+      rentMonths: deal.rentMonths ?? null, leaseStart: deal.leaseStart ?? null,
+      leaseEnd: deal.leaseEnd ?? null, depositMonths: deal.depositMonths ?? null,
+      noticeDays: deal.noticeDays ?? null,
+    },
+    listing: listing && {
+      id: listing.id, ownerId: listing.ownerId, title: listing.title, price: listing.price,
+      currency: listing.currency, purpose: listing.purpose, propertyType: listing.propertyType,
+      city: listing.city, district: listing.district, bedrooms: listing.bedrooms,
+      bathrooms: listing.bathrooms, areaSqm: listing.areaSqm,
+    },
+    seller: party(deal.sellerId), buyer: party(deal.buyerId),
+    commissionPercent: agreement?.commissionPercent ?? null,
+    lawyer: lawyer && { assignmentId: lawyer.id, lawyerId: lawyer.lawyerId, feePercent: lawyer.feePercent },
+  });
+  return sha256Hex(new TextEncoder().encode(content));
+}
+
+/** مرآة fn_deal_final_contract_hash (20261203): البصمة الخادمية وحدها؛
+ *  undefined إن وقّع طرف على بصمة مختلفة عنها. */
+function mockFinalContractHash(dealId: string): string | null | undefined {
+  const deal = mockDeals.find((d) => d.id === dealId);
+  if (!deal) return null;
+  const server = mockServerContractHash(dealId);
+  const sig = (role: string, signerId: string) =>
+    mockContractSignatures.find((x) => x.dealId === dealId && x.role === role && x.signerId === signerId);
+  const buyer = sig("buyer", deal.buyerId);
+  const seller = sig("seller", deal.sellerId);
+  if (!buyer || !seller) return null;
+  if (!server || (buyer.contractHash ?? null) !== server || (seller.contractHash ?? null) !== server) return undefined;
+  const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop();
+  if (lawyer) {
+    const ls = sig("lawyer", lawyer.lawyerId);
+    if (!ls || (ls.contractHash ?? null) !== server) return undefined;
+  }
+  return server;
+}
+
+/** مرآة fn_deal_agreed_contract_hash (20261203): البصمة الخادمية متى تولّد العقد. */
+function mockAgreedContractHash(dealId: string): string | null {
+  return mockServerContractHash(dealId);
+}
+
+/** مرآة fn_witness_identity_excluded (20261205، قرار المجلس): هوية الشاهد
+ *  تطابق طرفًا أو المحامي أو أي حساب حساس موثّق الهوية أو المتحقق نفسه =
+ *  غير مستقل (مطابقة عالمية للموثّقين)؛ وحساب حساس بلا هوية يحظر فقط
+ *  الصفقة المرتبط بها فعليًا (فاعل حالي/متحقق/مشغّل اجتماع/داعٍ/طرف). */
+function mockWitnessExcluded(dealId: string, idNumber: string, verifiedBy?: string | null, actorId?: string | null): boolean {
+  const deal = mockDeals.find((d) => d.id === dealId);
+  if (!deal) return false;
+  const norm = idNumber.trim().toLowerCase();
+  if (!norm) return false;
+  const excludedIds = new Set<string>([deal.buyerId, deal.sellerId]);
+  for (const a of mockLawyerAssignments) {
+    if (a.dealId === dealId && (a.status === "accepted" || a.status === "pending")) excludedIds.add(a.lawyerId);
+  }
+  for (const prof of Object.values(mockProfiles)) if (prof.isAdmin) excludedIds.add(prof.id);
+  for (const m of mockStaffRows.values()) {
+    if (!m.revokedAt && (m.service === "" || m.service === "financial" || m.service === "meetings" || m.role === "verifier")) excludedIds.add(m.userId);
+  }
+  if (deal.meetingHeldBy) excludedIds.add(deal.meetingHeldBy);
+  if (verifiedBy) excludedIds.add(verifiedBy);
+  const sensitiveIds = new Set<string>();
+  for (const prof of Object.values(mockProfiles)) if (prof.isAdmin) sensitiveIds.add(prof.id);
+  for (const m of mockStaffRows.values()) {
+    if (!m.revokedAt && (m.service === "" || m.service === "financial" || m.service === "meetings" || m.role === "admin" || m.role === "verifier")) sensitiveIds.add(m.userId);
+  }
+  const linkedIds = new Set<string>([deal.buyerId, deal.sellerId]);
+  for (const a of mockLawyerAssignments) {
+    if (a.dealId === dealId && (a.status === "accepted" || a.status === "pending")) linkedIds.add(a.lawyerId);
+  }
+  if (deal.meetingHeldBy) linkedIds.add(deal.meetingHeldBy);
+  if (verifiedBy) linkedIds.add(verifiedBy);
+  if (actorId) linkedIds.add(actorId);
+  for (const w of mockWitnessRows) {
+    if (w.dealId === dealId) {
+      linkedIds.add(w.invitedBy);
+      if (w.verifiedBy) linkedIds.add(w.verifiedBy);
+    }
+  }
+  for (const uid of linkedIds) {
+    if (sensitiveIds.has(uid) && !mockProfileIdentities[uid]?.idNumber?.trim()) return true;
+  }
+  for (const uid of excludedIds) {
+    const ident = mockProfileIdentities[uid];
+    if (ident && ident.idNumber.trim().toLowerCase() === norm) return true;
+  }
+  return false;
+}
+
+/** بذر شاهدين موقّعين حاضرين في وضع المحاكاة (لاختبارات الوحدة فقط) —
+ *  تجهيزات الصرف التي لا تختبر الشهود نفسهم تمر بوابة الشهود بهذا البذر. */
+export function seedMockSignedPresentWitnesses(dealId: string): void {
+  const boundHash = mockServerContractHash(dealId);
+  for (const sig of mockContractSignatures) {
+    if (sig.dealId === dealId) sig.contractHash = boundHash;
+  }
+  for (const [name, idNumber] of [["شاهد أول", "wit-id-1"], ["شاهد ثانٍ", "wit-id-2"]] as const) {
+    mockWitnessRows.push({
+      id: nextId("witn"),
+      dealId,
+      fullName: name,
+      nationality: null,
+      idType: "national",
+      idNumber,
+      idNumberMasked: "••••",
+      status: "signed",
+      idPhotoFrontPath: "witness/mock/front.png",
+      idPhotoBackPath: "witness/mock/back.png",
+      signaturePath: `witness/mock/${idNumber}/signature.png`,
+      signatureContentHash: sha256Hex(new TextEncoder().encode(`mock-signature:${dealId}:${idNumber}`)),
+      contractHash: boundHash,
+      presentAtMeeting: true,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+      invitedBy: "mock",
+      inviteToken: makeInviteToken(),
+    });
+  }
 }
 
 export type { ListingFilters, ListingPage };
@@ -450,6 +593,9 @@ export interface DataService {
    * هذا الإصلاح، خلل حقيقي تم اكتشافه أثناء المراجعة).
    */
   advanceDealStage(dealId: string, to: DealStage, offerAmount?: number): Promise<Deal>;
+  /** البائع وحده يؤكد حجز المعاينة (fn_deal_confirm_viewing) — عندها فقط
+   *  يُفتح الموقع الدقيق للمشتري؛ طلب المشتري وحده لا يفتحه. */
+  confirmViewing(dealId: string): Promise<Deal>;
   /** شروط إيجار حقيقية يدخلها المستأجر مع عرضه (fn_deal_set_lease_terms):
    *  بدء/مدة/أشهر تأمين/إشعار — قبل تقديم العرض فقط، وتُقفل بعده. */
   setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal>;
@@ -566,12 +712,17 @@ export interface DataService {
   setContractDocumentRef(dealId: string, documentRef: string): Promise<Deal>;
   /** سجل تأكيد تحويل حصص المستلمين (بائع/محامٍ) في الضمان لهذه الصفقة. */
   listPayoutReceipts(dealId: string): Promise<EscrowPayoutReceipt[]>;
-  /** المشغّل يسجّل إرسال حصة مستلم (بائع/محامٍ) مع مسار إثبات التحويل — يفرض الخادم. */
-  markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null): Promise<void>;
+  /** المشغّل يسجّل إرسال حصة مستلم (بائع/محامٍ) مع مسار إثبات التحويل ومرجعه
+   * البنكي ومبلغه وعملته المؤكدة (SR-01) — يفرض الخادم المطابقة وعدم التكرار. */
+  markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null, transfer?: PayoutTransferConfirmation): Promise<void>;
   /** يرفع إثبات التحويل (base64) إلى "transaction-proofs" ثم يسجّل الإرسال. */
-  storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, mime?: string): Promise<void>;
-  /** المستلم نفسه (البائع/المحامي) يؤكد استلام حصته — بعد تسجيل المشغّل للإرسال. */
-  confirmPayoutReceipt(dealId: string, payee: PayoutPayee): Promise<void>;
+  storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, mime?: string, transfer?: PayoutTransferConfirmation): Promise<void>;
+  /** المستلم نفسه (البائع/المحامي) يؤكد استلام حصته بنص الإقرار المعروض عليه
+   * (يُحفظ كما وافق) — بعد تسجيل المشغّل للإرسال. */
+  confirmPayoutReceipt(dealId: string, payee: PayoutPayee, ackText: string): Promise<void>;
+  /** المستلم نفسه يفتح نزاع استلام («لم يصلني/المبلغ مختلف») بسبب إلزامي،
+   * بعد تسجيل الإرسال وقبل إقرار صالح؛ تكرار الضغط لا يكرر النزاع (SR-01). */
+  disputePayoutReceipt(dealId: string, payee: PayoutPayee, reason: string): Promise<void>;
   /** المشغّل يعيد إرسال إشعار إيصال التحويل للمستلم (دون تغيير السجل أو الملف). */
   resendPayoutNotification(dealId: string, payee: PayoutPayee): Promise<void>;
 
@@ -693,7 +844,7 @@ export interface DataService {
   listLawFirms(): Promise<LawFirm[]>;
 
   // --------------------------------------------------------------------------
-  // ملف المحامي المعرَّض والتقييمات والدليل (lawyer_services.sql):
+  // ملف المحامي المعروض والتقييمات والدليل (lawyer_services.sql):
   // بروفايل محامٍ عام (اسم/نقابة/مدينة/نبذة/رسوم خدمات)، وتقييمات مرتبطة
   // بصفقات حقيقية، ودليل بمتوسطات وعدد صفقات منجزة. تقرير مخطط المرحلة:
   //   * "ظهور افضل سعر" = أدنى رسوم خدمة معلنة (bestPrice) في الدليل والبروفايل.
@@ -711,7 +862,7 @@ export interface DataService {
   /** بيانات بروفايل محامٍ معيّن للعرض العام — null إن لم يكن معتمدًا أو غير موجود. */
   getLawyerPublicProfile(lawyerId: string): Promise<LawyerDirectoryItem | null>;
   /**
-   * يحفظ ملف الخدمات المعرَّض للمحامي (نبذة/مدينة/رسوم الخدمات الثلاث). لا يغيّر
+   * يحفظ ملف الخدمات المعروض للمحامي (نبذة/مدينة/رسوم الخدمات الثلاث). لا يغيّر
    * حالة الاعتماد ولا حقول الهوية (خادميًا مسموح فقط لهذه الأعمدة على صف معتمد).
    */
   updateLawyerServices(input: {
@@ -755,6 +906,10 @@ export interface DataService {
   }): Promise<ContractSignature>;
   /** إقرار قراءة نص العقد الكامل (خادمي) — شرط قبل التوقيع، لا يُستبدل. */
   acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string>;
+  /** بصمة محتوى العقد المحسوبة خادميًا (20261203) — مصدر الحقيقة للإقرار والتوقيع. */
+  getServerContractHash(dealId: string): Promise<string | null>;
+  /** snapshot العقد الخادمي المجمّد (20261207) — مصدر عرض العقد. */
+  getContractSnapshot(dealId: string): Promise<{ snapshot: import("./contractBuilder").ServerContractSnapshot; hash: string } | null>;
   /** إقرارات قراءة العقد المسجلة لصفقة (دور ← بصمة/وقت). */
   listContractReadAcks(dealId: string): Promise<{ role: ContractSignatureRole; contractHash: string; acknowledgedAt: string }[]>;
   /** إنهاء تعيين محامٍ انتهت مهلته (مخرج جمود) — يعيد عدد المنتهية. */
@@ -884,8 +1039,10 @@ export interface DataService {
    * للمستخدم المعني — مرآة mock مطابقة.
    */
   sendAdminWarning(targetUserId: string, message: string): Promise<void>;
-  /** تعديل درج الثقة (0..100) — يُضبط ويعلم المستخدم بإشعار. */
+  /** تعديل درجة الثقة (0..100) — يُضبط ويعلم المستخدم بإشعار. */
   setTrustScore(targetUserId: string, score: number): Promise<Profile>;
+  /** إلغاء التجاوز الإداري لدرجة الثقة — عودة للدرجة المشتقة. */
+  clearTrustOverride(targetUserId: string): Promise<Profile>;
   /** منح/سحب رخصة الوساطة (is_licensed_broker). */
   setBrokerLicense(targetUserId: string, licensed: boolean): Promise<Profile>;
   /** سحب صفة المحامي الموثق (is_lawyer=false) — لا يمنحها إلا مسار الاعتماد. */
@@ -1035,7 +1192,7 @@ export interface DataService {
 
   /** أدواري الحالية (لعرض الشارات في الواجهة). */
   myStaffRoles(): Promise<PlatformStaffRole[]>;
-  /** خدماتي المفرّضة ('' = كل الخدمات): blueprint لبيان الأذونات المحدودة. */
+  /** خدماتي الممنوحة ('' = كل الخدمات): blueprint لبيان الأذونات المحدودة. */
   myStaffServices(): Promise<string[]>;
   /** كل المشغّلين — للأدمن/المدقق. */
   listStaff(): Promise<PlatformStaffMember[]>;
@@ -1135,7 +1292,7 @@ export interface DataService {
   /** تأكيد تنفيذ الاسترداد — يتطلب إثبات التحويل الخارجي (fn_txn_mark_refunded)؛
    *  السجل برهاني لا يُغلق سطر استرداد بلا دليل. */
   markRefunded(txnId: string, proofPath: string): Promise<void>;
-  /** المشغّل يؤكّد صرف العربون المصادَر للبائع (بعد انسحاب/تقصير المشتري) — fn_txn_mark_forfeited. */
+  /** ملغي بسياسة الاسترداد: العربون يرجع للمشتري دائمًا — fn_txn_mark_forfeited يرفض خادميًا. */
   markTxnForfeited(txnId: string, note?: string): Promise<void>;
   /** يرفع صورة إثبات تنفيذ الاسترداد (base64) إلى نطاق "transaction-proofs" ثم
    *  يستدعي markRefunded بالمسار (استرداد → refunded مع إثبات معلّق). */
@@ -1147,7 +1304,7 @@ export interface DataService {
   /** حل الشك — مشغّل. */
   resolveDealDispute(dealId: string, resolution: string): Promise<void>;
   /** إلغاء الصفقة (fn_deal_cancel): طرف أو مشغّل بشرط سبب — يغلق الصفقة ويحوّل
-   *  المحفوظ/المعتمد إلى استرداد انتظار تلقائيًا. */
+   *  المحفوظ/المعتمد إلى بانتظار الاسترداد تلقائيًا. */
   cancelDeal(dealId: string, reason: string): Promise<void>;
   /** طلب إلغاء بسبب محدد (5 حالات استرداد العربون) — ينفَّذ فورًا إن كان السبب
    * يحسمه صاحبه (انسحاب/تقصير المشتري) أو لا توجد أموال محجوزة، وإلا ينتظر رد
@@ -1157,7 +1314,7 @@ export interface DataService {
   respondToCancellationRequest(requestId: string, accept: boolean, note?: string): Promise<void>;
   /** طلب الإلغاء المفتوح (pending/contested) لهذه الصفقة إن وُجد. */
   getOpenCancellationRequest(dealId: string): Promise<DealCancellationRequest | null>;
-  /** موظف المنصة يحسم طلبًا متنازَعًا عليه: استرداد أو مصادرة. */
+  /** موظف المنصة يحسم طلبًا متنازَعًا عليه — النتيجة دائمًا استرداد للمشتري. */
   decideCancellationRequest(requestId: string, outcome: "refund" | "forfeit", note?: string): Promise<void>;
   /** كل طلبات الإلغاء المتنازعة بانتظار حسم المنصة (للوحة الإدارة). */
   listContestedCancellations(): Promise<DealCancellationRequest[]>;
@@ -1251,6 +1408,7 @@ interface MockWitnessRow extends DealWitness {
   idNumber: string;
   invitedBy: string;
   inviteToken: string;
+  verifiedBy?: string | null;
 }
 const mockWitnessRows: MockWitnessRow[] = [];
 
@@ -1284,13 +1442,16 @@ function computeMockTrustScore(userId: string): number {
     mockPropertyVerifications.filter((v) => v.status === "verified").map((v) => v.listingId)
   );
   if (mockListings.some((l) => l.ownerId === userId && verifiedListings.has(l.id))) score += 15;
-  return Math.min(score, 200);
+  // سقف 100 اتساقًا مع عروض «/100» (مرآة fn_compute_trust_score).
+  return Math.min(score, 100);
 }
 
 /** يطبّق إعادة حساب درجة الثقة على ملف المستخدم (إن وُجد). */
 function applyMockTrustScore(userId: string): void {
-  if (mockProfiles[userId]) {
-    mockProfiles[userId].trustScore = computeMockTrustScore(userId);
+  const profile = mockProfiles[userId];
+  if (profile) {
+    // التجاوز الإداري الصريح يغلب الاشتقاق ولا تمحوه إعادة الحساب.
+    profile.trustScore = profile.trustScoreOverride ?? computeMockTrustScore(userId);
   }
 }
 
@@ -1596,6 +1757,9 @@ class MockDataService implements DataService {
     if (existing) {
       throw new Error("contract_signature_immutable: التوقيع المحفوظ لا يُستبدل أبدًا");
     }
+    if (input.contractHash !== mockServerContractHash(input.dealId)) {
+      throw new Error("contract_hash_mismatch");
+    }
     const ack = mockContractReadAcks.find(
       (a) => a.dealId === input.dealId && a.role === input.role && a.userId === this.currentUserId
     );
@@ -1621,12 +1785,83 @@ class MockDataService implements DataService {
     return mockContractSignatures.filter((s) => s.dealId === dealId);
   }
 
+  async getServerContractHash(dealId: string): Promise<string | null> {
+    return mockServerContractHash(dealId);
+  }
+
+  async getContractSnapshot(dealId: string) {
+    const hash = mockServerContractHash(dealId);
+    if (!hash) return null;
+    const deal = mockDeals.find((d) => d.id === dealId)!;
+    const listing = mockListings.find((l) => l.id === deal.listingId) ?? null;
+    if (!listing) return null;
+    const agreement = mockExclusiveAgreements.find((a) => a.listingId === deal.listingId) ?? null;
+    const lawyer = mockLawyerAssignments.filter((a) => a.dealId === dealId && a.status === "accepted").pop() ?? null;
+    const party = (uid: string) => ({
+      id: uid, full_name: mockProfiles[uid]?.fullName ?? "",
+      id_type: mockProfileIdentities[uid]?.idType ?? null,
+      id_number_masked: mockProfileIdentities[uid]?.idNumberMasked ?? null,
+    });
+    return { hash, snapshot: {
+      template: "aqari-contract-v4",
+      deal: { id: deal.id, listing_id: deal.listingId, buyer_id: deal.buyerId,
+        seller_id: deal.sellerId, deal_type: deal.dealType ?? null,
+        offer_amount: deal.offerAmount ?? null, created_at: deal.createdAt,
+        contract_generated_at: deal.contractGeneratedAt ?? deal.createdAt,
+        rent_months: deal.rentMonths ?? null, lease_start: deal.leaseStart ?? null,
+        lease_end: deal.leaseEnd ?? null, deposit_months: deal.depositMonths ?? null,
+        notice_days: deal.noticeDays ?? null },
+      listing: { id: listing.id, owner_id: listing.ownerId, title: listing.title,
+        price: listing.price, currency: listing.currency, purpose: listing.purpose,
+        property_type: listing.propertyType, city: listing.city,
+        district: listing.district, bedrooms: listing.bedrooms,
+        bathrooms: listing.bathrooms, area_sqm: listing.areaSqm },
+      seller: party(deal.sellerId), buyer: party(deal.buyerId),
+      commission_percent: agreement?.commissionPercent ?? null,
+      escrow_clause_status: "hold",
+      lawyer: lawyer ? { lawyer_id: lawyer.lawyerId,
+        fee_percent: lawyer.feePercent ?? null,
+        full_name: mockProfiles[lawyer.lawyerId]?.fullName ?? "",
+        verification_kind: null, bar_number: null, license_number: null } : null,
+      identities: {
+        seller: { role: "seller", user_id: deal.sellerId,
+          full_name: mockProfiles[deal.sellerId]?.fullName ?? "",
+          id_type: mockProfileIdentities[deal.sellerId]?.idType ?? null,
+          id_number: mockProfileIdentities[deal.sellerId]?.idNumber ?? null,
+          id_number_masked: mockProfileIdentities[deal.sellerId]?.idNumberMasked ?? null },
+        buyer: { role: "buyer", user_id: deal.buyerId,
+          full_name: mockProfiles[deal.buyerId]?.fullName ?? "",
+          id_type: mockProfileIdentities[deal.buyerId]?.idType ?? null,
+          id_number: mockProfileIdentities[deal.buyerId]?.idNumber ?? null,
+          id_number_masked: mockProfileIdentities[deal.buyerId]?.idNumberMasked ?? null },
+        lawyer: lawyer ? { role: "lawyer", user_id: lawyer.lawyerId,
+          full_name: mockProfiles[lawyer.lawyerId]?.fullName ?? "",
+          id_type: mockProfileIdentities[lawyer.lawyerId]?.idType ?? null,
+          id_number: mockProfileIdentities[lawyer.lawyerId]?.idNumber ?? null,
+          id_number_masked: mockProfileIdentities[lawyer.lawyerId]?.idNumberMasked ?? null } : null,
+        witnesses: [],
+      },
+    } };
+  }
+
   async acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string> {
     const deal = mockDeals.find((d) => d.id === dealId);
     if (!deal || deal.stage !== "contract_generated") throw new Error("contract_stage_required");
+    const server = mockServerContractHash(dealId);
+    if (!server || contractHash !== server) throw new Error("contract_hash_mismatch");
     const existing = mockContractReadAcks.find((a) => a.dealId === dealId && a.role === role);
-    if (existing) return existing.acknowledgedAt;
-    const ack = { dealId, userId: this.currentUserId, role, contractHash, acknowledgedAt: new Date().toISOString() };
+    if (existing) {
+      if (existing.contractHash !== server) {
+        if (mockContractSignatures.some((x) => x.dealId === dealId && x.role === role)) {
+          throw new Error("contract_hash_mismatch");
+        }
+        existing.contractHash = server;
+        existing.userId = this.currentUserId;
+        existing.acknowledgedAt = new Date().toISOString();
+      }
+      return existing.acknowledgedAt;
+    }
+    const ack = { dealId, userId: this.currentUserId, role, contractHash: server, acknowledgedAt: new Date().toISOString() };
     mockContractReadAcks.push(ack);
     return ack.acknowledgedAt;
   }
@@ -1673,7 +1908,9 @@ class MockDataService implements DataService {
     if (listing.ownerId === this.currentUserId) return listing.exactLocation;
     const entitled = mockDeals.some(
       (d) => d.listingId === listingId && d.buyerId === this.currentUserId &&
-        ["viewing_requested", "offer_submitted", "offer_accepted", "deposit_paid", "contract_generated"].includes(d.stage)
+        d.stage !== "cancelled" &&
+        Boolean(d.viewingConfirmedAt) &&
+          ["viewing_requested", "offer_submitted", "offer_rejected", "offer_accepted", "deposit_paid", "contract_generated"].includes(d.stage)
     );
     return entitled ? listing.exactLocation : null;
   }
@@ -2288,6 +2525,25 @@ class MockDataService implements DataService {
     return deal;
   }
 
+  async confirmViewing(dealId: string): Promise<Deal> {
+    // مرآة fn_deal_confirm_viewing: البائع وحده، بعد طلب المعاينة (وفي المراحل
+    // اللاحقة لختم صفقات قديمة بلا ختم)، وختم واحد لا يُستبدل.
+    const deal = mockDeals.find((d) => d.id === dealId);
+    if (!deal) throw new Error("viewing_no_deal: الصفقة غير موجودة");
+    if (this.currentUserId !== deal.sellerId) {
+      throw new Error("viewing_confirm_seller_only: البائع وحده يؤكد حجز المعاينة");
+    }
+    if (deal.viewingConfirmedAt) return deal;
+    if (!["viewing_requested", "offer_submitted", "offer_rejected", "offer_accepted", "deposit_paid", "contract_generated"].includes(deal.stage)) {
+      throw new Error("viewing_confirm_stage: لا طلب معاينة قائم لتأكيده");
+    }
+    deal.viewingConfirmedAt = new Date().toISOString();
+    deal.viewingConfirmedBy = this.currentUserId;
+    deal.updatedAt = deal.viewingConfirmedAt;
+    await this.recordAuditEvent({ actorId: this.currentUserId, type: "viewing_confirmed", metadata: { dealId } });
+    return deal;
+  }
+
   async setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal> {
     // مرآة fn_deal_set_lease_terms: المستأجر وحده، قبل تقديم العرض فقط.
     const deal = mockDeals.find((d) => d.id === dealId);
@@ -2542,14 +2798,25 @@ class MockDataService implements DataService {
     this.requireAdmin();
     const target = mockProfiles[targetUserId];
     if (!target) throw new Error("target_not_found");
+    if (!Number.isFinite(score)) throw new Error("trust_score_invalid");
     const clamped = Math.min(100, Math.max(0, Math.round(score)));
-    mockProfiles[targetUserId] = { ...target, trustScore: clamped };
+    mockProfiles[targetUserId] = { ...target, trustScore: clamped, trustScoreOverride: clamped };
     pushMockNotification({
       userId: targetUserId,
       type: "admin",
-      title: "تحديث درج الثقة",
-      body: `عدّلت إدارة المنصة درج الثقة في حسابك إلى ${clamped}/100.`,
+      title: "تحديث درجة الثقة",
+      body: `عدّلت إدارة المنصة درجة الثقة في حسابك إلى ${clamped}/100.`,
     } as const);
+    return mockProfiles[targetUserId];
+  }
+
+  async clearTrustOverride(targetUserId: string): Promise<Profile> {
+    // مرآة fn_admin_clear_trust_override: عودة صريحة للدرجة المشتقة.
+    this.requireAdmin();
+    const target = mockProfiles[targetUserId];
+    if (!target) throw new Error("target_not_found");
+    mockProfiles[targetUserId] = { ...target, trustScoreOverride: null };
+    applyMockTrustScore(targetUserId);
     return mockProfiles[targetUserId];
   }
 
@@ -2564,7 +2831,7 @@ class MockDataService implements DataService {
       type: "admin",
       title: licensed ? "تم تفعيل رخصة الوساطة" : "انتهى اعتماد رخصة الوساطة",
       body: licensed
-        ? "اعتمدت إدارة المنصة رخصة الوساطة في حسابك وأصبحت الوسيط موثقًا."
+        ? "اعتمدت إدارة المنصة رخصة الوساطة في حسابك وأصبحت وسيطًا موثّقًا."
         : "سحبت إدارة المنصة اعتماد رخصة الوساطة من حسابك. تواصل معنا لمراجعة القرار.",
     } as const);
     return mockProfiles[targetUserId];
@@ -2839,6 +3106,34 @@ class MockDataService implements DataService {
     ) {
       throw new Error("contract_signatures_incomplete: يجب اكتمال توقيعات المشتري والبائع والمحامي المعيّن قبل إعداد التوزيع");
     }
+    // بوابة الشهود (مرآة migration witness_signatures_before_payout): لا صرف
+    // قبل توقيع شاهدين متمايزين حاضرَين اجتماع التحقق — نص بند الشهود في
+    // العقد (بيعًا وإيجارًا). التوقيع وحده بلا حضور، أو الحضور بلا توقيع،
+    // أو شاهد واحد مكرر برقم الهوية نفسه: كلها لا تفتح الصرف.
+    const finalHash = mockFinalContractHash(dealId);
+    if (finalHash === undefined) {
+      throw new Error(
+        "contract_hash_mismatch: يجب أن يوقّع المشتري والبائع والمحامي المقبول على بصمة العقد النهائي نفسها قبل الصرف",
+      );
+    }
+    const eligibleWitnesses = mockWitnessRows.filter(
+      (w) =>
+        w.dealId === dealId &&
+        (w.status === "signed" || w.status === "verified") &&
+        !!w.signaturePath &&
+        !!w.signatureContentHash &&
+        w.presentAtMeeting === true &&
+        (w.contractHash ?? null) === finalHash &&
+        !mockWitnessExcluded(dealId, w.idNumber, w.verifiedBy, this.currentUserId),
+    );
+    const signedPresentWitnessIds = new Set(eligibleWitnesses.map((w) => w.idNumber.trim().toLowerCase()));
+    const signedPresentWitnessPaths = new Set(eligibleWitnesses.map((w) => w.signaturePath));
+    const signedPresentWitnessContents = new Set(eligibleWitnesses.map((w) => w.signatureContentHash));
+    if (signedPresentWitnessIds.size < 2 || signedPresentWitnessPaths.size < 2 || signedPresentWitnessContents.size < 2) {
+      throw new Error(
+        "witness_signatures_incomplete: لا يُصرف المبلغ قبل اكتمال توقيع شاهدين حضرا اجتماع التحقق",
+      );
+    }
     if (deal.disputeReason && !deal.disputeResolvedAt) {
       throw new Error("escrow_disputed: لا يمكن إعداد التوزيع أثناء وجود نزاع");
     }
@@ -2873,6 +3168,26 @@ class MockDataService implements DataService {
     const agreement = mockExclusiveAgreements.find((a) => a.listingId === deal.listingId);
     if (!agreement) {
       throw new Error("escrow_no_agreement: لا عقد إدراج حصري لهذا الإعلان (العمولة غير محددة)");
+    }
+    // فصل موثّق/منشئ (20261223، خطأ 9): موثّق أموال الصفقة الواردة
+    // المحتسبة (بعملة الإعلان، نفس مجموعة موثّقي SR-01) لا ينشئ
+    // توزيع صرفها — المنع عند الإنشاء أيضًا لا التنفيذ فقط، بلا استثناء
+    // للمدير إن كان هو الموثّق.
+    const creatorDealCurrency = mockListings.find((l) => l.id === deal.listingId)?.currency;
+    if (
+      mockTxns.some(
+        (t) =>
+          t.dealId === dealId &&
+          t.direction === "in" &&
+          !t.isVoid &&
+          (t.status === "verified" || t.status === "approved_for_release") &&
+          t.currency === creatorDealCurrency &&
+          t.verifiedBy === this.currentUserId,
+      )
+    ) {
+      throw new Error(
+        "payout_verifier_creator_separation: separation of duties — the financial verifier who verified this deal's inbound funds cannot create its payout distribution; a different financial operator must create and execute it",
+      );
     }
     // مرآة escrow_guard: الأتعاب من التعيين المقبول النشط حاليًا (الأحدث)؛
     // صفوف الرفض/المحامين السابقين لا تُحتسب.
@@ -2912,7 +3227,7 @@ class MockDataService implements DataService {
     return mockPayoutReceipts.filter((r) => r.dealId === dealId);
   }
 
-  async markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null): Promise<void> {
+  async markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null, transfer?: PayoutTransferConfirmation): Promise<void> {
     // مرآة fn_payout_mark_sent: المشغّل فقط، بعد contract_generated، مع إثبات،
     // والمبلغ يُحسب من البيانات (توزيع سابق أو صيغة القسمة) لا من المتصل.
     const deal = mockDeals.find((d) => d.id === dealId);
@@ -2926,6 +3241,26 @@ class MockDataService implements DataService {
     const services = await this.myStaffServices();
     if (mockProfiles[this.currentUserId]?.isAdmin !== true && !services.includes("financial")) {
       throw new Error("payout_staff_only: only designated financial staff may record an outgoing transfer");
+    }
+    // SR-01 فصل واجبات (20261214): موثّق أموال المشتري الواردة لا يعلّم
+    // الصرف «مُرسل» بنفسه — لا استثناء للمدير؛ المنفّذ شخص مالي آخر.
+    // مرآة fn_deal_inbound_verifier: بعملة إعلان الصفقة فقط (نفس مجموعة
+    // مطابقة الأموال) — دفعة موثّقة بعملة خاطئة/قديمة لا تحجب موثّقها.
+    const dealCurrency = mockListings.find((l) => l.id === deal.listingId)?.currency;
+    if (
+      mockTxns.some(
+        (t) =>
+          t.dealId === dealId &&
+          t.direction === "in" &&
+          !t.isVoid &&
+          (t.status === "verified" || t.status === "approved_for_release") &&
+          t.currency === dealCurrency &&
+          t.verifiedBy === this.currentUserId,
+      )
+    ) {
+      throw new Error(
+        "payout_verifier_executor_separation: separation of duties — the financial verifier who verified this deal's inbound funds cannot record its payout as sent; a different financial operator must execute it",
+      );
     }
     if (deal.stage !== "contract_generated") {
       throw new Error(`payout_stage_locked: outgoing transfers are only recorded after contract_generated`);
@@ -2970,6 +3305,27 @@ class MockDataService implements DataService {
     if (heldInbound !== dist.salePrice) {
       throw new Error("payout_funds_mismatch: verified inbound funds must exactly match the distribution sale price");
     }
+    // SR-01: مرجع بنكي إلزامي (≥4 بعد التطبيع) غير مكرر بين الإيصالات الحية،
+    // والمبلغ/العملة المؤكدة يجب أن يطابقا المحسوب خادميًا تمامًا.
+    const bankReference = transfer?.bankReference?.trim() ?? "";
+    const normalizedRef = normalizeBankReference(bankReference);
+    if (!normalizedRef) {
+      throw new Error("payout_bank_reference_required: a bank transfer reference of at least 4 characters is required");
+    }
+    if (transfer?.amountConfirmed == null || !Number.isFinite(transfer.amountConfirmed) || transfer.amountConfirmed !== amount) {
+      throw new Error("payout_amount_mismatch: the confirmed transferred amount must match the calculated share");
+    }
+    const confirmedCurrency = transfer?.currency?.trim().toUpperCase() ?? "";
+    if (!confirmedCurrency || (currency !== "" && confirmedCurrency !== currency.toUpperCase())) {
+      throw new Error("payout_currency_mismatch: the confirmed transfer currency must match the deal currency");
+    }
+    if (
+      mockPayoutReceipts.some(
+        (r) => !(r.dealId === dealId && r.payee === payee) && normalizeBankReference(r.bankReference) === normalizedRef,
+      )
+    ) {
+      throw new Error("payout_bank_reference_duplicate: this bank reference is already recorded for another payout");
+    }
     const existing = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === payee);
     if (existing?.receivedAt && existing.receivedVersion === existing.version) {
       throw new Error("payout_already_received: a confirmed payout cannot be recorded again");
@@ -2985,21 +3341,36 @@ class MockDataService implements DataService {
         amount: existing.amount,
         proofPath: existing.proofPath,
         note: existing.note,
+        bankReference: existing.bankReference,
         sentAt: existing.sentAt,
         sentBy: existing.sentBy,
         receivedAt: existing.receivedAt,
         receivedBy: existing.receivedBy,
+        ackText: existing.ackText,
+        disputedAt: existing.disputedAt,
+        disputedBy: existing.disputedBy,
+        disputeReason: existing.disputeReason,
+        ackRemindedAt: existing.ackRemindedAt,
+        ackEscalatedAt: existing.ackEscalatedAt,
         archivedAt: now,
       });
       existing.amount = amount;
       existing.proofPath = proofPath.trim();
       existing.note = note?.trim() || null;
+      existing.bankReference = bankReference;
       existing.sentAt = now;
       existing.sentBy = this.currentUserId;
       existing.version += 1;
       existing.receivedAt = null;
       existing.receivedBy = null;
       existing.receivedVersion = null;
+      // إصدار جديد يُبطل إقرارًا ونزاعًا وتذكيرًا قدامى (SR-01).
+      existing.ackText = null;
+      existing.disputedAt = null;
+      existing.disputedBy = null;
+      existing.disputeReason = null;
+      existing.ackRemindedAt = null;
+      existing.ackEscalatedAt = null;
       existing.updatedAt = now;
       return;
     }
@@ -3009,24 +3380,31 @@ class MockDataService implements DataService {
       amount,
       proofPath: proofPath.trim(),
       note: note?.trim() || null,
+      bankReference,
       sentAt: now,
       sentBy: this.currentUserId,
       version: 1,
       receivedAt: null,
       receivedBy: null,
       receivedVersion: null,
+      ackText: null,
+      disputedAt: null,
+      disputedBy: null,
+      disputeReason: null,
+      ackRemindedAt: null,
+      ackEscalatedAt: null,
       createdAt: now,
       updatedAt: now,
     });
   }
 
-  async storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, _mime = "image/jpeg"): Promise<void> {
+  async storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, _mime = "image/jpeg", transfer?: PayoutTransferConfirmation): Promise<void> {
     const path = `mock-payout-proofs/${dealId}-${payee}.jpg`;
     void base64;
-    await this.markPayoutSent(dealId, payee, path, note);
+    await this.markPayoutSent(dealId, payee, path, note, transfer);
   }
 
-  async confirmPayoutReceipt(dealId: string, payee: PayoutPayee): Promise<void> {
+  async confirmPayoutReceipt(dealId: string, payee: PayoutPayee, ackText: string): Promise<void> {
     const row = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === payee);
     if (!row || !row.sentAt || !row.proofPath) {
       throw new Error("payout_not_sent: the operator must record a proven transfer before receipt can be confirmed");
@@ -3046,6 +3424,11 @@ class MockDataService implements DataService {
     if (!isPayee) {
       throw new Error("payout_wrong_payee: only the payee may confirm receipt");
     }
+    // SR-01: نص الإقرار المعروض على المستلم إلزامي ويُحفظ كما وافق عليه.
+    if (!ackText || !ackText.trim()) {
+      throw new Error("payout_ack_text_required: the acknowledgment text shown to the payee is required");
+    }
+    row.ackText = ackText.trim();
     row.receivedAt = new Date().toISOString();
     row.receivedBy = this.currentUserId;
     row.receivedVersion = row.version;
@@ -3060,6 +3443,35 @@ class MockDataService implements DataService {
       dist.disbursedAt = dist.disbursedAt ?? new Date().toISOString();
       deal.escrowStatus = "disbursed";
     }
+  }
+
+  async disputePayoutReceipt(dealId: string, payee: PayoutPayee, reason: string): Promise<void> {
+    // مرآة fn_payout_dispute_receipt (SR-01): المستلم نفسه فقط، بعد الإرسال
+    // وقبل إقرار صالح، بسبب إلزامي؛ تكرار الضغط لا يكرر النزاع ولا يغيّر سببه.
+    const row = mockPayoutReceipts.find((r) => r.dealId === dealId && r.payee === payee);
+    if (!row || !row.sentAt || !row.proofPath) {
+      throw new Error("payout_not_sent: a receipt dispute can only be opened after the transfer is recorded");
+    }
+    if (row.receivedAt && row.receivedVersion === row.version) {
+      throw new Error("payout_already_received: receipt already confirmed for this version");
+    }
+    const isPayee =
+      payee === "seller"
+        ? mockDeals.find((d) => d.id === dealId)?.sellerId === this.currentUserId
+        : mockLawyerAssignments.some(
+            (a) => a.dealId === dealId && a.lawyerId === this.currentUserId && a.status === "accepted",
+          );
+    if (!isPayee) {
+      throw new Error("payout_wrong_payee: only the payee may dispute receipt");
+    }
+    if (!reason || !reason.trim()) {
+      throw new Error("payout_dispute_reason_required: a dispute reason is required");
+    }
+    if (row.disputedAt) return;
+    row.disputedAt = new Date().toISOString();
+    row.disputedBy = this.currentUserId;
+    row.disputeReason = reason.trim();
+    row.updatedAt = row.disputedAt;
   }
 
   async resendPayoutNotification(dealId: string, payee: PayoutPayee): Promise<void> {
@@ -4403,11 +4815,27 @@ class MockDataService implements DataService {
     if (input.idType !== "national" && input.idType !== "passport") throw new Error("witness_id_type_required");
     // إثبات الشخصية إلزامي وقت الدعوة: وجهَا الهوية (صورة أو PDF).
     if (!input.photos?.front?.uri || !input.photos?.back?.uri) throw new Error("witness_docs_required");
+    // مرآة 20261220: لا دعوة ثانية لنفس هوية الشاهد على نفس الصفقة
+    // (رقم مُطبَّع lower/trim؛ المرفوض/الملغى لا يمنع إعادة الدعوة).
+    // قبل قفل ما بعد التوقيع: الخادم يرفض المكرر داخل fn_invite_witness.
+    const normId = input.idNumber.trim().toLowerCase();
+    if (
+      mockWitnessRows.some(
+        (r) =>
+          r.dealId === dealId &&
+          r.idNumber.trim().toLowerCase() === normId &&
+          r.status !== "rejected" &&
+          r.status !== "revoked"
+      )
+    ) {
+      throw new Error("witness_duplicate_identity");
+    }
     // مرآة fn_invite_witness: بمجرد بدء ملف شاهد (توثيق بطاقة/توقيع/تحقق) تُغلق الدعوات الجديدة.
     const locked = mockWitnessRows.some(
       (r) => r.dealId === dealId && r.status !== "invited" && r.status !== "rejected"
     );
     if (locked) throw new Error("witness_locked_after_signature");
+    if (mockWitnessExcluded(dealId, input.idNumber, null, this.currentUserId)) throw new Error("witness_not_independent");
     const token = makeInviteToken();
     const shift = (s: string) => (s.length <= 4 ? s : s.slice(0, 2) + "••••" + s.slice(-2));
     const row: MockWitnessRow = {
@@ -4449,8 +4877,10 @@ class MockDataService implements DataService {
       Boolean(me?.isAdmin) ||
       [...mockStaffRows.values()].some((m) => m.userId === this.currentUserId && !m.revokedAt);
     if (!isStaff) throw new Error("witness_verify_staff_only");
+    if (mockWitnessExcluded(w.dealId, w.idNumber, this.currentUserId)) throw new Error("witness_not_independent");
     if (w.status !== "signed") throw new Error("witness_verify_requires_signature");
     w.status = "verified";
+    w.verifiedBy = this.currentUserId;
   }
 
   async removeDealWitness(witnessId: string): Promise<void> {
@@ -4475,15 +4905,34 @@ class MockDataService implements DataService {
   }): Promise<void> {
     const row = mockWitnessRows.find((r) => r.inviteToken === input.token);
     if (!row) throw new Error("witness_token_invalid");
-    if (row.status === "signed" || row.status === "verified") throw new Error("witness_already_signed");
+    if (row.status === "rejected") throw new Error("witness_rejected");
     if (row.fullName.trim().toLowerCase() !== input.name.trim().toLowerCase()) throw new Error("witness_identity_mismatch");
     if (row.idNumber !== input.idNumber.trim()) throw new Error("witness_identity_mismatch");
     if (input.idType !== "national" && input.idType !== "passport") throw new Error("witness_id_type_required");
     if ((!input.photos.front && !input.photos.back) || !input.signature) throw new Error("witness_files_required");
+    if (mockWitnessExcluded(row.dealId, row.idNumber)) throw new Error("witness_not_independent");
+    const agreedHash = mockAgreedContractHash(row.dealId);
+    if (!agreedHash) throw new Error("witness_contract_hash_required");
+    const contentHash = sha256Hex(new TextEncoder().encode(input.signature));
+    if (mockWitnessRows.some((r) => r.id !== row.id && r.signatureContentHash === contentHash)) {
+      throw new Error("witness_signature_content_reused");
+    }
+    if (row.status === "signed" || row.status === "verified") {
+      // إعادة توقيع فقط لربط توقيع غير مربوط/مربوط بنسخة قديمة بالبصمة الحالية.
+      if ((row.contractHash ?? null) === agreedHash && row.signatureContentHash) throw new Error("witness_already_signed");
+      if (row.signatureContentHash === contentHash) throw new Error("witness_signature_content_reused");
+    }
+    const signPath = `witness/mock/${row.id}/signature-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
+    if (mockWitnessRows.some((r) => r.id !== row.id && r.signaturePath === signPath)) {
+      throw new Error("witness_signature_path_reused");
+    }
     row.idType = input.idType;
     row.idPhotoFrontPath = "witness/mock/" + row.id + "/id_front.png";
     row.idPhotoBackPath = "witness/mock/" + row.id + "/id_back.png";
-    row.signaturePath = "witness/mock/" + row.id + "/signature.png";
+    row.signaturePath = signPath;
+    row.signatureContentHash = contentHash;
+    row.contractHash = agreedHash;
+    row.verifiedBy = null;
     row.status = "signed";
   }
 
@@ -4706,6 +5155,11 @@ const num = input.idNumber.trim();
 
   async grantStaff(userId: string, role: PlatformStaffRole, service?: string): Promise<void> {
     const svc = service ?? "";
+    // مرآة fn_staff_grant (20261204): تفويض حساس بلا هوية مسجلة مرفوض.
+    if ((role === "admin" || role === "verifier" || svc === "" || svc === "financial" || svc === "meetings")
+        && !mockProfileIdentities[userId]?.idNumber?.trim()) {
+      throw new Error("staff_sensitive_identity_required");
+    }
     mockStaffRows.set(`${userId}:${role}`, {
       userId,
       email: MOCK_USER_EMAILS[userId] ?? userId,
@@ -5052,15 +5506,10 @@ const num = input.idNumber.trim();
   }
 
   async markTxnForfeited(txnId: string, note?: string): Promise<void> {
-    // مرآة fn_txn_mark_forfeited: مشغّل فقط، وفقط من forfeit_pending.
+    // سياسة الاسترداد (قرار احمد 2026-12-14): لا مصادرة أبدًا — مرآة الخادم.
     const profile = mockProfiles[this.currentUserId];
     if (!profile?.isAdmin) throw new Error("txn_forfeit_operator_only");
-    const t = mockTxns.find((x) => x.id === txnId);
-    if (!t || t.status !== "forfeit_pending") throw new Error("txn_forfeit_state: not in forfeit_pending");
-    t.status = "forfeited";
-    t.releasedBy = this.currentUserId;
-    t.releasedAt = new Date().toISOString();
-    t.releaseNote = note ?? null;
+    throw new Error("txn_forfeit_abolished: deposit is always refunded to the buyer");
   }
 
   async markRefunded(txnId: string, proofPath: string): Promise<void> {
@@ -5158,7 +5607,7 @@ const num = input.idNumber.trim();
 
   async cancelDeal(dealId: string, reason: string): Promise<void> {
     // مرآة fn_deal_cancel: سبب إلزامي، الأطراف أو المشغل، لا إلغاء للموزَّعة،
-    // وتحويل المحفوظ/المعتمد إلى استرداد انتظار تلقائيًا.
+    // وتحويل المحفوظ/المعتمد إلى بانتظار الاسترداد تلقائيًا.
     const deal = mockDeals.find((d) => d.id === dealId);
     if (!deal) throw new Error("txn_no_deal");
     if (!reason || !reason.trim()) throw new Error("cancel_reason_required");
@@ -5181,7 +5630,7 @@ const num = input.idNumber.trim();
     deal.updatedAt = new Date().toISOString();
   }
 
-  /** ينفّذ الإلغاء فعليًا: يحوّل المحفوظ/المعتمد لاسترداد أو مصادرة حسب outcome،
+  /** ينفّذ الإلغاء فعليًا: كل المحفوظ يرجع للمشتري دائمًا (لا مصادرة)،
    * ويرفض ما زال قيد الانتظار، ويقفل الصفقة. مرآة fn_deal_cancel_execute. */
   private mockExecuteCancel(dealId: string, reason: string, outcome: "refund" | "forfeit" | null) {
     const deal = mockDeals.find((d) => d.id === dealId);
@@ -5190,7 +5639,7 @@ const num = input.idNumber.trim();
     if (deal.escrowStatus === "disbursed") throw new Error("cancel_disbursed");
     for (const t of mockTxns) {
       if (t.dealId === dealId && !t.isVoid && (t.status === "verified" || t.status === "approved_for_release")) {
-        t.status = outcome === "forfeit" && t.kind === "deposit" ? "forfeit_pending" : "refund_pending";
+        t.status = "refund_pending"; // العربون يرجع للمشتري في كل الحالات
       } else if (t.dealId === dealId && !t.isVoid && t.status === "pending") {
         t.status = "rejected";
       }
@@ -5213,8 +5662,8 @@ const num = input.idNumber.trim();
     sale_impossible: "refund",
     agreed_condition: "refund",
     contract_void: "refund",
-    buyer_withdrawal: "forfeit",
-    buyer_default: "forfeit",
+    buyer_withdrawal: "refund",
+    buyer_default: "refund",
   };
 
   async requestDealCancellation(dealId: string, cause: DealCancelCause, reason: string): Promise<string> {
@@ -5253,7 +5702,7 @@ const num = input.idNumber.trim();
     mockCancellationRequests.push(req);
     const held = this.mockHasHeldFunds(dealId);
     const autoOutcome =
-      !held ? null : isBuyer && cause === "buyer_withdrawal" ? "forfeit" : isSeller && cause === "seller_fault" ? "refund" : null;
+      !held ? null : isBuyer && cause === "buyer_withdrawal" ? "refund" : isSeller && cause === "seller_fault" ? "refund" : null;
     if (!held || autoOutcome) {
       req.status = "executed";
       req.outcome = autoOutcome;
@@ -5301,8 +5750,8 @@ const num = input.idNumber.trim();
     req.decidedAt = new Date().toISOString();
     req.decisionNote = note ?? null;
     req.status = "executed";
-    req.outcome = outcome;
-    this.mockExecuteCancel(req.dealId, req.reason, outcome);
+    req.outcome = "refund"; // لا مصادرة — أي حسم ينتهي باسترداد للمشتري
+    this.mockExecuteCancel(req.dealId, req.reason, "refund");
   }
 
   async dealLedger(dealId: string): Promise<FinancialDealLedgerRow[]> {
@@ -5656,6 +6105,8 @@ export function rowToDeal(row: any): Deal {
     buyerId: row.buyer_id,
     sellerId: row.seller_id,
     stage: row.stage,
+    viewingConfirmedAt: row.viewing_confirmed_at ?? null,
+    viewingConfirmedBy: row.viewing_confirmed_by ?? null,
     offerAmount: row.offer_amount != null ? Number(row.offer_amount) : undefined,
     contractDocumentRef: row.contract_document_ref ?? null,
     escrowStatus: row.escrow_status ?? "none",
@@ -5703,12 +6154,19 @@ function rowToEscrowPayoutReceipt(row: any): EscrowPayoutReceipt {
     amount: row.amount == null ? null : Number(row.amount),
     proofPath: row.proof_path ?? null,
     note: row.note ?? null,
+    bankReference: row.bank_reference ?? null,
     sentAt: row.sent_at ?? null,
     sentBy: row.sent_by ?? null,
     version: row.version ?? 1,
     receivedAt: row.received_at ?? null,
     receivedBy: row.received_by ?? null,
     receivedVersion: row.received_version ?? null,
+    ackText: row.ack_text ?? null,
+    disputedAt: row.disputed_at ?? null,
+    disputedBy: row.disputed_by ?? null,
+    disputeReason: row.dispute_reason ?? null,
+    ackRemindedAt: row.ack_reminded_at ?? null,
+    ackEscalatedAt: row.ack_escalated_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -5877,6 +6335,7 @@ function rowToProfile(row: any): Profile {
     premiumUntil: row.premium_until ?? null,
     isAdmin: Boolean(row.is_admin),
     trustScore: row.trust_score,
+    trustScoreOverride: row.trust_score_override ?? null,
     accountType: row.account_type,
     avatarUrl: row.avatar_url ?? null,
     phone: row.phone ?? null,
@@ -6296,31 +6755,48 @@ class SupabaseDataService implements DataService {
   }
 
   async uploadListingImage(localUri: string, thumbLocalUri?: string | null): Promise<string> {
-    const path = `${this.currentUserId}/${Date.now()}.jpg`;
-    // supabase-js v2 يستقبل Blob/File على الأنظمة غير المُدعِّمة، وRN fetch
-    // يقرأ مسار الملف المحلي (file://) إلى Blob عبر تطبيقه المدمج.
-    const response = await fetch(localUri);
-    const blob = await response.blob();
-    const { error } = await supabase.storage
-      .from("listing-images")
-      .upload(path, blob, { contentType: "image/jpeg" });
-    if (error) {
-      throw new Error(`storage_upload_failed: ${error.message}`);
-    }
+    // الرفع عبر دالة الحافة upload-listing-image حصرًا (إصلاح خطأ 10):
+    // الحاوية العامة كانت تقبل HTML متنكرًا كصورة لأنها تثق بـMIME المُعلن.
+    // الدالة تفحص بصمة المحتوى الفعلية (magic bytes) والحجم خادميًا وتكتب
+    // بعميل الخدمة إلى مسار تولّده داخل مجلد الرافع؛ إدراج العميل المباشر
+    // على الحاوية مغلق (20261224). الفحص المحلي هنا لرسالة سريعة واضحة فقط.
+    // الصورة الافتراضية للإعلان بلا صور لا تمر هنا إطلاقًا (أصل واجهة ثابت).
+    const uploadViaEdge = async (
+      uri: string,
+      thumbOf?: string
+    ): Promise<{ path: string; publicUrl: string }> => {
+      const bytes = new Uint8Array(await (await fetch(uri)).arrayBuffer());
+      const sniffed = sniffDocumentMime(bytes);
+      if (!sniffed || sniffed === "application/pdf") {
+        throw new Error("image_file_type_forbidden: listing image rejected");
+      }
+      const { data, error } = await supabase.functions.invoke("upload-listing-image", {
+        body: bytes,
+        headers: {
+          "Content-Type": sniffed,
+          ...(thumbOf ? { "x-thumb-of": thumbOf } : {}),
+        },
+      });
+      const payload = (data ?? {}) as { error?: string; path?: string; publicUrl?: string };
+      if (error || payload.error || !payload.path || !payload.publicUrl) {
+        throw new Error(
+          payload.error ?? `storage_upload_failed: ${(error as { message?: string })?.message ?? "unknown"}`
+        );
+      }
+      return { path: payload.path, publicUrl: payload.publicUrl };
+    };
+    const main = await uploadViaEdge(localUri);
     // مصغّرة القوائم (المرحلة 5) بجانب الأصل بلاحقة _thumb — بلا عمود جديد،
     // والرابط يُشتق في الواجهة (thumbnailUrlFor). فشلها لا يفشل الرفع:
     // القوائم ترجع للأصل عند غياب المصغّرة.
     if (thumbLocalUri) {
       try {
-        const thumbBlob = await (await fetch(thumbLocalUri)).blob();
-        await supabase.storage
-          .from("listing-images")
-          .upload(thumbnailStoragePath(path), thumbBlob, { contentType: "image/jpeg" });
+        await uploadViaEdge(thumbLocalUri, main.path);
       } catch {
         // تحسين عرض فقط.
       }
     }
-    return supabase.storage.from("listing-images").getPublicUrl(path).data.publicUrl;
+    return main.publicUrl;
   }
 
   /** يُستخرج مسار ملف من رابط عام (أو null إن لم يكن من باكت listing-images). */
@@ -6504,6 +6980,20 @@ class SupabaseDataService implements DataService {
       .eq("deal_id", dealId);
     if (error) throw error;
     return (data ?? []).map(rowToContractSignature);
+  }
+
+  async getServerContractHash(dealId: string): Promise<string | null> {
+    const { data, error } = await supabase.rpc("fn_deal_server_contract_hash", { p_deal_id: dealId });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  }
+
+  async getContractSnapshot(dealId: string) {
+    const { data, error } = await supabase.rpc("fn_deal_contract_snapshot", { p_deal_id: dealId });
+    if (error) throw error;
+    if (!data) return null;
+    const row = data as { snapshot: import("./contractBuilder").ServerContractSnapshot; hash: string };
+    return { snapshot: row.snapshot, hash: row.hash };
   }
 
   async acknowledgeContractRead(dealId: string, role: ContractSignatureRole, contractHash: string): Promise<string> {
@@ -7122,6 +7612,14 @@ class SupabaseDataService implements DataService {
     return rowToDeal(data);
   }
 
+  async confirmViewing(dealId: string): Promise<Deal> {
+    const { error } = await supabase.rpc("fn_deal_confirm_viewing", { p_deal_id: dealId });
+    if (error) throw error;
+    const updated = await this.getDeal(dealId);
+    if (!updated) throw new Error("viewing_no_deal: الصفقة غير موجودة");
+    return updated;
+  }
+
   async setLeaseTerms(dealId: string, terms: LeaseTerms): Promise<Deal> {
     const { error } = await supabase.rpc("fn_deal_set_lease_terms", {
       p_deal_id: dealId,
@@ -7504,6 +8002,8 @@ class SupabaseDataService implements DataService {
       if (error.message?.includes("escrow_stage_locked")) throw new Error("التوزيع متاح فقط بعد توليد العقد");
       if (error.message?.includes("escrow_no_amount")) throw new Error("لا يوجد مبلغ عرض للصفقة");
       if (error.message?.includes("escrow_wrong_role")) throw new Error("البائع (أو مدير المنصة) فقط يفتح توزيع الضمان");
+      if (error.message?.includes("payout_verifier_creator_separation")) throw new Error("من وثّق أموال هذه الصفقة لا ينشئ توزيع صرفها — يلزم موظف مالي آخر للإنشاء والتنفيذ");
+      if (error.message?.includes("witness_signatures_incomplete")) throw new Error("لا يُصرف المبلغ قبل اكتمال توقيع شاهدين حضرا اجتماع التحقق — أكمل توقيع الشاهدين أولًا ثم أعد المحاولة");
       if (error.message?.includes("escrow_no_agreement")) throw new Error("لا عقد إدراج حصري لهذا الإعلان");
       if (error.message?.includes("duplicate") || error.message?.includes("unique")) {
         throw new Error("توزيع هذه الصفقة سبق تسجيله (لا توزيع مرتين)");
@@ -7523,17 +8023,20 @@ class SupabaseDataService implements DataService {
     return (data ?? []).map(rowToEscrowPayoutReceipt);
   }
 
-  async markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null): Promise<void> {
+  async markPayoutSent(dealId: string, payee: PayoutPayee, proofPath: string, note?: string | null, transfer?: PayoutTransferConfirmation): Promise<void> {
     const { error } = await supabase.rpc("fn_payout_mark_sent", {
       p_deal_id: dealId,
       p_payee: payee,
       p_proof_path: proofPath,
       p_note: note ?? null,
+      p_bank_reference: transfer?.bankReference?.trim() || null,
+      p_amount_confirmed: transfer?.amountConfirmed ?? null,
+      p_currency: transfer?.currency?.trim() || null,
     });
     if (error) throw error;
   }
 
-  async storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, mime = "image/jpeg"): Promise<void> {
+  async storePayoutProof(dealId: string, payee: PayoutPayee, base64: string, note?: string | null, mime = "image/jpeg", transfer?: PayoutTransferConfirmation): Promise<void> {
     const normalized = normalizeUploadMime(mime);
     const isPdf = normalized === "application/pdf";
     const path = `${this.currentUserId}/${dealId}-payout-${payee}-${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
@@ -7544,13 +8047,23 @@ class SupabaseDataService implements DataService {
       .from("transaction-proofs")
       .upload(path, data, { contentType: normalized, upsert: true });
     if (upErr) throw new Error(`payout_proof_upload_failed: ${upErr.message}`);
-    await this.markPayoutSent(dealId, payee, path, note);
+    await this.markPayoutSent(dealId, payee, path, note, transfer);
   }
 
-  async confirmPayoutReceipt(dealId: string, payee: PayoutPayee): Promise<void> {
+  async confirmPayoutReceipt(dealId: string, payee: PayoutPayee, ackText: string): Promise<void> {
     const { error } = await supabase.rpc("fn_payout_confirm_receipt", {
       p_deal_id: dealId,
       p_payee: payee,
+      p_ack_text: ackText,
+    });
+    if (error) throw error;
+  }
+
+  async disputePayoutReceipt(dealId: string, payee: PayoutPayee, reason: string): Promise<void> {
+    const { error } = await supabase.rpc("fn_payout_dispute_receipt", {
+      p_deal_id: dealId,
+      p_payee: payee,
+      p_reason: reason,
     });
     if (error) throw error;
   }
@@ -8455,6 +8968,20 @@ class SupabaseDataService implements DataService {
     return rowToProfile(data);
   }
 
+  async clearTrustOverride(targetUserId: string): Promise<Profile> {
+    const { error } = await supabase.rpc("fn_admin_clear_trust_override", {
+      p_target: targetUserId,
+    });
+    if (error) throw error;
+    const { data, error: readError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", targetUserId)
+      .single();
+    if (readError) throw readError;
+    return rowToProfile(data);
+  }
+
   async setBrokerLicense(targetUserId: string, licensed: boolean): Promise<Profile> {
     const { error } = await supabase.rpc("fn_admin_set_broker", {
       p_target: targetUserId,
@@ -8751,9 +9278,13 @@ class SupabaseDataService implements DataService {
       const res = await fetch(file.uri);
       if (!res.ok) throw new Error(`witness_doc_fetch_failed: ${path}`);
       const blob = await res.blob();
+      // upsert (20261223): إعادة الرفع بنفس المسار القانوني مسموحة خادميًا
+      // للمدير المخوّل ما دام الشاهد invited (سياسة UPDATE)، ففشل جزئي
+      // لا يترك ملفًا عالقًا يمنع الإكمال. التسجيل نفسه يتحقق خادميًا من
+      // وجود الملفين فعلًا (witness_docs_object_required).
       const { error: upErr } = await supabase.storage
         .from("witness-docs")
-        .upload(path, blob, { contentType, upsert: false });
+        .upload(path, blob, { contentType, upsert: true });
       if (upErr) {
         await supabase.storage.from("witness-docs").remove([frontPath, backPath]).catch(() => undefined);
         throw new Error(`witness_doc_upload_failed: ${upErr.message}`);
@@ -9309,7 +9840,7 @@ class SupabaseDataService implements DataService {
   async decideCancellationRequest(requestId: string, outcome: "refund" | "forfeit", note?: string): Promise<void> {
     const { error } = await supabase.rpc("fn_deal_cancel_decide", {
       p_request_id: requestId,
-      p_outcome: outcome,
+      p_outcome: "refund", // سياسة الاسترداد: لا مصادرة أبدًا
       p_note: note ?? null,
     });
     if (error) throw error;
