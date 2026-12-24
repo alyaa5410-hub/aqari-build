@@ -32,6 +32,20 @@ DENYLIST_NEVER = [
 ]
 
 
+def normalize_status(status):
+    """Same canonical rule as qa_lib.normalize_status: bare FAIL from a
+    legacy phase file is FAIL (app) everywhere — summary.json and
+    REPORT.md must never classify the same row differently."""
+    return "FAIL (app)" if status == "FAIL" else status
+
+
+def normalize_counts(counts):
+    out = {}
+    for k, v in (counts or {}).items():
+        out[normalize_status(k)] = out.get(normalize_status(k), 0) + v
+    return out
+
+
 def main():
     files = sorted(BASE.rglob("*.json"))
     phases, rows = [], []
@@ -48,9 +62,12 @@ def main():
             continue
         phases.append({"phase": data.get("phase"), "role": data.get("role"),
                        "pressed": data.get("pressed", 0),
-                       "counts": data.get("counts", {}), "file": str(f)})
+                       "counts": normalize_counts(data.get("counts", {})),
+                       "file": str(f)})
         pressed_total += data.get("pressed", 0)
-        rows.extend(data["rows"])
+        for r in data["rows"]:
+            r = dict(r, status=normalize_status(r["status"]))
+            rows.append(r)
     expected = [p for p in os.environ.get(
         "AQARI_QA_EXPECTED_PHASES", "").split(",") if p]
     seen = {p["phase"] for p in phases}
@@ -62,7 +79,7 @@ def main():
         by_role[r["role"]][r["status"]] += 1
         by_screen[r["screen"]][r["status"]] += 1
     totals = {s: sum(1 for r in rows if r["status"] == s)
-              for s in ("PASS", "FAIL", "FAIL (app)", "FAIL (tool)",
+              for s in ("PASS", "FAIL (app)", "FAIL (tool)",
                         "NOT TESTED")}
     fails = [r for r in rows if r["status"].startswith("FAIL")]
 
@@ -85,7 +102,7 @@ def main():
         f"- كود المصدر: `{COMMIT}`",
         f"- **أزرار ضُغطت فعلًا: {pressed_total}**",
         f"- المجموع: PASS ‏{totals['PASS']} · FAIL (app) "
-        f"‏{totals['FAIL (app)'] + totals['FAIL']} · FAIL (tool) "
+        f"‏{totals['FAIL (app)']} · FAIL (tool) "
         f"‏{totals['FAIL (tool)']} · NOT TESTED ‏{totals['NOT TESTED']}",
         "- FAIL (app) = عطل تطبيق حقيقي؛ FAIL (tool) = خروج الزاحف من "
         "التطبيق/تعذر الرصد، لا يُحسب على التطبيق.",
@@ -100,7 +117,7 @@ def main():
         c = p.get("counts", {})
         lines.append(f"| {p.get('phase')} | {p.get('role')} | "
                      f"{p.get('pressed', 0)} | {c.get('PASS', 0)} | "
-                     f"{c.get('FAIL (app)', 0) + c.get('FAIL', 0)} | "
+                     f"{c.get('FAIL (app)', 0)} | "
                      f"{c.get('FAIL (tool)', 0)} | "
                      f"{c.get('NOT TESTED', 0)} |")
     for m in missing:
@@ -110,14 +127,14 @@ def main():
               "| الدور | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |", "|---|---:|---:|---:|---:|"]
     for role, c in sorted(by_role.items()):
         lines.append(f"| {role} | {c['PASS']} | "
-                     f"{c['FAIL (app)'] + c['FAIL']} | {c['FAIL (tool)']} | "
+                     f"{c['FAIL (app)']} | {c['FAIL (tool)']} | "
                      f"{c['NOT TESTED']} |")
     lines += ["", "## لكل شاشة", "",
               "| الشاشة/المسار | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |",
               "|---|---:|---:|---:|---:|"]
     for screen, c in sorted(by_screen.items()):
         lines.append(f"| {screen} | {c['PASS']} | "
-                     f"{c['FAIL (app)'] + c['FAIL']} | {c['FAIL (tool)']} | "
+                     f"{c['FAIL (app)']} | {c['FAIL (tool)']} | "
                      f"{c['NOT TESTED']} |")
     lines += ["", f"## الفشل ({len(fails)}) — لقطات مرفقة في artifacts", ""]
     if not fails:

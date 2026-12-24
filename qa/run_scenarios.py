@@ -600,7 +600,7 @@ def main():
         except Exception as e:  # one journey must not kill the rest
             rec.record(fn.__name__, "journey crashed", "FAIL", repr(e))
     counts = rec.write("scenario-results")
-    return 1 if counts["FAIL"] else 0
+    return 1 if counts["FAIL (app)"] else 0
 
 
 if __name__ == "__main__":

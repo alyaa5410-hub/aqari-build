@@ -468,6 +468,14 @@ def screenshot(out_dir, name):
     return str(local) if local.exists() else ""
 
 
+def normalize_status(status):
+    """Canonical FAIL classification, single source for REPORT.md and
+    summary.json: a bare step FAIL is an app failure (the step ran and
+    its expected outcome was not observed); tool/inconclusive failures
+    must be recorded explicitly as FAIL (tool) at the call site."""
+    return "FAIL (app)" if status == "FAIL" else status
+
+
 class Recorder:
     """Collects step rows; writes CSV + JSON. pressed = actual taps done."""
 
@@ -480,6 +488,7 @@ class Recorder:
         self._seq = 0
 
     def record(self, screen, step, status, note="", shot=False):
+        status = normalize_status(status)
         self._seq += 1
         shot_path = ""
         if shot or status.startswith("FAIL"):
@@ -526,7 +535,7 @@ class Recorder:
             w.writerows(self.rows)
         json_path = self.out_dir / f"{stem}.json"
         counts = {s: sum(r["status"] == s for r in self.rows)
-                  for s in ("PASS", "FAIL", "FAIL (app)", "FAIL (tool)",
+                  for s in ("PASS", "FAIL (app)", "FAIL (tool)",
                             "NOT TESTED")}
         json_path.write_text(json.dumps({
             "phase": self.phase, "role": self.role, "environment": ENV_LABEL,
@@ -564,16 +573,34 @@ def ensure_account_setup_confirmed(email, password):
         uid = (session.get("user") or {}).get("id", "")
         if not token or not uid:
             return False
-        patch = json.dumps({"account_type_confirmed": True}).encode()
+        # Complete the whole setup card, not only the flag: suitable
+        # confirmed account type + tagged test WhatsApp (profiles.phone)
+        # per derived role, mirroring confirmAccountType() in the app
+        # (office -> office, lawyer/seeker/staff -> individual).
+        role = ""
+        if email.startswith("qa20261224.") and "@" in email:
+            role = email.split(".", 1)[1].split("@", 1)[0]
+        digits = {"seller": "1", "buyer": "2", "renter": "3",
+                  "lawyer": "4", "office": "5", "admin": "6",
+                  "finance": "7", "support": "8"}
+        fields = {"account_type_confirmed": True}
+        if role in digits:
+            fields["account_type"] = "office" if role == "office" \
+                else "individual"
+            fields["phone"] = "+9990000000" + digits[role]
+        patch = json.dumps(fields).encode()
         req = urllib.request.Request(
             f"{url}/rest/v1/profiles?id=eq.{uid}", data=patch,
             method="PATCH",
             headers={"apikey": anon, "Authorization": f"Bearer {token}",
                      "Content-Type": "application/json",
-                     "Prefer": "return=minimal"})
+                     "Prefer": "return=representation"})
         with urllib.request.urlopen(req, timeout=30) as resp:
-            ok = resp.status in (200, 204)
-        print(f"[qa] account_type_confirmed ensure: {ok}")
+            rows = json.loads(resp.read().decode() or "[]")
+        # return=minimal hid RLS no-row updates; verify the row itself.
+        ok = bool(rows) and all(
+            rows[0].get(k) == v for k, v in fields.items())
+        print(f"[qa] account setup complete ensure: {ok}")
         return ok
     except Exception as e:  # noqa: BLE001 - log reason, UI flow decides
         print(f"[qa] account_type_confirmed ensure failed: {e}")

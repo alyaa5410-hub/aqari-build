@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (APP_READY_RE, PKG, classify_outcome, diagnostic_note,
+                    normalize_status,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, tap_node)
 
@@ -134,6 +135,15 @@ check("ready regex matches onboarding", bool(APP_READY_RE.search("ابدأ ال�
 check("ready regex matches sign-in field",
       bool(APP_READY_RE.search("رقم الجوال أو البريد الإلكتروني")), True)
 check("ready regex rejects splash (no text)", bool(APP_READY_RE.search("")), False)
+
+
+
+# --- canonical FAIL classification (REPORT.md == summary.json) ---
+check("bare FAIL is FAIL (app)", normalize_status("FAIL"), "FAIL (app)")
+check("FAIL (tool) stays tool", normalize_status("FAIL (tool)"),
+      "FAIL (tool)")
+check("FAIL (app) stays app", normalize_status("FAIL (app)"), "FAIL (app)")
+check("PASS unchanged", normalize_status("PASS"), "PASS")
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)
