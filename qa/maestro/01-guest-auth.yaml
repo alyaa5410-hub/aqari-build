@@ -7,6 +7,9 @@ appId: com.aqari.app
     optional: true
 - waitForAnimationToEnd:
     timeout: 15000
+- extendedWaitUntil:
+    visible: "ابدأ الآن|تسجيل الدخول|الرئيسية|رقم الجوال أو البريد الإلكتروني"
+    timeout: 180000
 - takeScreenshot: 01-onboarding
 - tapOn:
     text: "ابدأ الآن"

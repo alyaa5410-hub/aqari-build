@@ -60,6 +60,32 @@ fresh_app() {
   adb reverse tcp:8081 tcp:8081 || true
   python3 qa/qa_lib.py dismiss-dialogs || true
 }
+warm_app() {
+  # qa-parallel #4: role/scenario/guest Maestro all died on splash —
+  # first launch must bundle JS from Metro (~42s, cache empty) and
+  # fixed sleeps expired before any Aqari text existed. Mock shards
+  # survived only because they pre-launch + sleep 45s. Pre-launch
+  # every shard and OBSERVE readiness (dismissing ANR dialogs while
+  # polling) so Metro cache is warm before Maestro clearState.
+  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
+  python3 qa/qa_lib.py wait-ready 180 || \
+    echo "warm_app: app not ready in 180s (continuing; flow will judge)"
+  python3 qa/qa_lib.py dismiss-dialogs || true
+}
+run_maestro() { # $1=logfile, rest: maestro args; retry once on failure
+  local log="$1"; shift
+  maestro "$@" > "$log" 2>&1
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "maestro failed rc=$rc; dismissing ANR dialogs and retrying once" \
+      | tee -a "$log"
+    python3 qa/qa_lib.py dismiss-dialogs || true
+    warm_app
+    maestro "$@" >> "$log" 2>&1
+    rc=$?
+  fi
+  return "$rc"
+}
 
 adb wait-for-device
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -72,16 +98,16 @@ export PATH="$HOME/.maestro/bin:$PATH"
 
 case "$SHARD" in
   guest-1|guest-2|guest-3|guest-4)
-    backend_metro || exit 1; fresh_app
+    backend_metro || exit 1; fresh_app; warm_app
     PART="${SHARD##*-}"
     if [ "$SHARD" = "guest-1" ]; then
       mkdir -p "$OUT/guest-maestro"
-      maestro test qa/maestro/01-guest-auth.yaml --format junit \
-        --output "$OUT/guest-maestro/junit.xml" > "$OUT/guest-maestro.log" 2>&1
+      run_maestro "$OUT/guest-maestro.log" test qa/maestro/01-guest-auth.yaml \
+        --format junit --output "$OUT/guest-maestro/junit.xml"
       echo "guest maestro exit=$?" | tee "$OUT/guest-maestro-exit.txt"
     elif [ "$SHARD" = "guest-2" ]; then
-      maestro test qa/maestro/04-guest-screens.yaml --format junit \
-        --output "$OUT/guest-screens-junit.xml" > "$OUT/guest-screens.log" 2>&1
+      run_maestro "$OUT/guest-screens.log" test qa/maestro/04-guest-screens.yaml \
+        --format junit --output "$OUT/guest-screens-junit.xml"
       echo "guest screens exit=$?" | tee "$OUT/guest-screens-exit.txt"
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
@@ -91,20 +117,17 @@ case "$SHARD" in
     echo "guest crawler $SHARD exit=$?" | tee "$OUT/guest-crawler-exit.txt"
     ;;
   google)
-    backend_metro || exit 1; fresh_app
+    backend_metro || exit 1; fresh_app; warm_app
     python3 qa/check_google_picker.py > "$OUT/google-picker.log" 2>&1
     echo "google picker exit=$?" | tee "$OUT/google-picker-exit.txt"
     ;;
   mock-1|mock-2|mock-3|mock-4|mock-5|mock-6)
     start_metro mock EXPO_PUBLIC_SUPABASE_URL= \
       EXPO_PUBLIC_SUPABASE_ANON_KEY= EXPO_PUBLIC_ALLOW_MOCK_DATA=true || exit 1
-    fresh_app
-    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
-    sleep 45
-    python3 qa/qa_lib.py dismiss-dialogs || true
-    maestro test qa/maestro/03-main-screens.yaml --format junit \
-      --output "$OUT/maestro-mock-main-junit.xml" \
-      > "$OUT/maestro-mock-main.log" 2>&1
+    fresh_app; warm_app
+    run_maestro "$OUT/maestro-mock-main.log" test \
+      qa/maestro/03-main-screens.yaml --format junit \
+      --output "$OUT/maestro-mock-main-junit.xml"
     echo "mock main maestro exit=$?" | tee "$OUT/maestro-mock-main-exit.txt"
     python3 qa/qa_lib.py dismiss-dialogs || true
     AQARI_QA_TAG="$SHARD" AQARI_QA_ROLE=buyer AQARI_QA_ROUTE_PART="${SHARD##*-}/6" python3 qa/run_route_crawler.py \
@@ -112,7 +135,7 @@ case "$SHARD" in
     echo "mock crawler exit=$?" | tee "$OUT/route-crawler-mock-exit.txt"
     ;;
   scenarios-a|scenarios-b|scenarios-c|scenarios-d|scenarios-e|scenarios-f|scenarios-g|scenarios-h|scenarios-i)
-    backend_metro || exit 1; fresh_app
+    backend_metro || exit 1; fresh_app; warm_app
     if [ "${QA_RUN_SCENARIOS:-true}" = "true" ]; then
       QA_SCENARIO_PART="${SHARD##*-}" python3 qa/run_scenarios.py > "$OUT/scenarios-$SHARD.log" 2>&1
       echo "scenarios exit=$?" | tee "$OUT/scenarios-exit.txt"
@@ -146,10 +169,11 @@ case "$SHARD" in
         stop_metro; exit 0
       fi
     fi
-    fresh_app
-    maestro test -e QA_EMAIL="$EMAIL" -e QA_PASSWORD="$PASS" \
-      -e QA_ROLE="$ROLE" qa/maestro/02-role-signin.yaml --format junit \
-      --output "$OUT/maestro-$ROLE-junit.xml" > "$OUT/maestro-$ROLE.log" 2>&1
+    fresh_app; warm_app
+    run_maestro "$OUT/maestro-$ROLE.log" test -e QA_EMAIL="$EMAIL" \
+      -e QA_PASSWORD="$PASS" -e QA_ROLE="$ROLE" \
+      qa/maestro/02-role-signin.yaml --format junit \
+      --output "$OUT/maestro-$ROLE-junit.xml"
     MEXIT=$?
     echo "maestro $ROLE exit=$MEXIT" | tee "$OUT/maestro-$ROLE-exit.txt"
     if [ "$MEXIT" -ne 0 ]; then
@@ -158,9 +182,9 @@ case "$SHARD" in
       stop_metro; exit 0
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
-    maestro test qa/maestro/03-main-screens.yaml --format junit \
-      --output "$OUT/maestro-$ROLE-main-junit.xml" \
-      > "$OUT/maestro-$ROLE-main.log" 2>&1
+    run_maestro "$OUT/maestro-$ROLE-main.log" test \
+      qa/maestro/03-main-screens.yaml --format junit \
+      --output "$OUT/maestro-$ROLE-main-junit.xml"
     echo "main maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-main-exit.txt"
     AQARI_QA_TAG="$TAG" AQARI_QA_ROLE="$ROLE" AQARI_QA_ROUTE_PART="$PART/5" \
       python3 qa/run_route_crawler.py > "$OUT/route-crawler-$ROLE.log" 2>&1

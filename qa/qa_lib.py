@@ -176,10 +176,52 @@ def launch(wait=20):
     time.sleep(wait)
 
 
-def clear_and_launch(wait=25):
+# Run qa-parallel #4 root cause: every role shard and every scenario
+# sign-in failed at the identifier field, and guest Maestro failed the
+# same way, while mock shards (which pre-launch the app and sleep 45s)
+# and the later guest crawler pressed fine. The app was still on the
+# splash screen: first launch on a fresh emulator must download and
+# bundle the JS from Metro ("Android Bundled 41833ms" in the shard
+# metro log, cache empty), so fixed 20-25s sleeps expired before any
+# Aqari text existed. Readiness must be observed, not slept.
+APP_READY_RE = re.compile(
+    r"ابدأ الآن|تخطي|تسجيل الدخول|رقم الجوال أو البريد الإلكتروني|"
+    r"الرئيسية|المتابعة عبر جوجل")
+
+
+def wait_until_app_ready(timeout=180):
+    """Poll until Aqari UI text is actually visible (splash gone).
+
+    Dismisses system ANR dialogs on every round (hierarchy() does).
+    Returns True when ready; prints elapsed + visible texts either way
+    so a stuck splash is diagnosable from the shard log."""
+    start = time.time()
+    deadline = start + timeout
+    last_texts = []
+    while time.time() < deadline:
+        try:
+            nodes = hierarchy()
+        except Exception:
+            nodes = []
+        last_texts = [label_of(n) for n in nodes
+                      if n.get("package") == PKG
+                      and label_of(n) != "(unlabeled)"]
+        if any(APP_READY_RE.search(t) for t in last_texts):
+            print(f"[qa] app ready in {time.time() - start:.0f}s "
+                  f"texts={last_texts[:8]}")
+            return True
+        time.sleep(3)
+    print(f"[qa] app NOT ready after {timeout}s "
+          f"texts={last_texts[:8]} (splash/bundle stuck?)")
+    return False
+
+
+def clear_and_launch(wait=None):
     shell("pm", "clear", PKG, timeout=60)
     run("reverse", "tcp:8081", "tcp:8081", timeout=30)
-    launch(wait)
+    shell("monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER",
+          "1", timeout=60)
+    return wait_until_app_ready(timeout=wait or 180)
 
 
 def deeplink(route, wait=7):
@@ -494,18 +536,90 @@ class Recorder:
         return counts
 
 
-def sign_in(email, password, wait_home=35):
-    """Fresh sign-in via UI. Returns True iff home tab label appears."""
-    clear_and_launch()
-    tap_text(r"^ابدأ الآن$", wait=6)  # onboarding, first launch only
-    if not fill_field(r"رقم الجوال أو البريد الإلكتروني", email, scrolls=0):
+def ensure_account_setup_confirmed(email, password):
+    """Staging tagged accounts only: mark own profile setup confirmed.
+
+    _layout.tsx redirects a signed-in user whose profiles row has
+    account_type_confirmed != true to /account-setup instead of home,
+    so a derived account created server-side can pass Auth yet never
+    reach الرئيسية. confirmAccountType() in the app sets exactly this
+    flag from the client; do the same with the account's own session.
+    Best-effort and staging-guarded; never prints credential values."""
+    if os.environ.get("QA_ENV_NAME", "") != "staging":
         return False
-    if not fill_field(r"^كلمة المرور$", password, scrolls=0):
+    url = os.environ.get("QA_SUPABASE_URL", "").rstrip("/")
+    anon = os.environ.get("QA_SUPABASE_ANON_KEY", "")
+    if not url or not anon:
         return False
-    back(wait=2)  # hide keyboard
-    if not tap_text(r"^تسجيل الدخول$", wait=8):
+    import urllib.request
+    try:
+        body = json.dumps({"email": email, "password": password}).encode()
+        req = urllib.request.Request(
+            f"{url}/auth/v1/token?grant_type=password", data=body,
+            method="POST",
+            headers={"apikey": anon, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            session = json.loads(resp.read().decode())
+        token = session.get("access_token", "")
+        uid = (session.get("user") or {}).get("id", "")
+        if not token or not uid:
+            return False
+        patch = json.dumps({"account_type_confirmed": True}).encode()
+        req = urllib.request.Request(
+            f"{url}/rest/v1/profiles?id=eq.{uid}", data=patch,
+            method="PATCH",
+            headers={"apikey": anon, "Authorization": f"Bearer {token}",
+                     "Content-Type": "application/json",
+                     "Prefer": "return=minimal"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            ok = resp.status in (200, 204)
+        print(f"[qa] account_type_confirmed ensure: {ok}")
+        return ok
+    except Exception as e:  # noqa: BLE001 - log reason, UI flow decides
+        print(f"[qa] account_type_confirmed ensure failed: {e}")
         return False
-    return wait_for(r"^الرئيسية$", timeout=wait_home)
+
+
+def sign_in(email, password, wait_home=60):
+    """Fresh sign-in via UI. Returns True iff home tab label appears.
+
+    Two attempts: cold Metro bundle + ANR dialogs made single fixed-
+    sleep attempts fail on splash in qa-parallel #4 (all 8 roles and
+    all scenario sign-ins), so readiness is observed and the whole
+    flow retries once after dismissing system dialogs."""
+    ensure_account_setup_confirmed(email, password)
+    for attempt in (1, 2):
+        clear_and_launch()
+        dismiss_system_dialogs()
+        # Onboarding gate: tap start/skip until the identifier field
+        # is actually visible (deeplink/tap before that goes nowhere).
+        for _ in range(6):
+            if find(r"رقم الجوال أو البريد الإلكتروني"):
+                break
+            if not (tap_text(r"^ابدأ الآن$", wait=3)
+                    or tap_text(r"^تخطي$", wait=3)):
+                break
+            dismiss_system_dialogs()
+        if not wait_for(r"رقم الجوال أو البريد الإلكتروني", timeout=60):
+            print(f"[qa] sign-in attempt {attempt}: identifier field "
+                  f"not visible; {diagnostic_note(hierarchy())}")
+            continue
+        if not fill_field(r"رقم الجوال أو البريد الإلكتروني", email,
+                          scrolls=0):
+            continue
+        if not fill_field(r"^كلمة المرور$", password, scrolls=0):
+            print(f"[qa] sign-in attempt {attempt}: password field "
+                  f"not visible; {diagnostic_note(hierarchy())}")
+            continue
+        back(wait=2)  # hide keyboard
+        dismiss_system_dialogs()
+        if not tap_text(r"^تسجيل الدخول$", wait=8):
+            continue
+        if wait_for(r"^الرئيسية$", timeout=wait_home):
+            return True
+        print(f"[qa] sign-in attempt {attempt}: home not reached; "
+              f"{diagnostic_note(hierarchy())}")
+    return False
 
 
 def role_creds(role):
@@ -525,5 +639,8 @@ if __name__ == "__main__":
     import sys as _sys
     if len(_sys.argv) > 1 and _sys.argv[1] == "dismiss-dialogs":
         print("dismissed:", dismiss_system_dialogs())
+    elif len(_sys.argv) > 1 and _sys.argv[1] == "wait-ready":
+        _timeout = int(_sys.argv[2]) if len(_sys.argv) > 2 else 180
+        _sys.exit(0 if wait_until_app_ready(timeout=_timeout) else 1)
     else:
-        print("usage: qa_lib.py dismiss-dialogs")
+        print("usage: qa_lib.py dismiss-dialogs|wait-ready [seconds]")

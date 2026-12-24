@@ -109,13 +109,15 @@ def main():
     lines += ["", "## لكل دور", "",
               "| الدور | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |", "|---|---:|---:|---:|---:|"]
     for role, c in sorted(by_role.items()):
-        lines.append(f"| {role} | {c['PASS']} | {c['FAIL']} | "
+        lines.append(f"| {role} | {c['PASS']} | "
+                     f"{c['FAIL (app)'] + c['FAIL']} | {c['FAIL (tool)']} | "
                      f"{c['NOT TESTED']} |")
     lines += ["", "## لكل شاشة", "",
               "| الشاشة/المسار | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |",
               "|---|---:|---:|---:|---:|"]
     for screen, c in sorted(by_screen.items()):
-        lines.append(f"| {screen} | {c['PASS']} | {c['FAIL']} | "
+        lines.append(f"| {screen} | {c['PASS']} | "
+                     f"{c['FAIL (app)'] + c['FAIL']} | {c['FAIL (tool)']} | "
                      f"{c['NOT TESTED']} |")
     lines += ["", f"## الفشل ({len(fails)}) — لقطات مرفقة في artifacts", ""]
     if not fails:

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (PKG, classify_outcome, diagnostic_note,
+from qa_lib import (APP_READY_RE, PKG, classify_outcome, diagnostic_note,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, tap_node)
 
@@ -128,6 +128,12 @@ check("Aqari crash text is not system ANR",
       (None, None))
 check("diagnostic note lists packages",
       LAUNCHER in diagnostic_note(anr_nodes), True)
+
+# --- app readiness (qa-parallel #4 splash/bundle root cause) ---
+check("ready regex matches onboarding", bool(APP_READY_RE.search("ابدأ الآن")), True)
+check("ready regex matches sign-in field",
+      bool(APP_READY_RE.search("رقم الجوال أو البريد الإلكتروني")), True)
+check("ready regex rejects splash (no text)", bool(APP_READY_RE.search("")), False)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

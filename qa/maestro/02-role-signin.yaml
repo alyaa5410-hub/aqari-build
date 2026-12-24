@@ -13,6 +13,9 @@ appId: com.aqari.app
     optional: true
 - waitForAnimationToEnd:
     timeout: 20000
+- extendedWaitUntil:
+    visible: "ابدأ الآن|تسجيل الدخول|الرئيسية|رقم الجوال أو البريد الإلكتروني"
+    timeout: 180000
 - takeScreenshot: ${QA_ROLE}-01-launch
 # Onboarding gate: present on first launch only; optional so a returning
 # session does not fail the flow.
@@ -21,6 +24,9 @@ appId: com.aqari.app
     optional: true
 - waitForAnimationToEnd:
     timeout: 10000
+- extendedWaitUntil:
+    visible: "رقم الجوال أو البريد الإلكتروني"
+    timeout: 60000
 - tapOn: "رقم الجوال أو البريد الإلكتروني"
 - inputText: ${QA_EMAIL}
 - tapOn: "كلمة المرور"
@@ -34,6 +40,9 @@ appId: com.aqari.app
 # Post-login proof: the home tab label must be visible. If sign-in failed
 # (wrong password, unconfirmed email, account-setup gate) this fails loudly
 # instead of letting the crawler press guest screens and call it post-login.
+- extendedWaitUntil:
+    visible: "الرئيسية"
+    timeout: 60000
 - assertVisible: "الرئيسية"
 - tapOn: "حسابي"
 - waitForAnimationToEnd:
