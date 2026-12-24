@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Local unit tests for the fixed crawler logic (no device needed).
+
+Simulates Android 15 / debug-build dumpsys shapes that made run #1 return
+foreground "unknown" after every tap, plus re-location, containment and
+app-vs-tool classification. Run: python3 qa/test_qa_lib.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from qa_lib import (PKG, classify_outcome, node_identity, parse_foreground,
+                    relocate, tap_node)
+
+FAILURES = []
+
+
+def check(name, got, want):
+    ok = got == want
+    print(f"{'PASS' if ok else 'FAIL'} {name}: got={got!r} want={want!r}")
+    if not ok:
+        FAILURES.append(name)
+
+
+# --- foreground parsing: shapes seen across Android versions/builds ---
+check("activity topResumedActivity",
+      parse_foreground("    topResumedActivity=ActivityRecord{9f3a u0 "
+                       "com.aqari.app/.MainActivity t12}"), PKG)
+check("activity mResumedActivity colon",
+      parse_foreground("  mResumedActivity: ActivityRecord{abc u0 "
+                       "com.aqari.app/com.aqari.app.MainActivity}"), PKG)
+check("window mCurrentFocus with activity",
+      parse_foreground("mCurrentFocus=Window{dead u0 "
+                       "com.aqari.app/com.aqari.app.MainActivity}"), PKG)
+check("window mCurrentFocus package only",
+      parse_foreground("mCurrentFocus=Window{dead u0 com.aqari.app}"), PKG)
+check("window mCurrentFocus extra tokens",
+      parse_foreground("mCurrentFocus=Window{dead u0 x1 "
+                       "com.aqari.app/.MainActivity}"), PKG)
+check("mFocusedApp",
+      parse_foreground("mFocusedApp=ActivityRecord{abc u0 "
+                       "com.aqari.app/.MainActivity}"), PKG)
+check("activity top ACTIVITY line",
+      parse_foreground("  ACTIVITY com.aqari.app/.MainActivity abc pid=1"),
+      PKG)
+check("launcher detected (not unknown)",
+      parse_foreground("topResumedActivity=ActivityRecord{a u0 "
+                       "com.google.android.apps.nexuslauncher/.NexusLauncher}"),
+      "com.google.android.apps.nexuslauncher")
+check("chrome detected",
+      parse_foreground("mCurrentFocus=Window{a u0 com.android.chrome/"
+                       "com.google.android.apps.chrome.Main}"),
+      "com.android.chrome")
+check("null focus is unknown",
+      parse_foreground("mCurrentFocus=null"), "unknown")
+check("empty is unknown", parse_foreground("", None), "unknown")
+check("activity wins over stale window",
+      parse_foreground(
+          "topResumedActivity=ActivityRecord{a u0 com.aqari.app/.Main}",
+          "mCurrentFocus=Window{b u0 com.android.chrome/.Main}"), PKG)
+
+# --- node identity / re-location / containment ---
+def node(text="", desc="", pkg=PKG, rid="", cls="android.widget.Button",
+         x=100, y=200):
+    return {"text": text, "desc": desc, "package": pkg, "resource_id": rid,
+            "class": cls, "clickable": True, "enabled": True,
+            "x": x, "y": y, "bounds": "", "w": 80, "h": 40}
+
+
+target = node(text="بحث", rid="search-btn")
+check("relocate exact identity",
+      relocate(target, [node(text="بحث", rid="search-btn")])["text"], "بحث")
+check("relocate by resource-id after move",
+      relocate(target, [node(text="بحث", rid="search-btn", x=500, y=900)])
+      ["x"], 500)
+check("relocate by label nearest",
+      relocate(node(text="التالي"),
+               [node(text="التالي", y=300), node(text="التالي", y=900)])
+      ["y"], 300)
+check("relocate unlabeled by class+bounds",
+      relocate(node(), [node(x=110, y=210)])["x"], 110)
+check("foreign package never relocated",
+      relocate(target, [node(text="بحث", rid="search-btn",
+                             pkg="com.google.android.apps.nexuslauncher")]),
+      None)
+check("missing label is None (tool fail, not stale tap)",
+      relocate(node(text="غير موجود"), [node(text="بحث")]), None)
+check("identity differs by package",
+      node_identity(node(pkg=PKG)) == node_identity(node(pkg="x.y")), False)
+try:
+    tap_node(node(pkg="com.android.chrome"))
+    check("tap_node refuses foreign package", "tapped", "refused")
+except ValueError:
+    check("tap_node refuses foreign package", "refused", "refused")
+
+# --- app vs tool classification ---
+check("crash = FAIL (app)",
+      classify_outcome(False, "unknown")[0], "FAIL (app)")
+check("crash dialog = FAIL (app)",
+      classify_outcome(True, PKG, ["Aqari has stopped"])[0], "FAIL (app)")
+check("error screen = FAIL (app)",
+      classify_outcome(True, PKG, ["حدث خطأ غير متوقع"])[0], "FAIL (app)")
+check("no response = FAIL (app)",
+      classify_outcome(True, PKG, [], signature_changed=False)[0],
+      "FAIL (app)")
+check("unknown foreground = FAIL (tool)",
+      classify_outcome(True, "unknown")[0], "FAIL (tool)")
+check("launcher exit = FAIL (tool)",
+      classify_outcome(True, "com.google.android.apps.nexuslauncher")[0],
+      "FAIL (tool)")
+check("healthy tap = PASS",
+      classify_outcome(True, PKG, ["الرئيسية"])[0], "PASS")
+
+print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
+sys.exit(1 if FAILURES else 0)

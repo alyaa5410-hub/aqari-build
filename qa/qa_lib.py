@@ -60,10 +60,104 @@ def app_alive():
     return bool(shell("pidof", PKG, timeout=30).stdout.strip())
 
 
-def foreground_pkg():
-    r = shell("dumpsys", "window", "windows", timeout=60)
-    m = re.search(r"mCurrentFocus=Window\{[^ ]+ [^ ]+ ([^}/ ]+)", r.stdout)
-    return m.group(1) if m else "unknown"
+_PKG_RE = r"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)"
+
+def parse_foreground(*texts):
+    """Pure parser for dumpsys output (unit-tested, no device needed).
+
+    Run #1 returned "unknown" after every tap: the old single regex only
+    matched one exact `mCurrentFocus=Window{hash u0 pkg/activity}` shape.
+    Android 15 / debug builds vary (mCurrentFocus=null during transitions,
+    extra tokens, package without activity). Try, in reliability order:
+    activity-manager resumed activity, window focus, activity top.
+    """
+    for text in texts:
+        if not text:
+            continue
+        for pat in (
+            r"topResumedActivity=ActivityRecord\{[^}]*?\s" + _PKG_RE + r"/",
+            r"mResumedActivity:?\s*ActivityRecord\{[^}]*?\s" + _PKG_RE + r"/",
+            r"ResumedActivity:?\s*ActivityRecord\{[^}]*?\s" + _PKG_RE + r"/",
+            r"mFocusedApp=ActivityRecord\{[^}]*?\s" + _PKG_RE + r"/",
+            r"mCurrentFocus=Window\{[^}]*?\s" + _PKG_RE + r"(?:/|\})",
+            r"^\s*ACTIVITY\s+" + _PKG_RE + r"/",
+        ):
+            m = re.search(pat, text, re.M)
+            if m:
+                return m.group(1)
+    return "unknown"
+
+def foreground_pkg(retries=3):
+    """Foreground package via activity manager first (most reliable),
+    window focus second; grep on-device to keep output small. Retries
+    because focus is legitimately null mid-transition."""
+    for attempt in range(retries):
+        texts = []
+        for cmd in (
+            "dumpsys activity activities | grep -E "
+            "'topResumedActivity|mResumedActivity|ResumedActivity'",
+            "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'",
+            "dumpsys activity top | grep -E '^  ACTIVITY'",
+        ):
+            try:
+                texts.append(shell(cmd, timeout=60).stdout)
+            except Exception:
+                texts.append("")
+            pkg = parse_foreground(texts[-1])
+            if pkg != "unknown":
+                return pkg
+        if attempt < retries - 1:
+            time.sleep(2)
+    return "unknown"
+
+def ensure_in_app(route=None, wait=25):
+    """Guarantee Aqari is foreground before any tap. Returns
+    (ok, foreground_before). Relaunches (deeplink if given) when outside;
+    caller records the exit as FAIL (tool), never taps outside the app."""
+    fg = foreground_pkg()
+    if fg == PKG and app_alive():
+        return True, fg
+    if route:
+        deeplink(route, wait=8)
+    else:
+        launch(wait=10)
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        if foreground_pkg(retries=1) == PKG and app_alive():
+            return True, fg
+        time.sleep(2)
+    return False, fg
+
+CRASH_RE = re.compile(
+    r"has stopped|keeps stopping|توقف التطبيق|توقّف|إغلاق التطبيق", re.I)
+ERROR_RE = re.compile(
+    r"حدث خطأ غير متوقع|Something went wrong|Render Error|"
+    r"Unable to load script|Invariant Violation", re.I)
+
+def classify_outcome(alive, fg, texts=(), signature_changed=True):
+    """(status, note): distinguish real app failure from tool failure.
+    FAIL (app): process dead, crash dialog, error screen, no response.
+    FAIL (tool): foreground unknown/external — crawler left the app or
+    could not observe; never blamed on the app, never tapped outside."""
+    joined = " | ".join(texts)
+    if not alive:
+        return "FAIL (app)", f"app process dead after tap, foreground={fg}"
+    if CRASH_RE.search(joined):
+        return "FAIL (app)", "crash dialog visible after tap"
+    if fg == "unknown":
+        return "FAIL (tool)", "foreground unknown after retries (tool)"
+    if fg != PKG:
+        return "FAIL (tool)", f"crawler exited app: foreground={fg} (tool)"
+    if ERROR_RE.search(joined):
+        return "FAIL (app)", "error screen visible after tap"
+    if not signature_changed:
+        return "FAIL (app)", "no observable screen change after tap"
+    return "PASS", "alive, foreground=com.aqari.app, screen responded"
+
+def screen_signature(nodes):
+    return frozenset(
+        (n.get("package", ""), n["text"], n["desc"], n.get("resource_id", ""))
+        for n in nodes if n.get("package") in (PKG, ""))
 
 
 def launch(wait=20):
@@ -113,6 +207,8 @@ def hierarchy():
             "text": (n.attrib.get("text") or "").strip(),
             "desc": (n.attrib.get("content-desc") or "").strip(),
             "class": n.attrib.get("class", ""),
+            "package": n.attrib.get("package", ""),
+            "resource_id": n.attrib.get("resource-id", ""),
             "clickable": n.attrib.get("clickable") == "true",
             "enabled": n.attrib.get("enabled") == "true",
             "x": (x1 + x2) // 2, "y": (y1 + y2) // 2,
@@ -124,10 +220,50 @@ def hierarchy():
 def label_of(node):
     return node["desc"] or node["text"] or "(unlabeled)"
 
+def node_identity(node):
+    """Stable identity for re-location: package + resource-id + text +
+    desc + class + coarse position. Coordinates alone go stale after
+    scroll/navigation (run #1 tapped launcher icons from stale queue)."""
+    return (node.get("package", ""), node.get("resource_id", ""),
+            node["text"], node["desc"], node["class"],
+            node["x"] // 40, node["y"] // 40)
 
-def find(pattern, nodes=None, clickable_only=False):
+def relocate(node, nodes):
+    """Find the same element in a fresh hierarchy, or None.
+    Exact identity, then resource-id, then exact text/desc nearest to the
+    original position, then unlabeled class+bounds. Only Aqari-package
+    nodes are ever returned (hard containment)."""
+    pool = [n for n in nodes if n.get("package") == PKG
+            and n["clickable"] and n["enabled"]]
+    ident = node_identity(node)
+    for n in pool:
+        if node_identity(n) == ident:
+            return n
+    if node.get("resource_id"):
+        hits = [n for n in pool
+                if n.get("resource_id") == node["resource_id"]]
+        if hits:
+            return min(hits, key=lambda n: abs(n["x"] - node["x"])
+                       + abs(n["y"] - node["y"]))
+    label = label_of(node)
+    if label != "(unlabeled)":
+        hits = [n for n in pool if label_of(n) == label
+                or n["text"] == label or n["desc"] == label]
+        if hits:
+            return min(hits, key=lambda n: abs(n["x"] - node["x"])
+                       + abs(n["y"] - node["y"]))
+        return None
+    hits = [n for n in pool if n["class"] == node["class"]
+            and abs(n["x"] - node["x"]) <= 40
+            and abs(n["y"] - node["y"]) <= 40]
+    return hits[0] if hits else None
+
+
+def find(pattern, nodes=None, clickable_only=False, pkg_only=False):
     rx = re.compile(pattern, re.I)
     for n in (nodes if nodes is not None else hierarchy()):
+        if pkg_only and n.get("package") != PKG:
+            continue
         if clickable_only and not (n["clickable"] and n["enabled"]):
             continue
         if rx.search(n["text"]) or rx.search(n["desc"]):
@@ -141,6 +277,10 @@ def screen_texts(nodes=None):
 
 
 def tap_node(node, wait=4):
+    """Tap only inside Aqari: refuse foreign-package nodes outright."""
+    if node.get("package") not in (PKG, "", None):
+        raise ValueError(f"refusing tap outside {PKG}: "
+                         f"package={node.get('package')}")
     shell("input", "tap", str(node["x"]), str(node["y"]), timeout=30)
     time.sleep(wait)
 
@@ -209,7 +349,7 @@ class Recorder:
     def record(self, screen, step, status, note="", shot=False):
         self._seq += 1
         shot_path = ""
-        if shot or status == "FAIL":
+        if shot or status.startswith("FAIL"):
             slug = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{self.role}-{screen}-{step}")
             shot_path = screenshot(self.shots, f"{self._seq:03d}-{slug}"[:90])
         self.rows.append({
@@ -246,7 +386,8 @@ class Recorder:
             w.writerows(self.rows)
         json_path = self.out_dir / f"{stem}.json"
         counts = {s: sum(r["status"] == s for r in self.rows)
-                  for s in ("PASS", "FAIL", "NOT TESTED")}
+                  for s in ("PASS", "FAIL", "FAIL (app)", "FAIL (tool)",
+                            "NOT TESTED")}
         json_path.write_text(json.dumps({
             "phase": self.phase, "role": self.role, "environment": ENV_LABEL,
             "pressed": self.pressed, "counts": counts, "rows": self.rows,

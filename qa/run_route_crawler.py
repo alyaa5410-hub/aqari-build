@@ -6,9 +6,13 @@ nodes (up to AQARI_QA_SCROLLS swipes), tap every visible enabled clickable
 node once, screenshot on FAIL (+ one seed shot per route), then re-open the
 seed route (Back is unreliable across tabs/drawers/modals).
 
-  PASS       tapped; app alive and foreground is com.aqari.app
-  FAIL       tapped; app died / crash / foreground lost (screenshot kept),
-             or the seed route itself killed the app
+  PASS       tapped inside com.aqari.app; app alive, foreground Aqari,
+             screen responded
+  FAIL (app) tapped; process dead / crash dialog / error screen / no
+             observable response (screenshot kept)
+  FAIL (tool) crawler left the app, foreground unknown, or element not
+             re-locatable; app relaunched, nothing tapped outside.
+             (Run #1 blamed all of these on the app: 454 false FAIL.)
   NOT TESTED denylisted label (qa_lib.DENY), per-route cap overflow, or a
              parameterized route whose tagged id was not provided
 
@@ -26,9 +30,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (BASE, DENY, PKG, Recorder, app_alive, deeplink,
-                    foreground_pkg, hierarchy, label_of, launch, screenshot,
-                    shell, swipe_up, tap_node)
+from qa_lib import (BASE, DENY, PKG, Recorder, app_alive,
+                    classify_outcome, deeplink, ensure_in_app,
+                    foreground_pkg, hierarchy, label_of, launch,
+                    node_identity, relocate, screen_signature, screen_texts,
+                    screenshot, shell, swipe_up, tap_node)
 
 TAG = os.environ.get("AQARI_QA_TAG", "mock")
 ROLE = os.environ.get("AQARI_QA_ROLE", "buyer")
@@ -100,12 +106,14 @@ def routes_for(role):
     return routes, missing
 
 
-def clickable_nodes():
+def clickable_nodes(nodes=None):
     out, seen = [], set()
-    for n in hierarchy():
+    for n in (nodes if nodes is not None else hierarchy()):
+        if n.get("package") != PKG:  # hard containment (run #1 fix)
+            continue
         if not (n["clickable"] and n["enabled"]) or n["w"] < 8 or n["h"] < 8:
             continue
-        key = (label_of(n), n["x"] // 20, n["y"] // 20)
+        key = node_identity(n)
         if key not in seen:
             seen.add(key)
             out.append(n)
@@ -117,7 +125,7 @@ def discover():
     found, seen = [], set()
     for i in range(SCROLLS + 1):
         for n in clickable_nodes():
-            key = label_of(n)
+            key = node_identity(n)
             if key not in seen:
                 seen.add(key)
                 found.append(n)
@@ -139,18 +147,17 @@ def main():
     for route in routes:
         slug = route.replace("/", "-") or "home"
         deeplink(route)
-        if not app_alive():
-            rec.record(route or "(home)", "open route", "FAIL",
-                       "app process dead after deeplink")
-            launch()
+        ok, fg = ensure_in_app(route=route)
+        if not ok:
+            rec.record(route or "(home)", "open route", "FAIL (tool)",
+                       f"app not foreground after deeplink: {fg}")
             continue
         screenshot(OUT / "screenshots", f"{slug}-seed")
         try:
             nodes = discover()
-        except Exception as e:  # hierarchy failure is a FAIL, not a skip
-            rec.record(route or "(home)", "hierarchy", "FAIL", str(e))
+        except Exception as e:
+            rec.record(route or "(home)", "hierarchy", "FAIL (tool)", str(e))
             continue
-        deeplink(route)  # back to top before tapping discovered labels
         tapped = 0
         for node in nodes:
             label = label_of(node)
@@ -162,32 +169,49 @@ def main():
                 rec.record(route or "(home)", f"tap: {label}", "NOT TESTED",
                            f"per-route cap {MAX_PER_ROUTE} reached")
                 continue
-            # Re-locate by label on the fresh seed screen (scroll if needed);
-            # a label that no longer resolves is FAIL, never silently PASS.
-            from qa_lib import tap_text
-            import re as _re
-            if not tap_text("^" + _re.escape(label) + "$", wait=4,
-                            scrolls=SCROLLS):
-                rec.record(route or "(home)", f"tap: {label}", "FAIL",
-                           "label discovered but not re-locatable")
-                deeplink(route)
+            # Reset to seed, then re-locate by stable identity in a fresh
+            # hierarchy (scrolling if needed). Never tap stale coordinates,
+            # never tap outside com.aqari.app.
+            deeplink(route)
+            ok, fg = ensure_in_app(route=route)
+            if not ok:
+                rec.record(route or "(home)", f"tap: {label}",
+                           "FAIL (tool)",
+                           f"could not return to app: foreground={fg}")
                 continue
+            target, before = None, None
+            for attempt in range(SCROLLS + 1):
+                try:
+                    fresh = hierarchy()
+                except Exception:
+                    fresh = []
+                target = relocate(node, fresh)
+                if target is not None:
+                    before = screen_signature(fresh)
+                    break
+                if attempt < SCROLLS:
+                    swipe_up()
+            if target is None:
+                rec.record(route or "(home)", f"tap: {label}",
+                           "FAIL (tool)",
+                           "discovered element not re-locatable")
+                continue
+            tap_node(target, wait=5)
             tapped += 1
             rec.pressed += 1
             alive, fg = app_alive(), foreground_pkg()
-            if alive and fg == PKG:
-                rec.record(route or "(home)", f"tap: {label}", "PASS",
-                           "alive, foreground=com.aqari.app")
-            elif alive:
-                rec.record(route or "(home)", f"tap: {label}", "FAIL",
-                           f"external foreground={fg} after tap")
-            else:
-                rec.record(route or "(home)", f"tap: {label}", "FAIL",
-                           f"app process dead after tap, foreground={fg}")
-                launch()
-            deeplink(route)
+            try:
+                after_nodes = hierarchy() if fg == PKG else []
+            except Exception:
+                after_nodes = []
+            status, note = classify_outcome(
+                alive, fg, screen_texts(after_nodes),
+                signature_changed=screen_signature(after_nodes) != before)
+            rec.record(route or "(home)", f"tap: {label}", status, note)
+            if status == "FAIL (tool)" or not alive:
+                ensure_in_app(route=route)
     counts = rec.write("crawler-results")
-    return 1 if counts["FAIL"] else 0
+    return 1 if counts["FAIL (app)"] or counts["FAIL (tool)"] else 0
 
 
 if __name__ == "__main__":

@@ -62,8 +62,9 @@ def main():
         by_role[r["role"]][r["status"]] += 1
         by_screen[r["screen"]][r["status"]] += 1
     totals = {s: sum(1 for r in rows if r["status"] == s)
-              for s in ("PASS", "FAIL", "NOT TESTED")}
-    fails = [r for r in rows if r["status"] == "FAIL"]
+              for s in ("PASS", "FAIL", "FAIL (app)", "FAIL (tool)",
+                        "NOT TESTED")}
+    fails = [r for r in rows if r["status"].startswith("FAIL")]
 
     summary = {
         "environment": ENV_LABEL, "source_commit": COMMIT,
@@ -83,31 +84,36 @@ def main():
         f"- البيئة: **{ENV_LABEL}**",
         f"- كود المصدر: `{COMMIT}`",
         f"- **أزرار ضُغطت فعلًا: {pressed_total}**",
-        f"- المجموع: PASS ‏{totals['PASS']} · FAIL ‏{totals['FAIL']} · "
-        f"NOT TESTED ‏{totals['NOT TESTED']}",
+        f"- المجموع: PASS ‏{totals['PASS']} · FAIL (app) "
+        f"‏{totals['FAIL (app)'] + totals['FAIL']} · FAIL (tool) "
+        f"‏{totals['FAIL (tool)']} · NOT TESTED ‏{totals['NOT TESTED']}",
+        "- FAIL (app) = عطل تطبيق حقيقي؛ FAIL (tool) = خروج الزاحف من "
+        "التطبيق/تعذر الرصد، لا يُحسب على التطبيق.",
         "- قاعدة الحكم: لا PASS لما لم يُضغط؛ الغائب/الممنوع = NOT TESTED.",
         "",
         "## المراحل",
         "",
-        "| المرحلة | الدور | مضغوط فعلًا | PASS | FAIL | NOT TESTED |",
-        "|---|---|---:|---:|---:|---:|",
+        "| المرحلة | الدور | مضغوط فعلًا | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     for p in phases:
         c = p.get("counts", {})
         lines.append(f"| {p.get('phase')} | {p.get('role')} | "
                      f"{p.get('pressed', 0)} | {c.get('PASS', 0)} | "
-                     f"{c.get('FAIL', 0)} | {c.get('NOT TESTED', 0)} |")
+                     f"{c.get('FAIL (app)', 0) + c.get('FAIL', 0)} | "
+                     f"{c.get('FAIL (tool)', 0)} | "
+                     f"{c.get('NOT TESTED', 0)} |")
     for m in missing:
         lines.append(f"| {m} | — | 0 | 0 | 0 | NOT TESTED (لم تُنتج ملف "
                      "نتائج — أسرار/مرحلة غائبة) |")
     lines += ["", "## لكل دور", "",
-              "| الدور | PASS | FAIL | NOT TESTED |", "|---|---:|---:|---:|"]
+              "| الدور | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |", "|---|---:|---:|---:|---:|"]
     for role, c in sorted(by_role.items()):
         lines.append(f"| {role} | {c['PASS']} | {c['FAIL']} | "
                      f"{c['NOT TESTED']} |")
     lines += ["", "## لكل شاشة", "",
-              "| الشاشة/المسار | PASS | FAIL | NOT TESTED |",
-              "|---|---:|---:|---:|"]
+              "| الشاشة/المسار | PASS | FAIL (app) | FAIL (tool) | NOT TESTED |",
+              "|---|---:|---:|---:|---:|"]
     for screen, c in sorted(by_screen.items()):
         lines.append(f"| {screen} | {c['PASS']} | {c['FAIL']} | "
                      f"{c['NOT TESTED']} |")
@@ -128,7 +134,7 @@ def main():
     print(f"pressed={pressed_total} totals={totals} "
           f"missing_phases={missing}")
     print(BASE / "REPORT.md")
-    return 1 if totals["FAIL"] or missing else 0
+    return 1 if fails or missing else 0
 
 
 if __name__ == "__main__":

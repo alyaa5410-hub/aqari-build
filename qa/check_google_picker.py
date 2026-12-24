@@ -49,7 +49,7 @@ def main():
         if fg not in seen:
             seen.append(fg)
         if fg in BROWSER_PKGS:
-            verdict = ("FAIL", f"browser opened: foreground={fg} "
+            verdict = ("FAIL (app)", f"browser opened: foreground={fg} "
                                f"(Ahmed rule: any browser = FAIL)")
             break
         if fg in GOOGLE_PKGS:
@@ -64,11 +64,14 @@ def main():
     if verdict is None:
         err = find(r"غير متاح|تعذّر|خطأ|unavailable|error")
         if err:
-            verdict = ("FAIL", "error dialog after tap, no picker: "
+            verdict = ("FAIL (app)", "error dialog after tap, no picker: "
                                + (err["text"] or err["desc"]))
+        elif seen == ["unknown"] or "unknown" in seen and PKG not in seen:
+            verdict = ("FAIL (tool)", "foreground unobservable within 25s; "
+                       f"picker verdict inconclusive, seen={seen}")
         else:
-            verdict = ("FAIL", f"no picker and no browser within 25s; "
-                               f"foregrounds seen={seen}")
+            verdict = ("FAIL (app)", "no picker and no browser within 25s; "
+                       f"foregrounds seen={seen}")
     rec.record("auth/sign-in", "google picker (browser=FAIL)", verdict[0],
                verdict[1], shot=True)
     if os.environ.get("QA_GOOGLE_ON_EMULATOR") == "1":
@@ -82,7 +85,7 @@ def main():
     back(wait=3)
     back(wait=3)
     counts = rec.write("google-picker-results")
-    return 1 if counts["FAIL"] else 0
+    return 1 if counts["FAIL (app)"] or counts["FAIL (tool)"] else 0
 
 
 if __name__ == "__main__":
