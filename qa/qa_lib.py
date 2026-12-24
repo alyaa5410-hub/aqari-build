@@ -217,6 +217,20 @@ def hierarchy():
     return out
 
 
+DEV_NODE_RE = re.compile(r"debugger|dev menu|developer menu|expo.*dev|reload|open debugger", re.I)
+def is_dev_node(node):
+    return bool(DEV_NODE_RE.search(node.get("text","")+" "+node.get("desc","")+" "+node.get("resource_id","")))
+
+def wait_signature_change(before, timeout=15):
+    deadline=time.time()+timeout
+    while time.time()<deadline:
+        try: nodes=hierarchy()
+        except Exception: nodes=[]
+        if nodes and screen_signature(nodes)!=before: return nodes
+        time.sleep(1.5)
+    try: return hierarchy()
+    except Exception: return []
+
 def label_of(node):
     return node["desc"] or node["text"] or "(unlabeled)"
 
@@ -331,7 +345,8 @@ def screenshot(out_dir, name):
     remote = "/sdcard/aqari-shot.png"
     shell("screencap", "-p", remote, timeout=60)
     local = out_dir / f"{name}.png"
-    run("pull", remote, str(local), timeout=60)
+    try: run("pull", remote, str(local), timeout=60)
+    except Exception: return ""
     return str(local) if local.exists() else ""
 
 

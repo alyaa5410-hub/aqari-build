@@ -34,7 +34,8 @@ from qa_lib import (BASE, DENY, PKG, Recorder, app_alive,
                     classify_outcome, deeplink, ensure_in_app,
                     foreground_pkg, hierarchy, label_of, launch,
                     node_identity, relocate, screen_signature, screen_texts,
-                    screenshot, shell, swipe_up, tap_node)
+                    screenshot, shell, swipe_up, tap_node, is_dev_node,
+                    wait_signature_change)
 
 TAG = os.environ.get("AQARI_QA_TAG", "mock")
 ROLE = os.environ.get("AQARI_QA_ROLE", "buyer")
@@ -111,6 +112,7 @@ def clickable_nodes(nodes=None):
     for n in (nodes if nodes is not None else hierarchy()):
         if n.get("package") != PKG:  # hard containment (run #1 fix)
             continue
+        if is_dev_node(n): continue
         if not (n["clickable"] and n["enabled"]) or n["w"] < 8 or n["h"] < 8:
             continue
         key = node_identity(n)
@@ -152,7 +154,9 @@ def main():
             rec.record(route or "(home)", "open route", "FAIL (tool)",
                        f"app not foreground after deeplink: {fg}")
             continue
-        screenshot(OUT / "screenshots", f"{slug}-seed")
+        try: screenshot(OUT / "screenshots", f"{slug}-seed")
+        except Exception: pass
+        rec.write("crawler-results")  # incremental: phase file always exists
         try:
             nodes = discover()
         except Exception as e:
@@ -196,23 +200,30 @@ def main():
                            "FAIL (tool)",
                            "discovered element not re-locatable")
                 continue
-            tap_node(target, wait=5)
+            tap_node(target, wait=2)
             tapped += 1
             rec.pressed += 1
             alive, fg = app_alive(), foreground_pkg()
-            try:
-                after_nodes = hierarchy() if fg == PKG else []
-            except Exception:
-                after_nodes = []
+            after_nodes = wait_signature_change(before, timeout=10) if fg == PKG else []
             status, note = classify_outcome(
                 alive, fg, screen_texts(after_nodes),
                 signature_changed=screen_signature(after_nodes) != before)
             rec.record(route or "(home)", f"tap: {label}", status, note)
             if status == "FAIL (tool)" or not alive:
                 ensure_in_app(route=route)
+            rec.write("crawler-results")
     counts = rec.write("crawler-results")
     return 1 if counts["FAIL (app)"] or counts["FAIL (tool)"] else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        try:
+            r=Recorder(phase=f"crawler-{TAG}",role=ROLE,out_dir=OUT)
+            r.record("(phase)","crawler crash","FAIL (tool)",repr(e))
+            r.write("crawler-results")
+        except Exception: pass
+        sys.exit(1)
