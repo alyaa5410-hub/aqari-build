@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (APP_READY_RE, PKG, classify_outcome, diagnostic_note,
-                    normalize_status,
+from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_outcome,
+                    diagnostic_note, normalize_status,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, tap_node)
 
@@ -137,6 +137,16 @@ check("ready regex matches sign-in field",
 check("ready regex rejects splash (no text)", bool(APP_READY_RE.search("")), False)
 
 
+
+# --- adb text argument (qa-parallel #6 root cause) ---
+# Backslash-escaping typed a literal "\" into the sign-in fields
+# (seller\@aqari-qa..., 33-char password), so all role sign-ins failed
+# and the run pressed 0 buttons. @ and ! must pass through unescaped.
+check("email @ unescaped",
+      adb_text_arg("qa20261224.seller@aqari-qa.example.com"),
+      "qa20261224.seller@aqari-qa.example.com")
+check("password ! unescaped", adb_text_arg("Qa1!abc"), "Qa1!abc")
+check("spaces become %s", adb_text_arg("a b"), "a%sb")
 
 # --- canonical FAIL classification (REPORT.md == summary.json) ---
 check("bare FAIL is FAIL (app)", normalize_status("FAIL"), "FAIL (app)")

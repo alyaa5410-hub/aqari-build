@@ -177,9 +177,20 @@ case "$SHARD" in
     MEXIT=$?
     echo "maestro $ROLE exit=$MEXIT" | tee "$OUT/maestro-$ROLE-exit.txt"
     if [ "$MEXIT" -ne 0 ]; then
-      not_tested "$TAG" "$ROLE" \
-        "sign-in flow failed (see maestro-$ROLE.log); crawler not run"
-      stop_metro; exit 0
+      # qa-parallel #6: Maestro sign-in failed for every role and the
+      # crawler never ran (0 presses). Fall back to the qa_lib UI
+      # sign-in (same tagged account) before giving up on the shard.
+      echo "maestro sign-in failed; trying qa_lib sign-in fallback" \
+        | tee -a "$OUT/maestro-$ROLE-exit.txt"
+      if QA_ENV_NAME="$QA_ENV_NAME" python3 qa/qa_lib.py sign-in "$ROLE" \
+          >> "$OUT/maestro-$ROLE.log" 2>&1; then
+        echo "qa_lib sign-in fallback succeeded for $ROLE" \
+          | tee -a "$OUT/maestro-$ROLE-exit.txt"
+      else
+        not_tested "$TAG" "$ROLE" \
+          "sign-in flow failed (see maestro-$ROLE.log); crawler not run"
+        stop_metro; exit 0
+      fi
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
     run_maestro "$OUT/maestro-$ROLE-main.log" test \

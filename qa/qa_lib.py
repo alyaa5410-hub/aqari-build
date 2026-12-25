@@ -443,14 +443,21 @@ def wait_for(pattern, timeout=30, scrolls=0):
     return find(pattern) is not None
 
 
+def adb_text_arg(text):
+    """Argument for `adb shell input text`: spaces become %s, nothing else.
+
+    Do NOT backslash-escape shell-active chars: qa-parallel #6 proved the
+    backslash is typed literally into the field (email arrived as
+    qa20261224.seller\\@aqari-qa.example.com, password 33 chars instead of
+    32), so every role sign-in failed with invalid credentials and the
+    whole run pressed 0 buttons. Unescaped @ and ! typed correctly in
+    qa-parallel #5 (sign-in reached the account-setup gate)."""
+    return text.replace(" ", "%s")
+
+
 def type_text(text):
-    """ASCII/digits only (adb input text limitation); spaces become %s.
-    Derived passwords contain '!' — escape shell-active chars so adb
-    shell does not mangle them (sign-in would fail with wrong password)."""
-    safe = text.replace(" ", "%s")
-    for ch in "@!$&*()<>|;`\\\"'":
-        safe = safe.replace(ch, "\\" + ch)
-    shell("input", "text", safe, timeout=30)
+    """ASCII/digits only (adb input text limitation); spaces become %s."""
+    shell("input", "text", adb_text_arg(text), timeout=30)
     time.sleep(1)
 
 
@@ -684,5 +691,16 @@ if __name__ == "__main__":
     elif len(_sys.argv) > 1 and _sys.argv[1] == "wait-ready":
         _timeout = int(_sys.argv[2]) if len(_sys.argv) > 2 else 180
         _sys.exit(0 if wait_until_app_ready(timeout=_timeout) else 1)
+    elif len(_sys.argv) > 2 and _sys.argv[1] == "sign-in":
+        # Fallback role sign-in when the Maestro flow fails: credentials
+        # come from env/derived staging accounts, never printed.
+        _email, _password = role_creds(_sys.argv[2])
+        if not _email or not _password:
+            print(f"[qa] sign-in fallback: no creds for {_sys.argv[2]}")
+            _sys.exit(1)
+        _ok = sign_in(_email, _password)
+        print(f"[qa] sign-in fallback {_sys.argv[2]}: {_ok}")
+        _sys.exit(0 if _ok else 1)
     else:
-        print("usage: qa_lib.py dismiss-dialogs|wait-ready [seconds]")
+        print("usage: qa_lib.py dismiss-dialogs|wait-ready [seconds]"
+              "|sign-in <role>")
