@@ -20,6 +20,15 @@ import type { Deal, Message } from "./types";
 type Unsubscribe = () => void;
 const NOOP: Unsubscribe = () => {};
 
+// Supabase يعيد القناة نفسها عند تكرار الاسم، وإضافة callback بعد
+// subscribe() ترمي خطأ. اسم فريد لكل اشتراك يمنع التصادم عند إعادة
+// تركيب الشاشة أو اشتراكين متزامنين لنفس المستخدم/المحادثة/الصفقة.
+let channelSeq = 0;
+export function uniqueChannelName(base: string): string {
+  channelSeq += 1;
+  return `${base}:${Date.now().toString(36)}-${channelSeq}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function realtimeAvailable(): boolean {
   return isSupabaseConfigured && Boolean(supabase) && Platform.OS !== "web";
 }
@@ -31,7 +40,7 @@ export function subscribeToConversationMessages(
 ): Unsubscribe {
   if (!realtimeAvailable() || !conversationId) return NOOP;
   const channel = supabase
-    .channel(`chat-messages:${conversationId}`)
+    .channel(uniqueChannelName(`chat-messages:${conversationId}`))
     .on(
       "postgres_changes",
       {
@@ -57,7 +66,7 @@ export function subscribeToConversationMessages(
 export function subscribeToDeal(dealId: string, onDeal: (deal: Deal) => void): Unsubscribe {
   if (!realtimeAvailable() || !dealId) return NOOP;
   const channel = supabase
-    .channel(`deal:${dealId}`)
+    .channel(uniqueChannelName(`deal:${dealId}`))
     .on(
       "postgres_changes",
       { event: "UPDATE", schema: "public", table: "deals", filter: `id=eq.${dealId}` },
@@ -82,7 +91,7 @@ export function subscribeToDeal(dealId: string, onDeal: (deal: Deal) => void): U
 export function subscribeToUserDeals(userId: string, onChange: () => void): Unsubscribe {
   if (!realtimeAvailable() || !userId) return NOOP;
   const channel = supabase
-    .channel(`user-deals:${userId}`)
+    .channel(uniqueChannelName(`user-deals:${userId}`))
     .on(
       "postgres_changes",
       { event: "*", schema: "public", table: "deals", filter: `buyer_id=eq.${userId}` },
@@ -103,7 +112,7 @@ export function subscribeToUserDeals(userId: string, onChange: () => void): Unsu
 export function subscribeToNotifications(userId: string, onChange: () => void): Unsubscribe {
   if (!realtimeAvailable() || !userId) return NOOP;
   const channel = supabase
-    .channel(`user-notifications:${userId}`)
+    .channel(uniqueChannelName(`user-notifications:${userId}`))
     .on(
       "postgres_changes",
       {

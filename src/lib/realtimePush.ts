@@ -57,8 +57,18 @@ const SAFE_ROUTE_PATTERNS: RegExp[] = [
   new RegExp(`^/listing/${SAFE_ID}$`),
   new RegExp(`^/offer/${SAFE_ID}$`),
   new RegExp(`^/contract/${SAFE_ID}$`),
+  new RegExp(`^/office/${SAFE_ID}$`),
+  new RegExp(`^/lawyer/${SAFE_ID}$`),
+  new RegExp(`^/review/${SAFE_ID}$`),
   /^\/notifications$/,
   /^\/deals$/,
+  /^\/support$/,
+  /^\/premium$/,
+  /^\/my-listings$/,
+  /^\/request-property$/,
+  /^\/settings$/,
+  /^\/profile$/,
+  /^\/lawyer\/dashboard$/,
 ];
 
 /**
@@ -70,6 +80,8 @@ export function safeNotificationRoute(link: unknown): string | null {
   if (typeof link !== "string") return null;
   const value = link.trim();
   if (!value.startsWith("/") || value.startsWith("//")) return null;
+  // رابط إدارة بقسم/عنصر معروفين فقط (إشعارات الطلبات).
+  if (/^\/admin\?section=[a-z][a-z-]{0,31}(&item=[A-Za-z0-9][A-Za-z0-9_-]{0,127})?$/.test(value)) return value;
   if (value.includes("\\") || value.includes("?") || value.includes("#")) return null;
   if (value.includes("%") || value.includes("..")) return null;
   return SAFE_ROUTE_PATTERNS.some((re) => re.test(value)) ? value : null;

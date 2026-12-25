@@ -88,8 +88,8 @@ export function isCommissionOwed(
 
 /** قيمة العمولة المستحقة بالدولار، مقرَّبة لأقرب سنت (لتفادي أخطاء الفاصلة العائمة). */
 export function commissionAmount(salePrice: number, commissionPercent: number): number {
-  if (salePrice <= 0) throw new Error("سعر البيع يجب أن يكون أكبر من صفر");
-  if (commissionPercent < 0 || commissionPercent > 100) {
+  if (!Number.isFinite(salePrice) || salePrice <= 0) throw new Error("سعر البيع يجب أن يكون أكبر من صفر");
+  if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 100) {
     throw new Error("نسبة العمولة يجب أن تكون بين 0 و100");
   }
   return Math.round(salePrice * (commissionPercent / 100) * 100) / 100;

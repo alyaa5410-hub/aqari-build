@@ -18,6 +18,7 @@ import { subscribePopup, type LivePopupPayload } from "../lib/popups";
 import { useT } from "../lib/i18n";
 import { colors, spacing, radius, typography } from "../theme/tokens";
 import { formatServerNotification } from "../lib/serverNotificationTemplates";
+import { uniqueChannelName } from "../lib/realtime";
 import type { AppNotification } from "../lib/types";
 
 const POLL_INTERVAL_MS = 10000;
@@ -102,7 +103,7 @@ export function LivePopupHost() {
     if (!uid) return;
 
     const channel = supabase
-      .channel(`live-popup:${uid}`)
+      .channel(uniqueChannelName(`live-popup:${uid}`))
       .on(
         "postgres_changes",
         {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   Pressable,
   ActivityIndicator,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography, radius } from "../src/theme/tokens";
 import { notifyAlert } from "../src/lib/dialogs";
@@ -17,6 +17,7 @@ import { useIsArabic } from "../src/lib/language";
 import type { AppNotification } from "../src/lib/types";
 import { formatServerNotification } from "../src/lib/serverNotificationTemplates";
 import { humanErrorMessage } from "../src/components/humanError";
+import { subscribeToNotifications } from "../src/lib/realtime";
 
 const TYPE_ICONS: Record<AppNotification["type"], keyof typeof Ionicons.glyphMap> = {
   admin: "shield-checkmark-outline",
@@ -64,8 +65,13 @@ export default function NotificationsScreen() {
     }
   };
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useFocusEffect(useCallback(() => { loadRef.current(); }, []));
   useEffect(() => {
-    load();
+    const s = getDataService();
+    if (!s.currentUserId) return;
+    return subscribeToNotifications(s.currentUserId, () => loadRef.current());
   }, []);
 
   const openItem = async (n: AppNotification) => {
@@ -77,7 +83,7 @@ export default function NotificationsScreen() {
         // لا نمنع التنقل إن فشل التمييز.
       }
     }
-    const ALLOWED = ["/chat/", "/deal/", "/listing/", "/office/", "/lawyer/", "/notifications", "/deals", "/my-listings", "/premium", "/admin", "/request-property", "/(tabs)/profile", "/profile", "/contract/", "/review/", "/settings"];
+    const ALLOWED = ["/chat/", "/deal/", "/listing/", "/office/", "/lawyer/", "/notifications", "/deals", "/my-listings", "/premium", "/admin", "/request-property", "/(tabs)/profile", "/profile", "/contract/", "/review/", "/settings", "/support"];
     if (n.link && ALLOWED.some((p) => n.link!.startsWith(p))) {
       router.push(n.link as never);
     }
@@ -155,7 +161,7 @@ export default function NotificationsScreen() {
                 </View>
                 {display.body ? <Text style={styles.bodyText} numberOfLines={3}>{display.body}</Text> : null}
               </View>
-              {item.link && ["/chat/","/deal/","/listing/","/office/","/lawyer/","/notifications","/deals","/my-listings","/premium","/admin","/request-property","/(tabs)/profile","/profile","/contract/","/review/","/settings"].some((p) => item.link!.startsWith(p)) ? (
+              {item.link && ["/chat/","/deal/","/listing/","/office/","/lawyer/","/notifications","/deals","/my-listings","/premium","/admin","/request-property","/(tabs)/profile","/profile","/contract/","/review/","/settings", "/support"].some((p) => item.link!.startsWith(p)) ? (
                 <Ionicons name="chevron-back" size={18} color={colors.onSurfaceVariant} />
               ) : null}
             </Pressable>

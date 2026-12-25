@@ -25,6 +25,7 @@ import {
 
 const STORED_TOKEN_KEY = "aqari.pushToken.v1";
 let handlerInstalled = false;
+const handledPushResponses = new Set<string>();
 
 /** عرض الإشعار أثناء فتح التطبيق (بانر + قائمة + صوت + شارة). */
 export function installPushForegroundHandler(): void {
@@ -124,19 +125,22 @@ export async function unregisterPushToken(): Promise<void> {
 export function addPushResponseListener(onRoute: (route: string) => void): () => void {
   if (Platform.OS === "web") return () => {};
   installPushForegroundHandler();
-  const routeFrom = (data: unknown): string | null => {
-    const url = (data as { url?: unknown } | null)?.url;
+  const routeFrom = (response: Notifications.NotificationResponse): string | null => {
+    const key = `${response.notification.request.identifier}:${response.notification.date}`;
+    if (handledPushResponses.has(key)) return null;
+    handledPushResponses.add(key);
+    const url = (response.notification.request.content.data as { url?: unknown } | null)?.url;
     return safeNotificationRoute(url);
   };
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const route = routeFrom(response.notification.request.content.data);
+    const route = routeFrom(response);
     if (route) onRoute(route);
   });
   // إشعار فتح التطبيق من الإغلاق الكامل.
   Notifications.getLastNotificationResponseAsync()
     .then((response) => {
       if (!response) return;
-      const route = routeFrom(response.notification.request.content.data);
+      const route = routeFrom(response);
       if (route) onRoute(route);
     })
     .catch(() => {});
