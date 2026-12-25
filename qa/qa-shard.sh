@@ -170,23 +170,26 @@ case "$SHARD" in
       fi
     fi
     fresh_app; warm_app
-    run_maestro "$OUT/maestro-$ROLE.log" test -e QA_EMAIL="$EMAIL" \
-      -e QA_PASSWORD="$PASS" -e QA_ROLE="$ROLE" \
-      qa/maestro/02-role-signin.yaml --format junit \
-      --output "$OUT/maestro-$ROLE-junit.xml"
-    MEXIT=$?
-    echo "maestro $ROLE exit=$MEXIT" | tee "$OUT/maestro-$ROLE-exit.txt"
-    if [ "$MEXIT" -ne 0 ]; then
-      # qa-parallel #6: Maestro sign-in failed for every role and the
-      # crawler never ran (0 presses). Fall back to the qa_lib UI
-      # sign-in (same tagged account) before giving up on the shard.
-      echo "maestro sign-in failed; trying qa_lib sign-in fallback" \
-        | tee -a "$OUT/maestro-$ROLE-exit.txt"
-      if QA_ENV_NAME="$QA_ENV_NAME" python3 qa/qa_lib.py sign-in "$ROLE" \
-          >> "$OUT/maestro-$ROLE.log" 2>&1; then
-        echo "qa_lib sign-in fallback succeeded for $ROLE" \
-          | tee -a "$OUT/maestro-$ROLE-exit.txt"
-      else
+    # qa-parallel #7: Maestro sign-in (clearState) deterministically
+    # lands on the account-setup card for already-confirmed accounts
+    # (app gate race; see qa_lib.classify_post_signin) and burns
+    # ~4 min retrying before the qa_lib fallback even starts. Run the
+    # qa_lib sign-in first (it recovers from the card); Maestro stays
+    # as the fallback path, never the only path (#6 lesson).
+    if QA_ENV_NAME="$QA_ENV_NAME" python3 qa/qa_lib.py sign-in "$ROLE" \
+        > "$OUT/maestro-$ROLE.log" 2>&1; then
+      echo "qa_lib sign-in succeeded for $ROLE" \
+        | tee "$OUT/maestro-$ROLE-exit.txt"
+    else
+      echo "qa_lib sign-in failed; trying Maestro sign-in" \
+        | tee "$OUT/maestro-$ROLE-exit.txt"
+      run_maestro "$OUT/maestro-$ROLE.log" test -e QA_EMAIL="$EMAIL" \
+        -e QA_PASSWORD="$PASS" -e QA_ROLE="$ROLE" \
+        qa/maestro/02-role-signin.yaml --format junit \
+        --output "$OUT/maestro-$ROLE-junit.xml"
+      MEXIT=$?
+      echo "maestro $ROLE exit=$MEXIT" | tee -a "$OUT/maestro-$ROLE-exit.txt"
+      if [ "$MEXIT" -ne 0 ]; then
         not_tested "$TAG" "$ROLE" \
           "sign-in flow failed (see maestro-$ROLE.log); crawler not run"
         stop_metro; exit 0

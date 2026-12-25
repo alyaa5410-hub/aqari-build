@@ -186,7 +186,7 @@ def launch(wait=20):
 # Aqari text existed. Readiness must be observed, not slept.
 APP_READY_RE = re.compile(
     r"ابدأ الآن|تخطي|تسجيل الدخول|رقم الجوال أو البريد الإلكتروني|"
-    r"الرئيسية|المتابعة عبر جوجل")
+    r"الرئيسية|المتابعة عبر جوجل|بطاقة بيانات المكتب")
 
 
 def wait_until_app_ready(timeout=180):
@@ -629,6 +629,69 @@ def hide_keyboard():
         back(wait=2)
 
 
+SETUP_CARD_RE = re.compile(r"بطاقة بيانات المكتب / المالك")
+HOME_RE = re.compile(r"^الرئيسية$")
+
+
+def classify_post_signin(texts):
+    """Pure: where did sign-in land? home | setup-card | other.
+
+    qa-parallel #7 root cause (app race, proven by logs + DB): every
+    derived staging profile already had account_type_confirmed=true and
+    a phone (ensure verified the returned row; the setup card even
+    prefilled that phone), yet all 49 shards landed on the setup card
+    and pressed 0 buttons. In app/_layout.tsx checkAccountSetup() sets
+    accountSetupDone=false on a local-cache miss before the DB answer
+    arrives, setupChecked is never reset on sign-in, so the navigation
+    gate replaces to /account-setup immediately; when the DB then says
+    confirmed=true there is no redirect away from the setup screen
+    (only from pre-auth screens). A confirmed user signing in on a
+    fresh device / cleared cache is stuck on the card. That is a real
+    app defect to report to the board/Ahmed -- the QA workaround below
+    only recovers the test session (deeplink/relaunch once the DB
+    check has marked the local cache), it does not fix the app."""
+    texts = [t.strip() for t in texts or []]
+    if any(HOME_RE.search(t) for t in texts):
+        return "home"
+    if any(SETUP_CARD_RE.search(t) for t in texts):
+        return "setup-card"
+    return "other"
+
+
+def relaunch_keep_state(wait=180):
+    """Force-stop + relaunch WITHOUT pm clear: session and the
+    account-setup cache survive, so a confirmed account whose cache
+    was marked by the DB check goes straight home."""
+    shell("am", "force-stop", PKG, timeout=30)
+    time.sleep(2)
+    run("reverse", "tcp:8081", "tcp:8081", timeout=30)
+    shell("monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER",
+          "1", timeout=60)
+    return wait_until_app_ready(timeout=wait)
+
+
+def recover_from_setup_card(wait_home=45):
+    """QA workaround for the _layout setup-gate race (see
+    classify_post_signin): the account is already confirmed in DB, so
+    give the DB check time to mark the local cache, then deeplink home;
+    if still on the card, relaunch keeping state (cache path) and
+    deeplink again. Returns True iff home tab label appears."""
+    print("[qa] setup card shown for an already-confirmed account "
+          "(app gate race, qa-parallel #7); recovering test session")
+    for step in ("deeplink", "relaunch", "deeplink"):
+        time.sleep(6)
+        if step == "deeplink":
+            deeplink("", wait=8)
+        else:
+            relaunch_keep_state()
+        if wait_for(r"^الرئيسية$", timeout=wait_home):
+            print(f"[qa] setup-card recovery via {step}: home reached")
+            return True
+        print(f"[qa] setup-card recovery via {step}: not home yet; "
+              f"{diagnostic_note(hierarchy())}")
+    return False
+
+
 def sign_in(email, password, wait_home=60):
     """Fresh sign-in via UI. Returns True iff home tab label appears.
 
@@ -664,10 +727,23 @@ def sign_in(email, password, wait_home=60):
         dismiss_system_dialogs()
         if not tap_text(r"^تسجيل الدخول$", wait=8):
             continue
-        if wait_for(r"^الرئيسية$", timeout=wait_home):
+        # Poll for home OR the setup card: waiting the full wait_home
+        # on the card (qa-parallel #7, every shard) only burns the
+        # shard budget; the card for a confirmed account is the known
+        # gate race and is recoverable (see classify_post_signin).
+        deadline = time.time() + wait_home
+        landed = "other"
+        while time.time() < deadline:
+            landed = classify_post_signin(screen_texts())
+            if landed != "other":
+                break
+            time.sleep(3)
+        if landed == "home":
             return True
-        print(f"[qa] sign-in attempt {attempt}: home not reached; "
-              f"{diagnostic_note(hierarchy())}")
+        if landed == "setup-card" and recover_from_setup_card():
+            return True
+        print(f"[qa] sign-in attempt {attempt}: home not reached "
+              f"(landed={landed}); {diagnostic_note(hierarchy())}")
     return False
 
 

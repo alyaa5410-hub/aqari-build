@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_outcome,
+                    classify_post_signin,
                     diagnostic_note, normalize_status,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, tap_node)
@@ -154,6 +155,18 @@ check("FAIL (tool) stays tool", normalize_status("FAIL (tool)"),
       "FAIL (tool)")
 check("FAIL (app) stays app", normalize_status("FAIL (app)"), "FAIL (app)")
 check("PASS unchanged", normalize_status("PASS"), "PASS")
+
+# --- post-sign-in landing (qa-parallel #7 setup-gate race) ---
+check("home landing", classify_post_signin(["الرئيسية", "بحث"]), "home")
+check("setup card landing",
+      classify_post_signin(["بطاقة بيانات المكتب / المالك", "+99900000001"]),
+      "setup-card")
+check("sign-in error is other",
+      classify_post_signin(["البريد الإلكتروني أو كلمة المرور غير صحيحة"]),
+      "other")
+check("empty is other", classify_post_signin([]), "other")
+check("ready regex matches setup card",
+      bool(APP_READY_RE.search("بطاقة بيانات المكتب / المالك")), True)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)
