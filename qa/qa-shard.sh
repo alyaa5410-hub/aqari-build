@@ -20,11 +20,11 @@ METRO_PID=""
 start_metro() { # $1=name, rest VAR=value
   local name="$1"; shift
   env "$@" CI=1 EXPO_NO_TELEMETRY=1 \
-    npx expo start --port 8081 --clear > "$OUT/metro-$name.log" 2>&1 &
+    npx expo start --port 8081 > "$OUT/metro-$name.log" 2>&1 &
   METRO_PID=$!
-  for i in $(seq 1 90); do
+  for i in $(seq 1 360); do
     curl -sf http://localhost:8081/status >/dev/null 2>&1 && return 0
-    sleep 2
+    sleep 0.5
   done
   echo "Metro did not come up ($name)"; tail -50 "$OUT/metro-$name.log" || true
   return 1
@@ -93,7 +93,7 @@ for s in window_animation_scale transition_animation_scale animator_duration_sca
 done
 adb install -r aqari-emulator.apk
 adb reverse tcp:8081 tcp:8081 || true
-curl -fsSL "https://get.maestro.mobile.dev" | bash || true
+[ -x "$HOME/.maestro/bin/maestro" ] || curl -fsSL "https://get.maestro.mobile.dev" | bash || true
 export PATH="$HOME/.maestro/bin:$PATH"
 
 case "$SHARD" in

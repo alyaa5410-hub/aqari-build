@@ -210,7 +210,7 @@ def wait_until_app_ready(timeout=180):
             print(f"[qa] app ready in {time.time() - start:.0f}s "
                   f"texts={last_texts[:8]}")
             return True
-        time.sleep(3)
+        time.sleep(1)
     print(f"[qa] app NOT ready after {timeout}s "
           f"texts={last_texts[:8]} (splash/bundle stuck?)")
     return False
@@ -224,7 +224,7 @@ def clear_and_launch(wait=None):
     return wait_until_app_ready(timeout=wait or 180)
 
 
-def deeplink(route, wait=7):
+def deeplink(route, wait=3):
     shell("am", "start", "-a", "android.intent.action.VIEW",
           "-d", f"aqari://{route}", PKG, timeout=60)
     time.sleep(wait)
@@ -345,7 +345,7 @@ def wait_signature_change(before, timeout=15):
         try: nodes=hierarchy()
         except Exception: nodes=[]
         if nodes and screen_signature(nodes)!=before: return nodes
-        time.sleep(1.5)
+        time.sleep(0.5)
     try: return hierarchy()
     except Exception: return []
 
@@ -408,7 +408,7 @@ def screen_texts(nodes=None):
             if label_of(n) != "(unlabeled)"]
 
 
-def tap_node(node, wait=4):
+def tap_node(node, wait=2.5):
     """Tap only inside Aqari: refuse foreign-package nodes outright."""
     if node.get("package") not in (PKG, "", None):
         raise ValueError(f"refusing tap outside {PKG}: "
@@ -417,7 +417,7 @@ def tap_node(node, wait=4):
     time.sleep(wait)
 
 
-def tap_text(pattern, wait=4, scrolls=0):
+def tap_text(pattern, wait=2.5, scrolls=0):
     """Tap first node matching pattern (clickable preferred). True if tapped."""
     for attempt in range(scrolls + 1):
         nodes = hierarchy()
@@ -439,7 +439,7 @@ def wait_for(pattern, timeout=30, scrolls=0):
             swipe_up()
             scrolls -= 1
         else:
-            time.sleep(3)
+            time.sleep(1)
     return find(pattern) is not None
 
 
