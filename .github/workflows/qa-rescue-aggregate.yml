@@ -1,0 +1,115 @@
+name: qa-rescue-aggregate
+
+# إنقاذ نتيجة تشغيل qa-parallel فشل نشرُه (مثل #9): تنزيل artifacts
+# الشظايا من التشغيل الأصلي بنفس المستودع، تجميعها بـmake_report.py،
+# ونشر REPORT.md + summary.json أولًا ثم zip. بلا إعادة تشغيل محاكيات،
+# بلا تعديل تطبيق، staging لا يثبت الإنتاج.
+
+permissions:
+  contents: write
+  actions: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "run id الأصلي (مثل 51715734656 لتشغيل #9)"
+        type: string
+        required: true
+      tag:
+        description: "وسم الإصدار (مثل qa-parallel-9)"
+        type: string
+        required: true
+      environment:
+        description: "بيئة التشغيل الأصلي"
+        type: choice
+        options: [staging, production]
+        default: staging
+      shard_set:
+        description: "مجموعة شظايا التشغيل الأصلي"
+        type: choice
+        options: [roles-scenarios, all]
+        default: roles-scenarios
+      source_commit:
+        description: "commit مصدر التشغيل الأصلي"
+        type: string
+        default: "67122bcc6f831acd2bd00580e39f62ae488b2737"
+
+jobs:
+  rescue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download shard artifacts from original run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p qa-output dl
+          gh run download "${{ inputs.run_id }}" --repo "${GITHUB_REPOSITORY}" --dir dl --pattern "qa-shard-*" || \
+            gh run download "${{ inputs.run_id }}" --repo "${GITHUB_REPOSITORY}" --dir dl
+          echo "downloaded:"; ls dl | head -60; du -sh dl
+          # merge shard dirs into qa-output (same layout aggregate used)
+          for d in dl/qa-shard-*; do
+            [ -d "$d" ] || continue
+            cp -a "$d"/. qa-output/ 2>/dev/null || true
+          done
+          echo "qa-output:"; ls qa-output | head -60; du -sh qa-output
+      - name: Aggregate report
+        env:
+          AQARI_QA_SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          if [ "${{ inputs.environment }}" = "production" ]; then
+            export AQARI_QA_ENV_LABEL="production (إنتاج — حسابات موسومة QA20261224، بلا مال حقيقي)"
+          else
+            export AQARI_QA_ENV_LABEL="staging (تجريبي — لا يثبت الإنتاج)"
+          fi
+          EXPECTED=""
+          if [ "${{ inputs.shard_set }}" = "all" ]; then
+            EXPECTED="google-picker,crawler-web"
+            for i in 1 2 3 4; do EXPECTED="$EXPECTED,crawler-guest-$i"; done
+            for i in 1 2 3 4 5 6; do EXPECTED="$EXPECTED,crawler-mock-$i"; done
+          fi
+          for c in a b c d e f g h i; do EXPECTED="${EXPECTED:+$EXPECTED,}scenarios-$c"; done
+          for R in seller buyer renter lawyer office admin finance support; do
+            for i in 1 2 3 4 5; do EXPECTED="$EXPECTED,crawler-${{ inputs.environment }}-$R-$i"; done
+          done
+          AQARI_QA_BASE="$PWD/qa-output" AQARI_QA_EXPECTED_PHASES="$EXPECTED" python3 qa/make_report.py || true
+          ls -lh qa-output/REPORT.md qa-output/summary.json
+          cat qa-output/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json;d=json.load(open('qa-output/summary.json'));print('PRESSED',d['buttons_actually_pressed']);print('TOTALS',d['totals']);print('MISSING',d['missing_phases'])"
+      - name: Upload aggregate output (backup, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-rescue-${{ inputs.tag }}
+          path: qa-output/
+          retention-days: 30
+          compression-level: 1
+      - name: Publish report as release assets (numbers first, zip second)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG="${{ inputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json --clobber
+          else
+            gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json \
+              --title "Aqari parallel button QA (rescued ${TAG}, ${{ inputs.environment }})" \
+              --notes "Rescued aggregate of run ${{ inputs.run_id }} whose publish step failed; shard artifacts re-aggregated, no emulator rerun. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production." \
+              --target "${GITHUB_SHA}" --latest=false
+          fi
+          echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          zip -1 -r "aqari-${TAG}.zip" qa-output -x "qa-output/_window.xml" >/dev/null
+          ls -lh "aqari-${TAG}.zip"
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "aqari-${TAG}.zip" --clobber; then
+              echo "zip uploaded (attempt $attempt)"; break
+            fi
+            echo "zip upload attempt $attempt failed"
+            [ "$attempt" = 3 ] && { echo "::error::zip upload failed; REPORT+summary are published"; exit 1; }
+            sleep 20
+          done

@@ -211,7 +211,7 @@ jobs:
   shard:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 100
@@ -386,7 +386,7 @@ jobs:
     needs: [build, shard, web]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -413,17 +413,45 @@ jobs:
           done
           AQARI_QA_BASE="$PWD/qa-output" AQARI_QA_EXPECTED_PHASES="$EXPECTED" python3 qa/make_report.py || true
           cat qa-output/REPORT.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload aggregate output (backup, always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-aggregate-${{ github.run_number }}
+          path: qa-output/
+          retention-days: 30
+          compression-level: 1
       - name: Publish report as release assets
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -f qa-output/REPORT.md ] || { echo "no report"; exit 0; }
-          zip -1 -r "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" qa-output -x "qa-output/_window.xml" >/dev/null
+          # qa-parallel #9: publish failed silently (create error was
+          # sent to /dev/null and the fallback upload then failed
+          # because no release existed). Never mask the error again:
+          # verify both files, publish REPORT+summary FIRST so the
+          # numbers exist even if the big zip upload fails, then
+          # upload the zip separately with retries.
+          ls -lh qa-output/REPORT.md qa-output/summary.json || {
+            echo "::error::REPORT.md/summary.json missing after aggregate"
+            ls -la qa-output/ | head -50; exit 1; }
           TAG="qa-parallel-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" \
-            --title "Aqari parallel button QA ${GITHUB_RUN_NUMBER} (${{ inputs.environment }})" \
-            --notes "60 emulator shards + web layer in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
-            --target "${GITHUB_SHA}" --latest=false 2>/dev/null || \
-          gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json --clobber
+          else
+            gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json \
+              --title "Aqari parallel button QA ${GITHUB_RUN_NUMBER} (${{ inputs.environment }})" \
+              --notes "Emulator shards in parallel. Source ${{ inputs.source_commit }}. No real money; denylist NOT TESTED; staging does not prove production; web does not prove device." \
+              --target "${GITHUB_SHA}" --latest=false
+          fi
           echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          zip -1 -r "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" qa-output -x "qa-output/_window.xml" >/dev/null
+          ls -lh "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip"
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "aqari-qa-parallel-${GITHUB_RUN_NUMBER}.zip" --clobber; then
+              echo "zip uploaded (attempt $attempt)"; break
+            fi
+            echo "zip upload attempt $attempt failed"
+            [ "$attempt" = 3 ] && { echo "::error::zip upload failed; REPORT+summary are published"; exit 1; }
+            sleep 20
+          done
