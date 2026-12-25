@@ -1,0 +1,19 @@
+# Role screens after sign-in (any tagged role): tabs + profile entries.
+# Optional taps only; denylisted money/sign/delete actions are never tapped.
+appId: com.aqari.app
+---
+- assertVisible: "الرئيسية"
+- tapOn: "بحث"
+- waitForAnimationToEnd: { timeout: 10000 }
+- takeScreenshot: role-01-search
+- tapOn: "المفضلة"
+- waitForAnimationToEnd: { timeout: 10000 }
+- takeScreenshot: role-02-favorites
+- tapOn: "حسابي"
+- waitForAnimationToEnd: { timeout: 10000 }
+- takeScreenshot: role-03-profile
+- scroll
+- takeScreenshot: role-04-profile-scrolled
+- tapOn: "الرئيسية"
+- waitForAnimationToEnd: { timeout: 10000 }
+- assertVisible: "الرئيسية"

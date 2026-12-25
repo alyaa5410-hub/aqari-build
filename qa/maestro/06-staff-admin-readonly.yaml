@@ -1,0 +1,18 @@
+# Staff/admin read-only walk: open admin if visible, scroll tabs, never
+# approve/pay/block/delete. Optional so non-staff roles do not fail here.
+appId: com.aqari.app
+---
+- assertVisible: "الرئيسية"
+- tapOn:
+    text: "لوحة الإدارة|الإدارة"
+    optional: true
+- waitForAnimationToEnd: { timeout: 15000 }
+- takeScreenshot: staff-01-admin
+- swipe:
+    direction: LEFT
+    duration: 400
+- takeScreenshot: staff-02-admin-tabs
+- scroll
+- takeScreenshot: staff-03-admin-scrolled
+- back
+- waitForAnimationToEnd: { timeout: 10000 }

@@ -200,6 +200,24 @@ case "$SHARD" in
       qa/maestro/03-main-screens.yaml --format junit \
       --output "$OUT/maestro-$ROLE-main-junit.xml"
     echo "main maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-main-exit.txt"
+    # Maestro-first role screens (matrix coverage); Appium fallback only
+    # when APPIUM_FALLBACK=1 and a local/CI Appium server is running.
+    run_maestro "$OUT/maestro-$ROLE-screens.log" test \
+      qa/maestro/05-role-screens.yaml --format junit \
+      --output "$OUT/maestro-$ROLE-screens-junit.xml"
+    echo "role screens maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-screens-exit.txt"
+    case "$ROLE" in admin|finance|support)
+      run_maestro "$OUT/maestro-$ROLE-staff.log" test \
+        qa/maestro/06-staff-admin-readonly.yaml --format junit \
+        --output "$OUT/maestro-$ROLE-staff-junit.xml"
+      echo "staff maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-staff-exit.txt" ;;
+    esac
+    if [ "${APPIUM_FALLBACK:-0}" = "1" ]; then
+      QA_ENV=staging python3 qa/appium/appium_fallback.py \
+        --labels "الرئيسية,بحث,المفضلة,حسابي" --out "$OUT/appium-$ROLE" \
+        > "$OUT/appium-$ROLE.log" 2>&1
+      echo "appium fallback $ROLE exit=$?" | tee "$OUT/appium-$ROLE-exit.txt"
+    fi
     AQARI_QA_TAG="$TAG" AQARI_QA_ROLE="$ROLE" AQARI_QA_ROUTE_PART="$PART/5" \
       python3 qa/run_route_crawler.py > "$OUT/route-crawler-$ROLE.log" 2>&1
     echo "route crawler $ROLE exit=$?" | tee "$OUT/route-crawler-$ROLE-exit.txt"
