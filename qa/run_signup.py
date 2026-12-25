@@ -61,18 +61,58 @@ def fill_nth(index, value, clear=False):
     return False
 
 
+LAST_GOTO_REASON = ""
+
+
 def goto_signup():
+    """Reach sign-up from sign-in by observed waits (no fixed sleeps).
+
+    qa-parallel #10: 21/21 FAIL (tool), stuck on sign-in. Root cause in
+    the app source: the footer is one Text node «ليس لديك حساب؟ إنشاء
+    حساب» with a nested link, so the anchored pattern ^إنشاء حساب$
+    never matched, and the link sits below the fold. Fix: unanchored
+    pattern, scroll until visible, observed wait for the account-type
+    cards, then a deeplink fallback; every failure records its reason.
+    """
+    global LAST_GOTO_REASON
     clear_and_launch()
     dismiss_system_dialogs()
-    for _ in range(6):
+    deadline = time.time() + 90
+    while time.time() < deadline:
         if find(r"رقم الجوال أو البريد الإلكتروني"):
             break
+        if find(r"مالك عقار|باحث عن عقار"):
+            LAST_GOTO_REASON = "already on signup"
+            return True
         if not (tap_text(r"^ابدأ الآن$", wait=3)
                 or tap_text(r"^تخطي$", wait=3)):
-            break
+            time.sleep(2)
         dismiss_system_dialogs()
-    if tap_text(r"^إنشاء حساب$", wait=5, scrolls=2):
-        return wait_for(r"مالك عقار|باحث عن عقار", timeout=30)
+    if not wait_for(r"رقم الجوال أو البريد الإلكتروني", timeout=60):
+        LAST_GOTO_REASON = ("sign-in field never appeared; "
+                            + diagnostic_note(hierarchy(), limit=30))
+        return False
+    hide_keyboard()
+    for attempt in (1, 2):
+        if tap_text(r"إنشاء حساب|Create one", wait=5, scrolls=6):
+            if wait_for(r"مالك عقار|باحث عن عقار|Property Owner|"
+                        r"Property Seeker", timeout=45, scrolls=2):
+                LAST_GOTO_REASON = f"footer link tapped (attempt {attempt})"
+                return True
+            LAST_GOTO_REASON = ("footer link tapped but signup cards "
+                                "never appeared; "
+                                + diagnostic_note(hierarchy(), limit=30))
+        else:
+            LAST_GOTO_REASON = ("«إنشاء حساب» footer link not found after "
+                                "scrolling sign-in; "
+                                + diagnostic_note(hierarchy(), limit=30))
+        swipe_up()
+    # Fallback: direct route, still observed; reason keeps the UI failure.
+    deeplink("auth/sign-up", wait=8)
+    if wait_for(r"مالك عقار|باحث عن عقار", timeout=45, scrolls=2):
+        LAST_GOTO_REASON += " | reached via deeplink fallback"
+        return True
+    LAST_GOTO_REASON += " | deeplink fallback also failed"
     return False
 
 
@@ -96,8 +136,7 @@ def main():
     if not goto_signup():
         for case in CASES:
             rec.record("auth/sign-up", case, "FAIL (tool)",
-                       f"signup screen not reached; "
-                       f"{diagnostic_note(hierarchy())}")
+                       f"signup screen not reached: {LAST_GOTO_REASON}")
         rec.write("signup-results")
         return 0
     rec.pressed += 1

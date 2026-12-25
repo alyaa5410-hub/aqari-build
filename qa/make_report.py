@@ -17,7 +17,19 @@ from pathlib import Path
 BASE = Path(os.environ.get("AQARI_QA_BASE", "qa-output"))
 ENV_LABEL = os.environ.get("AQARI_QA_ENV_LABEL",
                            "staging (تجريبي — لا يثبت الإنتاج)")
-COMMIT = os.environ.get("AQARI_QA_SOURCE_COMMIT", "unknown")
+def resolve_commit(env=None):
+    """Actual run commit wins over the workflow input default.
+    qa-parallel #10 reported source 194f282 (stale workflow default)
+    while the run tree was far newer. GITHUB_SHA is the commit the
+    workflow actually checked out and tested; the input is kept only
+    as the declared Aqari main commit, never as the tested tree."""
+    env = os.environ if env is None else env
+    return (env.get("GITHUB_SHA") or env.get("AQARI_QA_RUN_COMMIT")
+            or env.get("AQARI_QA_SOURCE_COMMIT") or "unknown")
+
+
+COMMIT = resolve_commit()
+MAIN_COMMIT = os.environ.get("AQARI_QA_SOURCE_COMMIT", "unknown")
 
 DENYLIST_NEVER = [
     "دفع / عربون / تأكيد دفع / رفع إيصال (مال حقيقي)",
@@ -32,10 +44,20 @@ DENYLIST_NEVER = [
 ]
 
 
-def normalize_status(status):
+FOREIGN_EXIT_MARKERS = (
+    "refusing tap outside", "crawler exited app", "foreground=com.",
+    "foreground=org.", "media.module", "permissioncontroller",
+)
+
+
+def normalize_status(status, note=""):
     """Same canonical rule as qa_lib.normalize_status: bare FAIL from a
     legacy phase file is FAIL (app) everywhere — summary.json and
-    REPORT.md must never classify the same row differently."""
+    REPORT.md must never classify the same row differently. Leaving
+    com.aqari.app (picker/permission/browser) is FAIL (tool)."""
+    if status in ("FAIL", "FAIL (app)") and any(m in (note or "")
+                                 for m in FOREIGN_EXIT_MARKERS):
+        return "FAIL (tool)"
     return "FAIL (app)" if status == "FAIL" else status
 
 
@@ -66,7 +88,8 @@ def main():
                        "file": str(f)})
         pressed_total += data.get("pressed", 0)
         for r in data["rows"]:
-            r = dict(r, status=normalize_status(r["status"]))
+            r = dict(r, status=normalize_status(r["status"],
+                                                 r.get("note", "")))
             rows.append(r)
     expected = [p for p in os.environ.get(
         "AQARI_QA_EXPECTED_PHASES", "").split(",") if p]
@@ -85,6 +108,7 @@ def main():
 
     summary = {
         "environment": ENV_LABEL, "source_commit": COMMIT,
+        "run_commit": COMMIT, "aqari_main_commit_declared": MAIN_COMMIT,
         "buttons_actually_pressed": pressed_total,
         "totals": totals, "phases": phases, "missing_phases": missing,
         "by_role": {k: dict(v) for k, v in sorted(by_role.items())},
@@ -99,7 +123,8 @@ def main():
         "# عقاري — تقرير اختبار الأزرار الشامل (محاكي أندرويد)",
         "",
         f"- البيئة: **{ENV_LABEL}**",
-        f"- كود المصدر: `{COMMIT}`",
+        f"- كود التشغيل الفعلي (aqari-build): `{COMMIT}`",
+        f"- كود عقاري الرئيسي المعلن عند الإطلاق: `{MAIN_COMMIT}`",
         f"- **أزرار ضُغطت فعلًا: {pressed_total}**",
         f"- المجموع: PASS ‏{totals['PASS']} · FAIL (app) "
         f"‏{totals['FAIL (app)']} · FAIL (tool) "

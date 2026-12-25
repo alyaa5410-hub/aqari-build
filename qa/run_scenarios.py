@@ -40,10 +40,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (BASE, PKG, Recorder, app_alive, back, deeplink, find,
-                    fill_field, foreground_pkg, hierarchy, role_creds,
-                    screen_texts, shell, sign_in, swipe_up, tap_text,
-                    type_text, wait_for)
+from qa_lib import (BASE, PKG, Recorder, app_alive, back,
+                    classify_exception, deeplink, find, fill_field,
+                    foreground_pkg, hide_keyboard, hierarchy, role_creds,
+                    screen_texts, shell, sign_in, swipe_horizontal,
+                    swipe_up, tap_text, type_text, wait_for)
 
 TAG = "QA20261224"
 PART = os.environ.get("QA_SCENARIO_PART", "")
@@ -76,8 +77,10 @@ def publish(rec, title, with_photo):
     screen = "add-listing"
     deeplink("add-listing", wait=10)
     ok = True
+    # Form fields live below the fold; every lookup scrolls (observed),
+    # qa-parallel #9/#10 fill price/city/district never scrolled enough.
     ok &= rec.expect(screen, "publish form opens", r"عنوان الإعلان|حفظ ومتابعة",
-                     timeout=30)
+                     timeout=30, scrolls=4)
     if not ok:
         return False
     for placeholder, value, name in [
@@ -85,14 +88,14 @@ def publish(rec, title, with_photo):
             (r"مثال: 250000", "450000", "price"),
             (r"^الخرطوم$", "Khartoum", "city"),
             (r"^كافوري$", "QATEST", "district")]:
-        if fill_field(placeholder, value):
+        if fill_field(placeholder, value, scrolls=10):
             rec.pressed += 1
             rec.record(screen, f"fill {name}", "PASS")
         else:
             rec.record(screen, f"fill {name}", "FAIL",
                        f"field /{placeholder}/ not found")
             ok = False
-    back(wait=2)
+    hide_keyboard()  # blind BACK can leave the form entirely
     if with_photo:
         ok &= pick_photo(rec)
     else:
@@ -103,13 +106,13 @@ def publish(rec, title, with_photo):
     for pattern, name in [(r"راجعت تنبيه السعر", "price ack checkbox"),
                           (r"عقد الإدراج الحصري|أوافق على عقد|أقرّ بعقد",
                            "exclusive agreement checkbox")]:
-        if tap_text(pattern, wait=3, scrolls=4):
+        if tap_text(pattern, wait=3, scrolls=10):
             rec.pressed += 1
             rec.record(screen, name, "PASS", "tapped")
         else:
             rec.record(screen, name, "FAIL", f"checkbox /{pattern}/ not found")
             ok = False
-    if not tap_text(r"^حفظ ومتابعة$", wait=10, scrolls=4):
+    if not tap_text(r"^حفظ ومتابعة$", wait=10, scrolls=10):
         rec.record(screen, "publish button", "FAIL", "«حفظ ومتابعة» not found")
         return False
     rec.pressed += 1
@@ -141,7 +144,7 @@ def pick_photo(rec):
           "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
           "-d", "file:///sdcard/Pictures/qa-test-image.png", timeout=60)
     time.sleep(3)
-    if not tap_text(r"اختيار صور من المعرض|إضافة صور أخرى", wait=6, scrolls=4):
+    if not tap_text(r"اختيار صور من المعرض|إضافة صور أخرى", wait=6, scrolls=10):
         rec.record(screen, "open photo picker", "FAIL",
                    "«اختيار صور من المعرض» not found")
         return False
@@ -521,22 +524,34 @@ def s9_staff_panels(rec):
         rec.record(route, f"{role} panel opens",
                    "PASS" if app_alive() and foreground_pkg() == PKG
                    else "FAIL", f"foreground={foreground_pkg()}", shot=True)
+        wait_for(r"لوحة الإدارة|المستخدمون|الإعلانات", timeout=30)
         for tab in tabs:
-            found = tap_text(tab, wait=6, scrolls=2)
-            for _ in range(4):  # tab bar scrolls horizontally (RTL)
-                if found:
-                    break
-                shell("input", "swipe", "200", "320", "800", "320",
-                      "300", timeout=30)
-                import time as _t; _t.sleep(2)
-                found = tap_text(tab, wait=6, scrolls=0)
+            # Tab bar is a horizontal ScrollView (admin/index.tsx): try
+            # in place, then swipe the strip both ways (RTL order), with
+            # an observed re-check after every swipe. Vertical scrolls
+            # (the old scrolls=2) never reveal off-strip tabs.
+            found = tap_text(tab, wait=5, scrolls=0)
+            for to_left in (True, False):
+                rounds = 0
+                while not found and rounds < 8:
+                    swipe_horizontal(y=320, to_left=to_left)
+                    found = tap_text(tab, wait=5, scrolls=0)
+                    rounds += 1
             if found:
                 rec.pressed += 1
                 rec.record(route, f"{role} tab {tab}", "PASS",
                            "read-only open; approve/payout/ban not pressed")
+            elif role in ("finance", "support") and find(
+                    r"مخصصة لمديري المنصة|غير مصرح|لا تملك صلاحية|"
+                    r"للمديرين فقط"):
+                rec.record(route, f"{role} tab {tab}", "NOT TESTED",
+                           "role restriction screen shown by design "
+                           "(admin panel is managers-only)")
             else:
-                rec.record(route, f"{role} tab {tab}", "FAIL",
-                           "tab selector not found (role restriction or UI)")
+                rec.record(route, f"{role} tab {tab}", "FAIL (tool)",
+                           "tab not found after horizontal strip scroll "
+                           "both directions (selector/loading, not proven "
+                           "app defect)")
     rec.record("admin", "approve / payout / ban / grant role", "NOT TESTED",
                "denylist: final-approval actions never pressed")
 
@@ -611,7 +626,9 @@ def main():
         try:
             fn(rec)
         except Exception as e:  # one journey must not kill the rest
-            rec.record(fn.__name__, "journey crashed", "FAIL", repr(e))
+            # Foreign surface (media picker/permission) = FAIL (tool).
+            rec.record(fn.__name__, "journey crashed",
+                       classify_exception(e), repr(e))
     counts = rec.write("scenario-results")
     return 1 if counts["FAIL (app)"] else 0
 

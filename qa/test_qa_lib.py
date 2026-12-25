@@ -9,11 +9,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_outcome,
-                    classify_post_signin,
+from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_exception,
+                    classify_outcome, classify_post_signin,
                     diagnostic_note, normalize_status,
                     find_anr_dialog, node_identity, parse_foreground,
-                    relocate, tap_node)
+                    relocate, signature_similarity, tap_node)
 
 FAILURES = []
 
@@ -211,6 +211,36 @@ check("shard summary missing dir is honest NOT TESTED",
       _agg("/nonexistent-qa-output-dir"),
       (0, {"PASS": 0, "FAIL (app)": 0, "FAIL (tool)": 0,
            "NOT TESTED": 1}, 0, 0))
+
+# --- qa-parallel #10 tool fixes ---
+check("media picker exit is FAIL (tool), not app",
+      normalize_status("FAIL", "ValueError('refusing tap outside "
+                       "com.aqari.app: package="
+                       "com.google.android.providers.media.module')"),
+      "FAIL (tool)")
+check("permission controller exit is FAIL (tool)",
+      normalize_status("FAIL", "crawler exited app: "
+                       "foreground=com.google.android.permissioncontroller"),
+      "FAIL (tool)")
+check("plain journey FAIL stays app",
+      normalize_status("FAIL", "expected text not visible"), "FAIL (app)")
+check("classify_exception foreign refusal is tool",
+      classify_exception(ValueError("refusing tap outside com.aqari.app")),
+      "FAIL (tool)")
+check("signature similarity identical", signature_similarity({1,2},{1,2}), 1.0)
+check("signature similarity disjoint", signature_similarity({1},{2}), 0.0)
+check("signature similarity empty", signature_similarity(set(),set()), 1.0)
+check("signature similarity finance-3-like >=0.85",
+      signature_similarity(set(range(26)), set(range(25)) | {99}) >= 0.85,
+      True)
+from make_report import resolve_commit as _rc
+check("report commit prefers actual run SHA over stale input",
+      _rc({"GITHUB_SHA": "abc123",
+           "AQARI_QA_SOURCE_COMMIT": "194f2823b52968ed66c7241d9dc6d7f0f489d5db"}),
+      "abc123")
+check("report commit falls back to input",
+      _rc({"AQARI_QA_SOURCE_COMMIT": "def456"}), "def456")
+check("report commit unknown when absent", _rc({}), "unknown")
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

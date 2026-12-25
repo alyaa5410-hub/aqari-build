@@ -240,6 +240,35 @@ def swipe_up(wait=2):
     time.sleep(wait)
 
 
+def swipe_down(wait=2):
+    shell("input", "swipe", "540", "700", "540", "1800", "400", timeout=30)
+    time.sleep(wait)
+
+
+def swipe_horizontal(y=320, to_left=True, wait=2):
+    """Swipe a horizontal strip (admin tab bar, RTL) at height y.
+    to_left moves content left revealing later tabs in LTR order;
+    callers try both directions (RTL reverses which end is first)."""
+    x1, x2 = (800, 200) if to_left else (200, 800)
+    shell("input", "swipe", str(x1), str(y), str(x2), str(y), "300",
+          timeout=30)
+    time.sleep(wait)
+
+
+def signature_similarity(a, b):
+    """Jaccard similarity of two screen signatures (pure, unit-tested).
+    qa-parallel #10 finance-3: every route deeplink landed on the same
+    home screen and the crawler tapped its 26 nodes on 5 routes (127
+    presses, PASS 0). Near-identical signatures across different routes
+    mean the deeplink did not land -- tool evidence, not app failure."""
+    a, b = set(a or ()), set(b or ())
+    if not a and not b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
 def _dump_hierarchy():
     """Raw UIAutomator dump (may be a system dialog window only)."""
     remote = "/sdcard/aqari-window.xml"
@@ -418,10 +447,14 @@ def tap_node(node, wait=2.5):
 
 
 def tap_text(pattern, wait=2.5, scrolls=0):
-    """Tap first node matching pattern (clickable preferred). True if tapped."""
+    """Tap first Aqari node matching pattern (clickable preferred).
+    Foreign-package nodes are never candidates: qa-parallel #10 a media
+    picker node matched and tap_node's refusal crashed the journey as
+    FAIL (app); an outside-app surface is FAIL (tool), never tapped."""
     for attempt in range(scrolls + 1):
         nodes = hierarchy()
-        node = find(pattern, nodes, clickable_only=True) or find(pattern, nodes)
+        node = (find(pattern, nodes, clickable_only=True, pkg_only=True)
+                or find(pattern, nodes, pkg_only=True))
         if node:
             tap_node(node, wait)
             return True
@@ -461,7 +494,7 @@ def type_text(text):
     time.sleep(1)
 
 
-def fill_field(placeholder_pattern, value, scrolls=4):
+def fill_field(placeholder_pattern, value, scrolls=8):
     if not tap_text(placeholder_pattern, wait=2, scrolls=scrolls):
         return False
     type_text(value)
@@ -479,12 +512,29 @@ def screenshot(out_dir, name):
     return str(local) if local.exists() else ""
 
 
-def normalize_status(status):
+FOREIGN_EXIT_MARKERS = (
+    "refusing tap outside", "crawler exited app", "foreground=com.",
+    "foreground=org.", "media.module", "permissioncontroller",
+)
+
+
+def normalize_status(status, note=""):
     """Canonical FAIL classification, single source for REPORT.md and
     summary.json: a bare step FAIL is an app failure (the step ran and
     its expected outcome was not observed); tool/inconclusive failures
-    must be recorded explicitly as FAIL (tool) at the call site."""
+    must be recorded explicitly as FAIL (tool) at the call site.
+    Exception: leaving com.aqari.app (media picker, permission dialog,
+    browser) is always FAIL (tool) even if recorded bare -- the app did
+    not fail, the crawler surface changed (qa-parallel #10 item 5)."""
+    if status in ("FAIL", "FAIL (app)") and any(m in (note or "")
+                                 for m in FOREIGN_EXIT_MARKERS):
+        return "FAIL (tool)"
     return "FAIL (app)" if status == "FAIL" else status
+
+
+def classify_exception(exc):
+    """Journey-crash classification: foreign-package refusal is tool."""
+    return normalize_status("FAIL", repr(exc))
 
 
 class Recorder:
@@ -499,7 +549,7 @@ class Recorder:
         self._seq = 0
 
     def record(self, screen, step, status, note="", shot=False):
-        status = normalize_status(status)
+        status = normalize_status(status, note)
         self._seq += 1
         shot_path = ""
         if shot or status.startswith("FAIL"):
