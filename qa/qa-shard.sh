@@ -16,6 +16,21 @@ mkdir -p "$OUT"
 export AQARI_QA_BASE="$PWD/$OUT"
 export ADB="$(command -v adb)"
 METRO_PID=""
+# Ahmed (2026-12-25): each completed shard is inspected immediately —
+# did it achieve something or zero? Artifact reading is blocked and
+# phase output is redirected into qa-output/*.log, so print one
+# SHARD_SUMMARY line (pressed/PASS/FAIL/NOT TESTED) into the job log
+# itself. EXIT trap covers normal finish, early NOT TESTED exits and
+# Metro/build failures alike; the guard keeps it to exactly one line
+# and shard_summary.py always exits 0, preserving the real exit code.
+SHARD_SUMMARY_PRINTED=""
+print_shard_summary() {
+  [ -n "$SHARD_SUMMARY_PRINTED" ] && return 0
+  SHARD_SUMMARY_PRINTED=1
+  python3 qa/shard_summary.py "$SHARD" "$OUT" || \
+    echo "SHARD_SUMMARY shard=$SHARD pressed=0 PASS=0 FAIL=0 FAIL_APP=0 FAIL_TOOL=0 NOT_TESTED=1 result_files=0 bad_files=0 summary_error=unavailable"
+}
+trap print_shard_summary EXIT
 
 start_metro() { # $1=name, rest VAR=value
   local name="$1"; shift
@@ -148,7 +163,7 @@ case "$SHARD" in
     if [ "${QA_RUN_SCENARIOS:-true}" = "true" ]; then
       QA_SCENARIO_PART="${SHARD##*-}" python3 qa/run_scenarios.py > "$OUT/scenarios-$SHARD.log" 2>&1
       echo "scenarios exit=$?" | tee "$OUT/scenarios-exit.txt"
-      tail -30 "$OUT/scenarios.log" || true
+      tail -30 "$OUT/scenarios-$SHARD.log" || true
     else
       not_tested "$SHARD" multi "scenarios disabled by workflow input"
     fi

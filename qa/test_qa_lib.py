@@ -168,5 +168,49 @@ check("empty is other", classify_post_signin([]), "other")
 check("ready regex matches setup card",
       bool(APP_READY_RE.search("بطاقة بيانات المكتب / المالك")), True)
 
+# --- shard summary line in the job log (2026-12-25) ---
+# Artifact reading is blocked, so each shard prints pressed/PASS/FAIL/
+# NOT TESTED into its own job log via qa/shard_summary.py (EXIT trap).
+import json as _json
+import tempfile as _tempfile
+from shard_summary import aggregate as _agg, summary_line as _line
+
+with _tempfile.TemporaryDirectory() as _d:
+    _p = Path(_d)
+    (_p / "sub").mkdir()
+    (_p / "sub" / "crawler-results.json").write_text(_json.dumps({
+        "phase": "crawler-x", "role": "seller", "pressed": 7,
+        "counts": {"PASS": 5, "FAIL": 1, "FAIL (tool)": 1,
+                   "NOT TESTED": 2}, "rows": []}), encoding="utf-8")
+    (_p / "scenario-results.json").write_text(_json.dumps({
+        "phase": "scenarios-e", "role": "multi", "pressed": 3,
+        "counts": {"PASS": 3, "FAIL (app)": 0, "FAIL (tool)": 0,
+                   "NOT TESTED": 1}, "rows": []}), encoding="utf-8")
+    (_p / "summary.json").write_text(_json.dumps({
+        "pressed": 999, "rows": []}), encoding="utf-8")
+    check("shard summary aggregates phases, bare FAIL=app, "
+          "summary.json excluded",
+          _agg(_d),
+          (10, {"PASS": 8, "FAIL (app)": 1, "FAIL (tool)": 1,
+                "NOT TESTED": 3}, 2, 0))
+    check("shard summary line shape",
+          _line("scenarios-e", _d),
+          "SHARD_SUMMARY shard=scenarios-e pressed=10 PASS=8 FAIL=2 "
+          "FAIL_APP=1 FAIL_TOOL=1 NOT_TESTED=3 result_files=2 bad_files=0")
+with _tempfile.TemporaryDirectory() as _d:
+    check("shard summary empty output is honest NOT TESTED, not silent",
+          _agg(_d),
+          (0, {"PASS": 0, "FAIL (app)": 0, "FAIL (tool)": 0,
+               "NOT TESTED": 1}, 0, 0))
+    Path(_d, "broken.json").write_text("{not json", encoding="utf-8")
+    check("shard summary malformed file counts NOT TESTED",
+          _agg(_d),
+          (0, {"PASS": 0, "FAIL (app)": 0, "FAIL (tool)": 0,
+               "NOT TESTED": 1}, 0, 1))
+check("shard summary missing dir is honest NOT TESTED",
+      _agg("/nonexistent-qa-output-dir"),
+      (0, {"PASS": 0, "FAIL (app)": 0, "FAIL (tool)": 0,
+           "NOT TESTED": 1}, 0, 0))
+
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)
