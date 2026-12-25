@@ -88,15 +88,19 @@ warm_app() {
   python3 qa/qa_lib.py dismiss-dialogs || true
 }
 run_maestro() { # $1=logfile, rest: maestro args; retry once on failure
+  # Hard cap per flow: qa-parallel #11 cancelled 13 shards at 45m;
+  # a hung Maestro flow (plus its retry + warm_app) ate the budget
+  # before the crawler even started. 300s per attempt is generous
+  # for these flows and bounds the worst case.
   local log="$1"; shift
-  maestro "$@" > "$log" 2>&1
+  timeout 300 maestro "$@" > "$log" 2>&1
   local rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && [ "${MAESTRO_NO_RETRY:-0}" != "1" ]; then
     echo "maestro failed rc=$rc; dismissing ANR dialogs and retrying once" \
       | tee -a "$log"
     python3 qa/qa_lib.py dismiss-dialogs || true
     warm_app
-    maestro "$@" >> "$log" 2>&1
+    timeout 300 maestro "$@" >> "$log" 2>&1
     rc=$?
   fi
   return "$rc"
@@ -214,24 +218,34 @@ case "$SHARD" in
       MEXIT=$?
       echo "maestro $ROLE exit=$MEXIT" | tee -a "$OUT/maestro-$ROLE-exit.txt"
       if [ "$MEXIT" -ne 0 ]; then
-        not_tested "$TAG" "$ROLE" \
-          "sign-in flow failed (see maestro-$ROLE.log); crawler not run"
-        stop_metro; exit 0
+        # qa-parallel #11: 14 zero shards died exactly here while
+        # sibling shards of the same role pressed fine. One more
+        # qa_lib attempt (fresh clear) before declaring NOT TESTED,
+        # and the reason carries the log tail -- never silent.
+        if QA_ENV_NAME="$QA_ENV_NAME" python3 qa/qa_lib.py sign-in "$ROLE" \
+            >> "$OUT/maestro-$ROLE.log" 2>&1; then
+          echo "qa_lib sign-in retry succeeded for $ROLE" \
+            | tee -a "$OUT/maestro-$ROLE-exit.txt"
+        else
+          not_tested "$TAG" "$ROLE" \
+            "sign-in failed qa_lib+maestro+qa_lib-retry; log tail: $(tail -3 "$OUT/maestro-$ROLE.log" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+          stop_metro; exit 0
+        fi
       fi
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
-    run_maestro "$OUT/maestro-$ROLE-main.log" test \
+    MAESTRO_NO_RETRY=1 run_maestro "$OUT/maestro-$ROLE-main.log" test \
       qa/maestro/03-main-screens.yaml --format junit \
       --output "$OUT/maestro-$ROLE-main-junit.xml"
     echo "main maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-main-exit.txt"
     # Maestro-first role screens (matrix coverage); Appium fallback only
     # when APPIUM_FALLBACK=1 and a local/CI Appium server is running.
-    run_maestro "$OUT/maestro-$ROLE-screens.log" test \
+    MAESTRO_NO_RETRY=1 run_maestro "$OUT/maestro-$ROLE-screens.log" test \
       qa/maestro/05-role-screens.yaml --format junit \
       --output "$OUT/maestro-$ROLE-screens-junit.xml"
     echo "role screens maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-screens-exit.txt"
     case "$ROLE" in admin|finance|support)
-      run_maestro "$OUT/maestro-$ROLE-staff.log" test \
+      MAESTRO_NO_RETRY=1 run_maestro "$OUT/maestro-$ROLE-staff.log" test \
         qa/maestro/06-staff-admin-readonly.yaml --format junit \
         --output "$OUT/maestro-$ROLE-staff-junit.xml"
       echo "staff maestro $ROLE exit=$?" | tee "$OUT/maestro-$ROLE-staff-exit.txt" ;;

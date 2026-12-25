@@ -20,10 +20,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (BASE, BROWSER_PKGS, GOOGLE_PKGS, PKG, Recorder, back,
                     clear_and_launch, deeplink, diagnostic_note,
-                    dismiss_system_dialogs, find, foreground_pkg,
-                    hierarchy, hide_keyboard, role_creds, screen_texts,
-                    shell, sign_in, swipe_up, tap_node, tap_text,
-                    type_text, wait_for)
+                    dismiss_system_dialogs, fill_by_label, find,
+                    foreground_pkg, hierarchy, hide_keyboard, role_creds,
+                    screen_texts, shell, sign_in, swipe_up, tap_node,
+                    tap_text, type_text, wait_for)
 
 OUT = BASE / "signup"
 ROLES = ("seller", "buyer", "renter", "lawyer", "office",
@@ -36,7 +36,7 @@ CASES = [
     "OTP correct code completes signup",
     "existing-account rejected", "Google picker from signup",
     "Google signup completion",
-] + [f"setup card visible: {r}" for r in ROLES] + [
+] + [f"confirmed account lands home, no setup card: {r}" for r in ROLES] + [
     "logout from profile", "switch account sign-in"]
 
 
@@ -45,20 +45,17 @@ def edits():
             if "EditText" in n["class"] and n["package"] == PKG]
 
 
+LABELS = {0: r"الاسم الكامل", 1: r"البريد الإلكتروني",
+          2: r"^كلمة المرور$"}
+
+
 def fill_nth(index, value, clear=False):
-    """Tap the index-th EditText (signup inputs have no placeholders)."""
-    for attempt in range(5):
-        nodes = edits()
-        if index < len(nodes):
-            tap_node(nodes[index], wait=2)
-            if clear:
-                shell("input", "keycombination", "113", "29", timeout=30)
-                shell("input", "keyevent", "67", timeout=30)
-                time.sleep(1)
-            type_text(value)
-            return True
-        swipe_up()
-    return False
+    """Fill by field LABEL with on-screen+focus+value verification.
+    qa-parallel #11: index-based taps hit off-screen EditTexts (RN
+    ScrollView renders them with bounds below the fold), typing went
+    nowhere, and weak-password/OTP/existing-account all failed as if
+    the app had not validated. Labels are the stable anchor."""
+    return fill_by_label(LABELS[index], value, scrolls=10, clear=clear)
 
 
 LAST_GOTO_REASON = ""
@@ -256,35 +253,47 @@ def main():
     rec.record("auth/sign-up", CASES[10], "NOT TESTED",
                "no Google account on emulator; device proof required")
 
-    # setup card visibility per role (view only, never submit: derived
-    # profiles must stay confirmed for the role shards)
+    # Confirmed-account landing per role. qa-parallel #11: the old
+    # expectation (setup card visible) predates the PR #42 gate fix;
+    # derived profiles are confirmed+complete, so the CORRECT outcome
+    # is home with NO card. A card here would be the gate regression.
     for role in ROLES:
         em, pw = role_creds(role)
+        case = f"confirmed account lands home, no setup card: {role}"
         if not em or not sign_in(em, pw):
-            rec.record("account-setup", f"setup card visible: {role}",
-                       "NOT TESTED", "role sign-in did not reach home")
+            rec.record("account-setup", case, "NOT TESTED",
+                       "role sign-in did not reach home")
             continue
-        deeplink("account-setup", wait=8)
-        ok = bool(find(r"بطاقة بيانات المكتب / المالك"))
-        phone = bool(find(r"رقم واتساب للتواصل"))
-        rec.record("account-setup", f"setup card visible: {role}",
-                   "PASS" if (ok and phone) else "FAIL",
-                   "card + WhatsApp field visible (view only)"
-                   if ok and phone else
-                   f"card/phone missing; {diagnostic_note(hierarchy())}",
+        on_home = bool(find(r"^الرئيسية$"))
+        card = bool(find(r"بطاقة بيانات المكتب / المالك"))
+        rec.record("account-setup", case,
+                   "PASS" if (on_home and not card) else "FAIL",
+                   "confirmed account on home, setup card absent "
+                   "(PR #42 gate behaviour)"
+                   if on_home and not card else
+                   f"on_home={on_home} card_visible={card}; "
+                   + diagnostic_note(hierarchy()),
                    shot=True)
 
-    # logout (seller) then switch account (buyer)
+    # logout (seller) then switch account (buyer). #11 recorded a
+    # listing page: deeplink (tabs)/profile did not land on profile.
+    # Go via the حسابي tab, verify profile markers, then scroll to
+    # sign-out and confirm the dialog (هل تريد تسجيل الخروج...؟).
     em, pw = role_creds("seller")
     logged_out = False
     if em and sign_in(em, pw):
-        deeplink("(tabs)/profile", wait=8)
-        if tap_text(r"^تسجيل الخروج$", wait=4, scrolls=6):
-            rec.pressed += 1
-            tap_text(r"^تسجيل الخروج$|^تأكيد$|^نعم$", wait=5)
-            rec.pressed += 1
-            logged_out = wait_for(
-                r"رقم الجوال أو البريد الإلكتروني|ابدأ الآن", timeout=45)
+        deeplink("", wait=8)
+        tap_text(r"^حسابي$", wait=4)
+        if wait_for(r"تسجيل الخروج|الملف الشخصي|حسابي", timeout=30,
+                    scrolls=2):
+            if tap_text(r"^تسجيل الخروج$", wait=4, scrolls=8):
+                rec.pressed += 1
+                if wait_for(r"هل تريد تسجيل الخروج", timeout=15):
+                    tap_text(r"^تسجيل الخروج$", wait=5)
+                    rec.pressed += 1
+                logged_out = wait_for(
+                    r"رقم الجوال أو البريد الإلكتروني|ابدأ الآن",
+                    timeout=45)
     rec.record("profile", CASES[-2],
                "PASS" if logged_out else "FAIL",
                "logout returned to sign-in/onboarding" if logged_out

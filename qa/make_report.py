@@ -105,6 +105,11 @@ def main():
               for s in ("PASS", "FAIL (app)", "FAIL (tool)",
                         "NOT TESTED")}
     fails = [r for r in rows if r["status"].startswith("FAIL")]
+    # qa-parallel #11: 14 zero shards were a bare NOT TESTED 1 with
+    # the reason buried in the phase file; surface phase-level
+    # NOT TESTED reasons in summary+report, never silent.
+    phase_notes = [r for r in rows if r["status"] == "NOT TESTED"
+                   and r["screen"] == "(phase)"]
 
     summary = {
         "environment": ENV_LABEL, "source_commit": COMMIT,
@@ -113,7 +118,8 @@ def main():
         "totals": totals, "phases": phases, "missing_phases": missing,
         "by_role": {k: dict(v) for k, v in sorted(by_role.items())},
         "by_screen": {k: dict(v) for k, v in sorted(by_screen.items())},
-        "fails": fails, "denylist_never_pressed": DENYLIST_NEVER,
+        "fails": fails, "phase_not_tested": phase_notes,
+        "denylist_never_pressed": DENYLIST_NEVER,
     }
     BASE.mkdir(parents=True, exist_ok=True)
     (BASE / "summary.json").write_text(
@@ -168,6 +174,10 @@ def main():
     for i, r in enumerate(fails, 1):
         lines.append(f"{i}. [{r['role']}] {r['screen']} :: {r['step']} — "
                      f"{r['note']} — لقطة: `{r['screenshot'] or 'لا لقطة'}`")
+    if phase_notes:
+        lines += ["", f"## مراحل NOT TESTED بأسبابها ({len(phase_notes)})", ""]
+        for r in phase_notes:
+            lines.append(f"- [{r['phase']}] {r['role']}: {r['note']}")
     lines += ["", "## قائمة المنع — NOT TESTED بالتصميم (لم تُضغط أبدًا)", ""]
     lines += [f"- {item}" for item in DENYLIST_NEVER]
     lines += ["",

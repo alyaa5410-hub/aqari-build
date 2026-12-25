@@ -377,7 +377,7 @@ def main():
                            "discovered element not re-locatable")
                 continue
             try:
-                tap_node(target, wait=2)
+                tap_node(target, wait=1.2)
             except ValueError as e:  # foreign surface: tool, never app
                 rec.record(route or "(home)", f"tap: {label}",
                            "FAIL (tool)", repr(e))
@@ -386,7 +386,7 @@ def main():
             tapped += 1
             rec.pressed += 1
             alive, fg = app_alive(), foreground_pkg()
-            after_nodes = wait_signature_change(before, timeout=10) if fg == PKG else []
+            after_nodes = wait_signature_change(before, timeout=4) if fg == PKG else []
             status, note = classify_outcome(
                 alive, fg, screen_texts(after_nodes),
                 signature_changed=screen_signature(after_nodes) != before)

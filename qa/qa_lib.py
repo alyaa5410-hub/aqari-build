@@ -364,7 +364,14 @@ def diagnostic_note(nodes, limit=12):
              if label_of(n) != "(unlabeled)"][:limit]
     return f"packages={pkgs} texts={texts}"
 
-DEV_NODE_RE = re.compile(r"debugger|dev menu|developer menu|expo.*dev|reload|open debugger", re.I)
+DEV_NODE_RE = re.compile(
+    r"debugger|dev menu|developer menu|expo.*dev|reload|open debugger|"
+    # qa-parallel #11 admin-3: crawler tapped LogBox console stack
+    # frames (LogBoxData.js, dataService.ts:7977 listDealsForUser) as
+    # if they were app buttons. Dev-overlay nodes are never app UI.
+    r"LogBox|addConsoleLog|reactConsoleErrorHandler|ExceptionsManager|"
+    r"setUpDeveloperTools|setUpJsLogger|NativeJSLogger|"
+    r"\.(?:js|ts|tsx):\d+:\d+|\((?:\d+):(?:\d+)\)", re.I)
 def is_dev_node(node):
     return bool(DEV_NODE_RE.search(node.get("text","")+" "+node.get("desc","")+" "+node.get("resource_id","")))
 
@@ -446,20 +453,42 @@ def tap_node(node, wait=2.5):
     time.sleep(wait)
 
 
+def node_on_screen(node, height=2400):
+    """Pure: is the node centre inside the visible viewport?
+
+    qa-parallel #11 root cause for signup/add-listing fills: RN
+    ScrollView renders off-screen children, so hierarchy() contains
+    fields below (or above) the fold with real bounds; tapping their
+    coordinates hits whatever is actually on screen there and typing
+    goes nowhere, while the old code reported the field 'found'.
+    Pixel 6 emulator is 1080x2400; keep a margin for header/tab bar."""
+    return 40 <= node.get("y", -1) <= height - 40 and node.get("h", 0) > 0
+
+
 def tap_text(pattern, wait=2.5, scrolls=0):
-    """Tap first Aqari node matching pattern (clickable preferred).
-    Foreign-package nodes are never candidates: qa-parallel #10 a media
-    picker node matched and tap_node's refusal crashed the journey as
-    FAIL (app); an outside-app surface is FAIL (tool), never tapped."""
+    """Tap first ON-SCREEN Aqari node matching pattern (clickable
+    preferred), scrolling toward it (down if it is above the fold,
+    up if below). Foreign-package nodes are never candidates:
+    qa-parallel #10 a media picker node matched and tap_node's
+    refusal crashed the journey as FAIL (app); an outside-app
+    surface is FAIL (tool), never tapped."""
     for attempt in range(scrolls + 1):
         nodes = hierarchy()
-        node = (find(pattern, nodes, clickable_only=True, pkg_only=True)
-                or find(pattern, nodes, pkg_only=True))
+        cands = [n for n in nodes if n.get("package") == PKG
+                 and re.search(pattern, n["text"] or "", re.I)
+                 or n.get("package") == PKG
+                 and re.search(pattern, n["desc"] or "", re.I)]
+        cands.sort(key=lambda n: (not (n["clickable"] and n["enabled"]),
+                                  not node_on_screen(n)))
+        node = next((n for n in cands if node_on_screen(n)), None)
         if node:
             tap_node(node, wait)
             return True
         if attempt < scrolls:
-            swipe_up()
+            if cands and cands[0].get("y", 0) < 40:
+                swipe_down()
+            else:
+                swipe_up()
     return False
 
 
@@ -494,11 +523,102 @@ def type_text(text):
     time.sleep(1)
 
 
-def fill_field(placeholder_pattern, value, scrolls=8):
-    if not tap_text(placeholder_pattern, wait=2, scrolls=scrolls):
+def edit_nodes(nodes=None):
+    return [n for n in (nodes if nodes is not None else hierarchy())
+            if "EditText" in n["class"] and n["package"] == PKG]
+
+
+def clear_focused():
+    """Select-all + delete in the focused field, verified by caller.
+    Falls back to repeated DEL (ctrl-A is ignored by some keyboards)."""
+    shell("input", "keycombination", "113", "29", timeout=30)
+    shell("input", "keyevent", "67", timeout=30)
+    time.sleep(0.5)
+    focused = [n for n in edit_nodes() if n.get("focused")]
+    if focused and focused[0]["text"]:
+        for _ in range(min(len(focused[0]["text"]) + 2, 64)):
+            shell("input", "keyevent", "67", timeout=30)
+        time.sleep(0.5)
+
+
+def _type_into(node, value, clear=False):
+    """Tap an on-screen EditText, verify focus, type, verify value.
+    Password fields show bullets: verify length instead of content.
+    Returns True only when the value is observed in the field --
+    qa-parallel #11 fills 'succeeded' into off-screen fields and the
+    form then failed validation for reasons blamed on the app."""
+    tap_node(node, wait=1.5)
+    focused = [n for n in edit_nodes() if n.get("focused")]
+    if not focused:
         return False
+    if clear and focused[0]["text"]:
+        clear_focused()
     type_text(value)
-    return True
+    after = [n for n in edit_nodes() if n.get("focused")]
+    if not after:
+        after = edit_nodes()
+    text = after[0]["text"] if after else ""
+    if value and value in text:
+        return True
+    # secureTextEntry: bullets/dots of the same length
+    return bool(text) and len(text) >= len(value) \
+        and not re.search(r"[A-Za-z0-9@]", text)
+
+
+def fill_field(placeholder_pattern, value, scrolls=10, clear=False):
+    """Fill the EditText whose placeholder/text matches, scrolling
+    until it is ON SCREEN, with focus+value verification and retries."""
+    for attempt in range(3):
+        for scroll in range(scrolls + 1):
+            nodes = hierarchy()
+            cands = [n for n in edit_nodes(nodes)
+                     if re.search(placeholder_pattern, n["text"] or "",
+                                  re.I)
+                     or re.search(placeholder_pattern, n["desc"] or "",
+                                  re.I)]
+            on = [n for n in cands if node_on_screen(n)]
+            if on:
+                if _type_into(on[0], value, clear=clear):
+                    return True
+                break
+            if scroll < scrolls:
+                if cands and cands[0].get("y", 0) < 40:
+                    swipe_down()
+                else:
+                    swipe_up()
+        hide_keyboard()
+    return False
+
+
+def fill_by_label(label_pattern, value, scrolls=10, clear=False):
+    """Fill the first EditText below a visible label (signup and
+    request-property inputs have labels, no placeholders -- #11
+    fill_nth tapped off-screen indexes and typed into the void)."""
+    for attempt in range(3):
+        for scroll in range(scrolls + 1):
+            nodes = hierarchy()
+            labels = [n for n in nodes if n["package"] == PKG
+                      and (re.search(label_pattern, n["text"] or "", re.I)
+                           or re.search(label_pattern, n["desc"] or "",
+                                        re.I))]
+            label = next((n for n in labels if node_on_screen(n)), None)
+            if label:
+                below = [n for n in edit_nodes(nodes)
+                         if node_on_screen(n) and n["y"] > label["y"]]
+                below.sort(key=lambda n: n["y"])
+                if below:
+                    if _type_into(below[0], value, clear=clear):
+                        return True
+                    break
+                swipe_up()
+                continue
+            if scroll < scrolls:
+                if labels and labels[0].get("y", 0) < 40:
+                    swipe_down()
+                else:
+                    swipe_up()
+        hide_keyboard()
+    return False
 
 
 def screenshot(out_dir, name):
@@ -547,12 +667,17 @@ class Recorder:
         self.rows = []
         self.pressed = 0
         self._seq = 0
+        self._shots = 0
 
     def record(self, screen, step, status, note="", shot=False):
         status = normalize_status(status, note)
         self._seq += 1
         shot_path = ""
-        if shot or status.startswith("FAIL"):
+        # Cap screenshots per phase (40): every FAIL shot costs a
+        # screencap+pull+hierarchy copy and #11 shards hit the 45m
+        # timeout partly on evidence volume, not coverage.
+        if (shot or status.startswith("FAIL")) and self._shots < 40:
+            self._shots += 1
             slug = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{self.role}-{screen}-{step}")
             shot_path = screenshot(self.shots, f"{self._seq:03d}-{slug}"[:90])
             try:
@@ -720,7 +845,7 @@ def relaunch_keep_state(wait=180):
     return wait_until_app_ready(timeout=wait)
 
 
-def recover_from_setup_card(wait_home=45):
+def recover_from_setup_card(wait_home=25):
     """QA workaround for the _layout setup-gate race (see
     classify_post_signin): the account is already confirmed in DB, so
     give the DB check time to mark the local cache, then deeplink home;
@@ -729,7 +854,7 @@ def recover_from_setup_card(wait_home=45):
     print("[qa] setup card shown for an already-confirmed account "
           "(app gate race, qa-parallel #7); recovering test session")
     for step in ("deeplink", "relaunch", "deeplink"):
-        time.sleep(6)
+        time.sleep(3)
         if step == "deeplink":
             deeplink("", wait=8)
         else:
@@ -742,7 +867,7 @@ def recover_from_setup_card(wait_home=45):
     return False
 
 
-def sign_in(email, password, wait_home=60):
+def sign_in(email, password, wait_home=45):
     """Fresh sign-in via UI. Returns True iff home tab label appears.
 
     Two attempts: cold Metro bundle + ANR dialogs made single fixed-
@@ -750,7 +875,12 @@ def sign_in(email, password, wait_home=60):
     all scenario sign-ins), so readiness is observed and the whole
     flow retries once after dismissing system dialogs."""
     ensure_account_setup_confirmed(email, password)
-    for attempt in (1, 2):
+    # qa-parallel #11: 14 shards pressed 0 (sign-in failed both paths)
+    # while the same roles pressed in sibling shards -- intermittent
+    # cold-bundle/ANR/staging latency, not role or app. A third
+    # attempt with a fresh clear converts most of those zeros; the
+    # shard script also retries qa_lib once after Maestro.
+    for attempt in (1, 2, 3):
         clear_and_launch()
         dismiss_system_dialogs()
         # Onboarding gate: tap start/skip until the identifier field

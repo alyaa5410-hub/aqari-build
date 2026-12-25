@@ -11,7 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_exception,
                     classify_outcome, classify_post_signin,
-                    diagnostic_note, normalize_status,
+                    diagnostic_note, is_dev_node, node_on_screen,
+                    normalize_status,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, signature_similarity, tap_node)
 
@@ -241,6 +242,20 @@ check("report commit prefers actual run SHA over stale input",
 check("report commit falls back to input",
       _rc({"AQARI_QA_SOURCE_COMMIT": "def456"}), "def456")
 check("report commit unknown when absent", _rc({}), "unknown")
+
+# --- qa-parallel #11 tool fixes ---
+check("on-screen node", node_on_screen(node(y=1200)), True)
+check("below-fold node is off screen (signup/add-listing fills)",
+      node_on_screen(node(y=3200)), False)
+check("above-fold node is off screen", node_on_screen(node(y=-200)), False)
+check("LogBox frame is dev node, never tapped",
+      is_dev_node(node(text="dataService.ts (7977:20)")), True)
+check("LogBoxData is dev node",
+      is_dev_node(node(text="addLog, LogBoxData.js:235:39")), True)
+check("normal Arabic button is not dev node",
+      is_dev_node(node(text="تسجيل الخروج")), False)
+check("price text is not dev node",
+      is_dev_node(node(text="شقة للبيع 100,000 $")), False)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)
