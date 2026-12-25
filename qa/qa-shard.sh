@@ -136,6 +136,15 @@ case "$SHARD" in
     ;;
   scenarios-a|scenarios-b|scenarios-c|scenarios-d|scenarios-e|scenarios-f|scenarios-g|scenarios-h|scenarios-i)
     backend_metro || exit 1; fresh_app; warm_app
+    if [ "$SHARD" = "scenarios-a" ]; then
+      # Account creation (Ahmed: where is signup testing?) — it lived
+      # only in guest-1 Maestro 01, excluded from roles-scenarios.
+      # run_signup.py covers data signup/errors/OTP/Google/setup-card
+      # per role/logout/switch on staging tagged accounts.
+      python3 qa/run_signup.py > "$OUT/signup.log" 2>&1
+      echo "signup exit=$?" | tee "$OUT/signup-exit.txt"
+      fresh_app; warm_app
+    fi
     if [ "${QA_RUN_SCENARIOS:-true}" = "true" ]; then
       QA_SCENARIO_PART="${SHARD##*-}" python3 qa/run_scenarios.py > "$OUT/scenarios-$SHARD.log" 2>&1
       echo "scenarios exit=$?" | tee "$OUT/scenarios-exit.txt"

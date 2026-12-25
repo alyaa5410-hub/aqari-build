@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Account-creation test (staging only, tagged accounts, no real money).
+
+Ahmed asked where signup testing was: it existed only as guest-1
+Maestro 01 (type selection + empty validation), which the
+roles-scenarios shard set excludes entirely. This script is the
+missing piece and runs inside scenarios-a (present in every set):
+data signup, field errors, weak password, existing account, OTP
+wrong/resend/change-email, Google picker from signup, setup card
+visibility per role, logout + account switch. Correct-OTP completion
+and Google completion stay NOT TESTED (no mailbox / no Google account
+on the emulator; staging email rate limit). Refuses outside staging.
+"""
+import os
+import secrets
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from qa_lib import (BASE, BROWSER_PKGS, GOOGLE_PKGS, PKG, Recorder, back,
+                    clear_and_launch, deeplink, diagnostic_note,
+                    dismiss_system_dialogs, find, foreground_pkg,
+                    hierarchy, hide_keyboard, role_creds, screen_texts,
+                    shell, sign_in, swipe_up, tap_node, tap_text,
+                    type_text, wait_for)
+
+OUT = BASE / "signup"
+ROLES = ("seller", "buyer", "renter", "lawyer", "office",
+         "admin", "finance", "support")
+CASES = [
+    "empty-fields validation", "invalid-email validation",
+    "weak-password validation", "data signup reaches OTP",
+    "OTP wrong code rejected", "OTP resend countdown",
+    "OTP change-email returns to signup",
+    "OTP correct code completes signup",
+    "existing-account rejected", "Google picker from signup",
+    "Google signup completion",
+] + [f"setup card visible: {r}" for r in ROLES] + [
+    "logout from profile", "switch account sign-in"]
+
+
+def edits():
+    return [n for n in hierarchy()
+            if "EditText" in n["class"] and n["package"] == PKG]
+
+
+def fill_nth(index, value, clear=False):
+    """Tap the index-th EditText (signup inputs have no placeholders)."""
+    for attempt in range(5):
+        nodes = edits()
+        if index < len(nodes):
+            tap_node(nodes[index], wait=2)
+            if clear:
+                shell("input", "keycombination", "113", "29", timeout=30)
+                shell("input", "keyevent", "67", timeout=30)
+                time.sleep(1)
+            type_text(value)
+            return True
+        swipe_up()
+    return False
+
+
+def goto_signup():
+    clear_and_launch()
+    dismiss_system_dialogs()
+    for _ in range(6):
+        if find(r"رقم الجوال أو البريد الإلكتروني"):
+            break
+        if not (tap_text(r"^ابدأ الآن$", wait=3)
+                or tap_text(r"^تخطي$", wait=3)):
+            break
+        dismiss_system_dialogs()
+    if tap_text(r"^إنشاء حساب$", wait=5, scrolls=2):
+        return wait_for(r"مالك عقار|باحث عن عقار", timeout=30)
+    return False
+
+
+def submit():
+    hide_keyboard()
+    return tap_text(r"^متابعة$", wait=6, scrolls=3)
+
+
+def main():
+    rec = Recorder(phase="signup", role="guest", out_dir=OUT)
+    if os.environ.get("QA_ENV_NAME", "") != "staging":
+        for case in CASES:
+            rec.record("auth/sign-up", case, "NOT TESTED",
+                       "signup test is staging-only (tagged accounts)")
+        rec.write("signup-results")
+        return 0
+    stamp = f"{int(time.time())}{secrets.randbelow(1000):03d}"
+    email = f"qa20261224.signup{stamp}@aqari-qa.example.com"
+    password = "Qa1!" + secrets.token_hex(10)
+
+    if not goto_signup():
+        for case in CASES:
+            rec.record("auth/sign-up", case, "FAIL (tool)",
+                       f"signup screen not reached; "
+                       f"{diagnostic_note(hierarchy())}")
+        rec.write("signup-results")
+        return 0
+    rec.pressed += 1
+
+    # 1) empty fields
+    submit(); rec.pressed += 1
+    ok = bool(find(r"اختر نوع الحساب|أدخل الاسم|بيانات ناقصة"))
+    rec.record("auth/sign-up", CASES[0], "PASS" if ok else "FAIL",
+               "empty submit shows validation" if ok
+               else f"no validation text; {diagnostic_note(hierarchy())}",
+               shot=True)
+
+    # select seeker, invalid email + weak password
+    tap_text(r"باحث عن عقار", wait=3, scrolls=2); rec.pressed += 1
+    fill_nth(0, "QA Signup Tester")
+    fill_nth(1, "not-an-email")
+    fill_nth(2, "short")
+    submit(); rec.pressed += 1
+    ok = bool(find(r"صيغة البريد الإلكتروني غير صحيحة"))
+    rec.record("auth/sign-up", CASES[1], "PASS" if ok else "FAIL",
+               "invalid email rejected" if ok
+               else f"expected email-format error; "
+                    f"{diagnostic_note(hierarchy())}", shot=True)
+
+    # fix email only -> weak password must surface
+    fill_nth(1, email, clear=True)
+    submit(); rec.pressed += 1
+    ok = bool(find(r"كلمة المرور يجب أن تكون 8 أحرف"))
+    rec.record("auth/sign-up", CASES[2], "PASS" if ok else "FAIL",
+               "weak password rejected" if ok
+               else f"expected password-length error; "
+                    f"{diagnostic_note(hierarchy())}", shot=True)
+
+    # strong password -> OTP screen (or home/setup if confirmation off)
+    fill_nth(2, password, clear=True)
+    submit(); rec.pressed += 1
+    on_otp = wait_for(r"تأكيد بريدك الإلكتروني|تأكيد الحساب", timeout=45)
+    landed_home = bool(find(r"^الرئيسية$|بطاقة بيانات المكتب"))
+    rec.record("auth/sign-up", CASES[3],
+               "PASS" if (on_otp or landed_home) else "FAIL",
+               "reached OTP screen" if on_otp else
+               "signed in directly (email confirmation off)"
+               if landed_home else
+               f"neither OTP nor home; {diagnostic_note(hierarchy())}",
+               shot=True)
+
+    if on_otp:
+        nodes = edits()
+        if nodes:
+            tap_node(nodes[0], wait=2)
+        type_text("000000"); rec.pressed += 1
+        tap_text(r"^تأكيد الحساب$", wait=6); rec.pressed += 1
+        ok = bool(find(r"الرمز غير صحيح|غير صحيح|منتهي"))
+        rec.record("auth/verify-otp", CASES[4],
+                   "PASS" if ok else "FAIL",
+                   "wrong OTP rejected with clear error" if ok
+                   else f"no invalid-code error; "
+                        f"{diagnostic_note(hierarchy())}", shot=True)
+        ok = bool(find(r"إعادة الإرسال خلال|إعادة إرسال الرمز"))
+        rec.record("auth/verify-otp", CASES[5],
+                   "PASS" if ok else "FAIL",
+                   "resend control/countdown visible" if ok
+                   else "resend control missing", shot=True)
+        tap_text(r"استخدام بريد آخر", wait=5, scrolls=2)
+        rec.pressed += 1
+        ok = wait_for(r"مالك عقار|باحث عن عقار", timeout=30)
+        rec.record("auth/verify-otp", CASES[6],
+                   "PASS" if ok else "FAIL",
+                   "change-email returned to signup" if ok
+                   else "did not return to signup", shot=True)
+    else:
+        for i in (4, 5, 6):
+            rec.record("auth/verify-otp", CASES[i], "NOT TESTED",
+                       "OTP screen not reached in this run")
+        goto_signup()
+    rec.record("auth/verify-otp", CASES[7], "NOT TESTED",
+               "tagged example.com mailbox unreadable; staging email "
+               "rate limit; needs a readable test mailbox")
+
+    # existing account (derived tagged seller)
+    existing_email, _ = role_creds("seller")
+    if existing_email and (find(r"باحث عن عقار") or goto_signup()):
+        tap_text(r"باحث عن عقار", wait=3, scrolls=2); rec.pressed += 1
+        fill_nth(0, "QA Existing Tester")
+        fill_nth(1, existing_email, clear=True)
+        fill_nth(2, password, clear=True)
+        submit(); rec.pressed += 1
+        ok = wait_for(r"هذا البريد مسجّل بالفعل", timeout=30)
+        rec.record("auth/sign-up", CASES[8],
+                   "PASS" if ok else "FAIL",
+                   "existing email rejected clearly" if ok
+                   else f"no email-exists error; "
+                        f"{diagnostic_note(hierarchy())}", shot=True)
+    else:
+        rec.record("auth/sign-up", CASES[8], "NOT TESTED",
+                   "derived seller account unavailable")
+
+    # Google from signup: native picker, any browser = FAIL
+    if find(r"المتابعة عبر جوجل") or goto_signup():
+        tap_text(r"المتابعة عبر جوجل", wait=3, scrolls=2)
+        rec.pressed += 1
+        verdict, note = "FAIL", "picker did not appear"
+        for _ in range(10):
+            time.sleep(2)
+            fg = foreground_pkg()
+            if fg in BROWSER_PKGS:
+                verdict, note = "FAIL", f"browser opened ({fg})"
+                break
+            if fg in GOOGLE_PKGS or find(r"اختر حساب|Choose an account"):
+                verdict, note = "PASS", "native Google picker, no browser"
+                break
+        rec.record("auth/sign-up", CASES[9], verdict, note, shot=True)
+        back(wait=3)
+    else:
+        rec.record("auth/sign-up", CASES[9], "NOT TESTED",
+                   "Google button not reached")
+    rec.record("auth/sign-up", CASES[10], "NOT TESTED",
+               "no Google account on emulator; device proof required")
+
+    # setup card visibility per role (view only, never submit: derived
+    # profiles must stay confirmed for the role shards)
+    for role in ROLES:
+        em, pw = role_creds(role)
+        if not em or not sign_in(em, pw):
+            rec.record("account-setup", f"setup card visible: {role}",
+                       "NOT TESTED", "role sign-in did not reach home")
+            continue
+        deeplink("account-setup", wait=8)
+        ok = bool(find(r"بطاقة بيانات المكتب / المالك"))
+        phone = bool(find(r"رقم واتساب للتواصل"))
+        rec.record("account-setup", f"setup card visible: {role}",
+                   "PASS" if (ok and phone) else "FAIL",
+                   "card + WhatsApp field visible (view only)"
+                   if ok and phone else
+                   f"card/phone missing; {diagnostic_note(hierarchy())}",
+                   shot=True)
+
+    # logout (seller) then switch account (buyer)
+    em, pw = role_creds("seller")
+    logged_out = False
+    if em and sign_in(em, pw):
+        deeplink("(tabs)/profile", wait=8)
+        if tap_text(r"^تسجيل الخروج$", wait=4, scrolls=6):
+            rec.pressed += 1
+            tap_text(r"^تسجيل الخروج$|^تأكيد$|^نعم$", wait=5)
+            rec.pressed += 1
+            logged_out = wait_for(
+                r"رقم الجوال أو البريد الإلكتروني|ابدأ الآن", timeout=45)
+    rec.record("profile", CASES[-2],
+               "PASS" if logged_out else "FAIL",
+               "logout returned to sign-in/onboarding" if logged_out
+               else f"logout not confirmed; {diagnostic_note(hierarchy())}",
+               shot=True)
+    em, pw = role_creds("buyer")
+    switched = bool(em and sign_in(em, pw))
+    rec.record("auth/sign-in", CASES[-1],
+               "PASS" if switched else "FAIL",
+               "buyer signed in after seller logout" if switched
+               else "switch-account sign-in failed", shot=True)
+
+    counts = rec.write("signup-results")
+    print(f"signup done: pressed={rec.pressed} counts={counts}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
