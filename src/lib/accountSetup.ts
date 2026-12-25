@@ -17,6 +17,13 @@ import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { getDataService } from "./dataService";
 import { isRoyaOfficeOwner, ROYA_OFFICE_NAME } from "./featured";
 import type { AccountType } from "./signupForm";
+import {
+  classifyAccountSetupRow,
+  type AccountSetupStatus,
+} from "./accountSetupGate";
+
+export type { AccountSetupStatus };
+export { resolveAccountSetupRoute } from "./accountSetupGate";
 
 export const ACCOUNT_SETUP_CACHE_KEY = "aqari_account_setup_done";
 export const ACCOUNT_SETUP_CHOICE_KEY = "aqari_account_setup_choice";
@@ -33,20 +40,31 @@ function setupChoiceKey(userId: string): string {
  * يقرأ من Supabase: هل أكد المستخدم نوع حسابه فعليًا؟
  * نعتمد على عمود `account_type_confirmed` في جدول profiles.
  */
-export async function isAccountSetupConfirmed(userId: string): Promise<boolean> {
-  if (!isSupabaseConfigured) return true; // وضع mock → لا حاجة للإعداد
-
+/**
+ * حالة إعداد الحساب من قاعدة البيانات (مصدر الحقيقة) بثلاث قيم:
+ * complete = مؤكد فعلًا، incomplete = صف موجود وغير مؤكد،
+ * unknown = خطأ أو لا صف — والخطأ/الفراغ لا يُحسبان نقصًا أبدًا
+ * فلا يُحوَّل المستخدم لبطاقة إكمال البيانات بسببهما.
+ */
+export async function fetchAccountSetupStatus(
+  userId: string,
+): Promise<Exclude<AccountSetupStatus, "loading">> {
+  if (!isSupabaseConfigured) return "complete"; // وضع mock → لا حاجة للإعداد
   try {
     const { data, error } = await supabase
       .from("profiles")
       .select("account_type_confirmed")
       .eq("id", userId)
-      .single();
-    if (error) return true; // عند الخطأ لا نُقيّد المستخدم
-    return data?.account_type_confirmed === true;
+      .maybeSingle();
+    return classifyAccountSetupRow(data, error);
   } catch {
-    return true;
+    return "unknown";
   }
+}
+
+export async function isAccountSetupConfirmed(userId: string): Promise<boolean> {
+  // توافق خلفي: «غير مؤكد» لا يقيّد المستخدم (كما كان عند الخطأ).
+  return (await fetchAccountSetupStatus(userId)) !== "incomplete";
 }
 
 /**

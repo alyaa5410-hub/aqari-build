@@ -36,10 +36,12 @@ import { ErrorBoundary } from "../src/components/ErrorBoundary";
 initMonitoring();
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  isAccountSetupConfirmed,
+  fetchAccountSetupStatus,
   isSetupDoneFromCache,
   markSetupDoneInCache,
   onAccountSetupCompleted,
+  resolveAccountSetupRoute,
+  type AccountSetupStatus,
 } from "../src/lib/accountSetup";
 
 /**
@@ -85,12 +87,19 @@ export default function RootLayout() {
   // ⚠️ وضع تجريبي مؤقت: DEV_BYPASS_AUTH يفتح البوابة بالكامل (تجاوز مؤقت).
   const [authChecked, setAuthChecked] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
   const [hasSession, setHasSession] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
-  // بوابة إعداد الحساب: الافتراضي true (وضع mock) — يصبح false فقط عند
-  // تحقق فعلي من Supabase يكشف أن المستخدم لم يؤكد نوع حسابه بعد.
-  const [accountSetupDone, setAccountSetupDone] = useState(true);
-  // يُحال true بعد انتهاء التحقق من حالة الإعداد (Cache/DB) — لا نخفي
-  // السبلاش ولا ننقل المستخدم الناشئ إلى (tabs) قبل اكتماله.
-  const [setupChecked, setSetupChecked] = useState(DEV_BYPASS_AUTH || IS_MOCK_MODE);
+  // بوابة إعداد الحساب بحالة صريحة مرتبطة بالمستخدم الحالي:
+  // loading = جواب القاعدة لم يصل بعد (لا تحويل للبطاقة أبدًا في هذه الحالة —
+  // كان غياب الكاش على جهاز جديد يُحسب نقصًا فيعلق المؤكد على البطاقة)،
+  // complete/incomplete من القاعدة، unknown = خطأ/فراغ (لا يُحسب نقصًا).
+  const [setupState, setSetupState] = useState<{
+    userId: string | null;
+    status: AccountSetupStatus;
+  }>({ userId: null, status: DEV_BYPASS_AUTH || IS_MOCK_MODE ? "complete" : "loading" });
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  // جيل الفحص: جواب فحص قديم (مستخدم سابق/إعادة محاولة) لا يقرر المسار.
+  const setupCheckGenRef = useRef(0);
+  const setupChecked = setupState.status !== "loading";
+  const accountSetupDone = setupState.status === "complete" || setupState.status === "unknown";
   const [accountStatus, setAccountStatus] = useState<"active" | "suspended" | "banned" | null>(null);
   // تعذّر التحقق عند انتهاء المهلة (Fail-Closed): لا فرض "active".
   const [authUnverified, setAuthUnverified] = useState(false);
@@ -225,26 +234,36 @@ export default function RootLayout() {
   // متغيّر (معلّق إلغاء) — عند اكتمال المستخدم لشاشة إعداد الحساب تُخبرنا
   // الصفحة فورًا حتى لا تعيد البوابة التوجيه نحو /account-setup (حلقة).
   useEffect(() => {
-    return onAccountSetupCompleted(() => setAccountSetupDone(true));
+    return onAccountSetupCompleted(() =>
+      setSetupState((prev) => ({ userId: prev.userId, status: "complete" })),
+    );
   }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured || DEV_BYPASS_AUTH) return;
     let cancelled = false;
 
-    // فحص حالة إعداد الحساب: Cache محلي سريع ثم (إن لزم) تحقق من Supabase —
-    // يعمل أيضًا عند تبديل المستخدم عبر onAuthStateChange.
+    // فحص حالة إعداد الحساب: ننتظر جواب القاعدة قبل أي تحويل. الكاش المحلي
+    // تلميح إيجابي فقط (وجوده = مكتمل)، وغيابه على جهاز جديد ليس نقصًا.
+    // يعمل أيضًا عند تبديل المستخدم عبر onAuthStateChange، والجواب المتأخر
+    // لمستخدم سابق يُتجاهل بجيل الفحص.
     const checkAccountSetup = async (userId: string) => {
-      const cacheVal = await isSetupDoneFromCache(userId).catch(() => true);
-      setAccountSetupDone(cacheVal);
-      if (!cacheVal) {
-        const dbConfirmed = await isAccountSetupConfirmed(userId).catch(() => true);
-        setAccountSetupDone(dbConfirmed);
-        if (dbConfirmed) {
-          markSetupDoneInCache(userId).catch(() => {});
-        }
+      const gen = ++setupCheckGenRef.current;
+      setSetupState({ userId, status: "loading" });
+      const cacheDone = await isSetupDoneFromCache(userId).catch(() => false);
+      if (cancelled || gen !== setupCheckGenRef.current) return;
+      if (cacheDone) {
+        setSetupState({ userId, status: "complete" });
+        return;
       }
-      setSetupChecked(true);
+      const status = await fetchAccountSetupStatus(userId).catch(
+        () => "unknown" as const,
+      );
+      if (cancelled || gen !== setupCheckGenRef.current) return;
+      setSetupState({ userId, status });
+      if (status === "complete") {
+        markSetupDoneInCache(userId).catch(() => {});
+      }
     };
 
     getCurrentSession().then(async (session) => {
@@ -261,8 +280,8 @@ export default function RootLayout() {
           if (cancelled) return;
           setSupabaseCurrentUserId(null);
           setHasSession(false);
-          setAccountSetupDone(true);
-          setSetupChecked(true);
+          setSessionUserId(null);
+          setSetupState({ userId: null, status: "complete" });
           setAccountStatus("active");
           setAuthChecked(true);
           return;
@@ -271,6 +290,7 @@ export default function RootLayout() {
       }
 
       setSupabaseCurrentUserId(session?.user?.id ?? null);
+      setSessionUserId(session?.user?.id ?? null);
       setHasSession(Boolean(session));
       // تسجيل رمز Push لهذا الجهاز (المرحلة 4ب) — يتخطى بصمت إن لم تكتمل
       // حسابات Expo/FCM بعد، ولا يعطّل الإقلاع أبدًا.
@@ -279,8 +299,7 @@ export default function RootLayout() {
       if (session?.user?.id) {
         await checkAccountSetup(session.user.id);
       } else {
-        setAccountSetupDone(true); // لا جلسة → لا حاجة للإعداد هنا
-        setSetupChecked(true);
+        setSetupState({ userId: null, status: "complete" }); // لا جلسة → لا إعداد هنا
       }
 
       setAuthChecked(true);
@@ -306,8 +325,8 @@ export default function RootLayout() {
       // على السبلاش؛ نكمل كضيف (onboarding) ويُحاول الدخول لاحقًا.
       if (cancelled) return;
       setHasSession(false);
-      setAccountSetupDone(true);
-      setSetupChecked(true);
+      setSessionUserId(null);
+      setSetupState({ userId: null, status: "complete" });
       setAccountStatus("active");
       setAuthChecked(true);
     });
@@ -315,6 +334,7 @@ export default function RootLayout() {
     const unsubscribe = onAuthStateChange((userId) => {
       if (cancelled) return;
       setHasSession(Boolean(userId));
+      setSessionUserId(userId ?? null);
       if (userId) {
         registerPushToken(userId).catch(() => {});
         checkAccountSetup(userId);
@@ -328,8 +348,8 @@ export default function RootLayout() {
             if (!cancelled) setAuthUnverified(true);
           });
       } else {
-        setAccountSetupDone(true);
-        setSetupChecked(true);
+        setupCheckGenRef.current++;
+        setSetupState({ userId: null, status: "complete" });
         setAccountStatus("active");
       }
     });
@@ -356,12 +376,22 @@ export default function RootLayout() {
 
     if (!hasSession && !inPreAuthGroup && !onWitnessRoute) {
       router.replace("/onboarding");
-    } else if (hasSession && setupChecked && !accountSetupDone && !onAccountSetupScreen && !onRecoveryScreen && !onWitnessRoute) {
-      router.replace("/account-setup");
-    } else if (hasSession && setupChecked && accountSetupDone && inPreAuthGroup && !onRecoveryScreen && !onWitnessRoute) {
-      router.replace("/(tabs)");
+      return;
     }
-  }, [authChecked, hasSession, accountSetupDone, setupChecked, segments, rootNavigationState?.key]);
+    // قرار واحد: أثناء التحميل لا تحويل، الناقص فعلًا للبطاقة، والمكتمل
+    // (أو تعذّر التحقق) من البطاقة/ما قبل الدخول إلى الرئيسية استبدالًا.
+    const target = resolveAccountSetupRoute({
+      hasSession,
+      status: setupState.status,
+      statusUserId: setupState.userId,
+      currentUserId: sessionUserId,
+      inPreAuthGroup,
+      onAccountSetupScreen,
+      onRecoveryScreen,
+      onWitnessRoute,
+    });
+    if (target) router.replace(target);
+  }, [authChecked, hasSession, setupState, sessionUserId, segments, rootNavigationState?.key]);
 
   // بوابة الإشراف: حساب محظور/معلّق لا يبقى في أي شاشة من شاشات التطبيق —
   // يُوجَّه (ويُحتجز) في شاشة "حسابك مقيد" حتى تستعيد إدارته صفته أو يخرج.
