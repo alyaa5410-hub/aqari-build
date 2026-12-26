@@ -127,7 +127,14 @@ def main():
         rec.write("signup-results")
         return 0
     stamp = f"{int(time.time())}{secrets.randbelow(1000):03d}"
-    email = f"qa20261224.signup{stamp}@aqari-qa.example.com"
+    # qa-parallel #12: Supabase Auth rejects example.com domains
+    # (email_address_invalid -> «بعض البيانات المدخلة غير صحيحة
+    # الصيغة»), so data signup never reached OTP. Use a unique
+    # tagged address on a real-mail domain Auth accepts; the mailbox
+    # is unreadable to us, so correct-OTP completion stays
+    # NOT TESTED, but the OTP screen itself must now be reached.
+    # Staging only (guard above); no secret in the address.
+    email = f"qa20261224.signup{stamp}@gmail.com"
     password = "Qa1!" + secrets.token_hex(10)
 
     if not goto_signup():
@@ -210,14 +217,19 @@ def main():
                        "OTP screen not reached in this run")
         goto_signup()
     rec.record("auth/verify-otp", CASES[7], "NOT TESTED",
-               "tagged example.com mailbox unreadable; staging email "
+               "tagged mailbox unreadable to the test; staging email "
                "rate limit; needs a readable test mailbox")
 
-    # existing account (derived tagged seller)
-    existing_email, _ = role_creds("seller")
+    # Existing account: reuse the address just signed up above.
+    # The derived seller address is on example.com, which Auth
+    # rejects on format before any exists check (#12), and #12's
+    # attempt was also polluted by appended autocomplete text
+    # ('...example.com to to to') -- fills now verify exact value
+    # with a clean retry (qa_lib.value_matches).
+    existing_email = email
     if existing_email and (find(r"باحث عن عقار") or goto_signup()):
         tap_text(r"باحث عن عقار", wait=3, scrolls=2); rec.pressed += 1
-        fill_nth(0, "QA Existing Tester")
+        fill_nth(0, "QA Existing Tester", clear=True)
         fill_nth(1, existing_email, clear=True)
         fill_nth(2, password, clear=True)
         submit(); rec.pressed += 1
@@ -229,7 +241,7 @@ def main():
                         f"{diagnostic_note(hierarchy())}", shot=True)
     else:
         rec.record("auth/sign-up", CASES[8], "NOT TESTED",
-                   "derived seller account unavailable")
+                   "signup screen not reached for existing-account case")
 
     # Google from signup: native picker, any browser = FAIL
     if find(r"المتابعة عبر جوجل") or goto_signup():
@@ -286,7 +298,7 @@ def main():
         tap_text(r"^حسابي$", wait=4)
         if wait_for(r"تسجيل الخروج|الملف الشخصي|حسابي", timeout=30,
                     scrolls=2):
-            if tap_text(r"^تسجيل الخروج$", wait=4, scrolls=8):
+            if tap_text(r"^تسجيل الخروج$", wait=4, scrolls=16):
                 rec.pressed += 1
                 if wait_for(r"هل تريد تسجيل الخروج", timeout=15):
                     tap_text(r"^تسجيل الخروج$", wait=5)

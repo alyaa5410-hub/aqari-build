@@ -541,28 +541,85 @@ def clear_focused():
         time.sleep(0.5)
 
 
+def value_matches(text, value):
+    """Pure: field holds EXACTLY the intended value (or its bullets).
+
+    qa-parallel #12 signup existing-account: autocomplete/append
+    pollution turned the email into '...example.com to to to' and the
+    old substring check ('value in text') still passed the fill, so
+    the app's correct format rejection was recorded as an app FAIL.
+    Exact match (bullets: same length, no alphanumerics) or retry."""
+    text = (text or "").strip()
+    if text == value:
+        return True
+    return bool(text) and len(text) == len(value) \
+        and not re.search(r"[A-Za-z0-9@]", text)
+
+
+def sent_text_visible(pattern, nodes=None):
+    """Pure-ish: pattern visible OUTSIDE any EditText (composer).
+
+    qa-parallel #12 chat leak: the app blocked phone/email/WhatsApp
+    (red banner in every screenshot) and the text stayed only in the
+    composer draft, but find() matched the composer itself, so three
+    correct blocks were recorded FAIL (app). A leak is proven only
+    by a sent bubble: a non-EditText Aqari node carrying the text."""
+    rx = re.compile(pattern, re.I)
+    for n in (nodes if nodes is not None else hierarchy()):
+        if n.get("package") != PKG or "EditText" in n.get("class", ""):
+            continue
+        if rx.search(n["text"] or "") or rx.search(n["desc"] or ""):
+            return n
+    return None
+
+
+def clear_composer():
+    """Clear the chat composer draft between leak attempts: the app
+    keeps the blocked draft, so the next typed attempt appends to it
+    (#12: 'qa@example.com0912345678'). Tap the EditText, clear, and
+    verify it is empty/placeholder-only."""
+    for _ in range(2):
+        edits = [n for n in edit_nodes() if node_on_screen(n)]
+        if not edits:
+            return False
+        node = edits[-1]
+        if not node["text"] or "اكتب رسالتك" in node["text"]:
+            return True
+        tap_node(node, wait=1.0)
+        clear_focused()
+        after = [n for n in edit_nodes() if n.get("focused")] or edit_nodes()
+        text = after[-1]["text"] if after else ""
+        if not text or "اكتب رسالتك" in text:
+            return True
+    return False
+
+
 def _type_into(node, value, clear=False):
     """Tap an on-screen EditText, verify focus, type, verify value.
     Password fields show bullets: verify length instead of content.
     Returns True only when the value is observed in the field --
     qa-parallel #11 fills 'succeeded' into off-screen fields and the
-    form then failed validation for reasons blamed on the app."""
+    form then failed validation for reasons blamed on the app.
+    #12: exact-value verification with one clean retry, so appended
+    autocomplete pollution never reaches submit."""
     tap_node(node, wait=1.5)
     focused = [n for n in edit_nodes() if n.get("focused")]
     if not focused:
         return False
-    if clear and focused[0]["text"]:
-        clear_focused()
-    type_text(value)
-    after = [n for n in edit_nodes() if n.get("focused")]
-    if not after:
-        after = edit_nodes()
-    text = after[0]["text"] if after else ""
-    if value and value in text:
-        return True
-    # secureTextEntry: bullets/dots of the same length
-    return bool(text) and len(text) >= len(value) \
-        and not re.search(r"[A-Za-z0-9@]", text)
+    for attempt in (1, 2):
+        focused = [n for n in edit_nodes() if n.get("focused")] or focused
+        if (clear or attempt == 2) and focused[0]["text"]:
+            clear_focused()
+        type_text(value)
+        after = [n for n in edit_nodes() if n.get("focused")]
+        if not after:
+            after = edit_nodes()
+        text = after[0]["text"] if after else ""
+        if value_matches(text, value):
+            return True
+        print(f"[qa] fill value mismatch attempt {attempt}: "
+              f"wanted {value!r} field holds {text!r}; clean retry")
+    return False
 
 
 def fill_field(placeholder_pattern, value, scrolls=10, clear=False):

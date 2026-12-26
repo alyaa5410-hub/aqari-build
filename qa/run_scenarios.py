@@ -43,9 +43,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (BASE, PKG, Recorder, app_alive, back,
                     classify_exception, deeplink, diagnostic_note, find,
-                    fill_by_label, fill_field,
+                    clear_composer, fill_by_label, fill_field,
                     foreground_pkg, hide_keyboard, hierarchy, role_creds,
-                    screen_texts, shell, sign_in, swipe_horizontal,
+                    screen_texts, sent_text_visible, shell, sign_in,
+                    swipe_horizontal,
                     swipe_up, tap_text, type_text, wait_for)
 
 TAG = "QA20261224"
@@ -81,15 +82,45 @@ def need_role(rec, role, screen, step):
     return email
 
 
+FORM_RE = r"عنوان الإعلان|حفظ ومتابعة|تُستخدم صورة افتراضية"
+
+
+def ensure_form(timeout=90):
+    """Observed wait for the add-listing form to (re)appear.
+
+    qa-parallel #12: after title+price fills the screen sat on a bare
+    loading spinner («إضافة عقار» only) for five minutes; placeholder
+    text and publish button were then recorded FAIL (app) although
+    the form had simply not returned (Metro reload / staging fetch
+    hang, unresolved). Poll for the form, reopen the route once,
+    poll again -- only then may the caller judge."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if find(FORM_RE):
+            return True
+        time.sleep(2)
+    deeplink("add-listing", wait=10)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        if find(FORM_RE):
+            return True
+        time.sleep(2)
+    return False
+
+
 def publish(rec, title, with_photo):
     screen = "add-listing"
     deeplink("add-listing", wait=10)
     ok = True
     # Form fields live below the fold; every lookup scrolls (observed),
     # qa-parallel #9/#10 fill price/city/district never scrolled enough.
-    ok &= rec.expect(screen, "publish form opens", r"عنوان الإعلان|حفظ ومتابعة",
-                     timeout=30, scrolls=4)
-    if not ok:
+    if ensure_form():
+        rec.record(screen, "publish form opens", "PASS",
+                   "form visible after observed wait")
+    else:
+        rec.record(screen, "publish form opens", "FAIL (tool)",
+                   "form stuck on loading after wait + one reopen; "
+                   + diagnostic_note(hierarchy()))
         return False
     # qa-parallel #11: every fill failed although scrolls=10 -- the
     # old fill tapped off-screen EditText bounds (ScrollView renders
@@ -118,6 +149,12 @@ def publish(rec, title, with_photo):
                        + diagnostic_note(hierarchy()))
             ok = False
     hide_keyboard()  # blind BACK can leave the form entirely
+    if not ensure_form():
+        rec.record(screen, "form returns after fills", "FAIL (tool)",
+                   "loading hang after fills, form absent after wait + "
+                   "reopen; publish not attempted, placeholder not "
+                   "judged; " + diagnostic_note(hierarchy()))
+        return False
     if with_photo:
         ok &= pick_photo(rec)
     else:
@@ -137,8 +174,16 @@ def publish(rec, title, with_photo):
                        + diagnostic_note(hierarchy()))
             ok = False
     if not tap_text(r"^حفظ ومتابعة$", wait=10, scrolls=10):
-        rec.record(screen, "publish button", "FAIL", "«حفظ ومتابعة» not found")
-        return False
+        # #12: button absent because the form was behind a loading
+        # spinner, not because it was removed. Wait/reopen, retry once.
+        if ensure_form() and tap_text(r"^حفظ ومتابعة$", wait=10,
+                                      scrolls=10):
+            pass
+        else:
+            rec.record(screen, "publish button", "FAIL (tool)",
+                       "«حفظ ومتابعة» not reached after form-return "
+                       "wait + reopen; " + diagnostic_note(hierarchy()))
+            return False
     rec.pressed += 1
     if wait_for(r"تم نشر إعلانك", timeout=40):
         rec.record(screen, f"publish {'with' if with_photo else 'without'} "
@@ -277,7 +322,10 @@ def s3_buyer_search_favorite_request(rec):
 
 
 def chat_send(rec, text):
-    if not fill_field(r"اكتب رسالتك", text, scrolls=0):
+    # Blocked drafts stay in the composer (#12); clear first so this
+    # attempt is exactly `text`, never appended to the previous leak.
+    clear_composer()
+    if not fill_field(r"اكتب رسالتك", text, scrolls=0, clear=True):
         return False
     if tap_text(r"^إرسال$", wait=6):
         rec.pressed += 1
@@ -322,19 +370,24 @@ def s4_chat_leak(rec):
                        "could not attempt send")
             continue
         time.sleep(4)
-        visible = find(leak.split()[0])
+        # Judge SENT bubbles only: the blocked draft remains in the
+        # composer EditText, which find() matched in #12 and turned
+        # three correct blocks into FAIL (app).
+        visible = sent_text_visible(re.escape(leak.split()[0]))
         blocked = find(r"ممنوع|محظور|لا يمكن|بيانات تواصل|خارج المنصة|"
                        r"blocked|not allowed")
-        if blocked and not visible:
-            rec.record("chat", f"leak blocked: {name}", "PASS",
-                       "blocked notice shown, message not sent")
-        elif visible:
+        if visible:
             rec.record("chat", f"leak blocked: {name}", "FAIL",
-                       "leak text visible as sent message")
+                       "leak text visible as sent message bubble")
+        elif blocked:
+            rec.record("chat", f"leak blocked: {name}", "PASS",
+                       "blocked notice shown; text only in composer "
+                       "draft, no sent bubble")
         else:
             rec.record("chat", f"leak blocked: {name}", "PASS",
-                       "message not visible after send attempt "
-                       "(silent block); verify server-side in report review")
+                       "no sent bubble after send attempt (silent "
+                       "block); verify server-side in report review")
+        clear_composer()
 
 
 def s5_viewing_exact_location(rec):
@@ -405,8 +458,22 @@ def s5_viewing_exact_location(rec):
 
 
 def s6_offer_accept_no_money(rec):
-    # Own shard (f): sign in itself; seeded deal is offer_accepted, so a
-    # fresh offer may be refused by stage — recorded honestly either way.
+    # Own shard (f). qa-parallel #12: the seeded deal was already at
+    # acceptance stage (lawyer assigned), so «تقديم عرض رسمي» was
+    # correctly absent and the journey recorded FAIL. Publish a
+    # FRESH tagged listing as seller first (no photo -> placeholder),
+    # so buyer starts a brand-new conversation with no deal yet:
+    # genuinely pre-offer stage, offer button must exist.
+    offer_title = f"{TAG} Offer {int(time.time())}"
+    if need_role(rec, "seller", "offer", "seller sign-in (offer seed)"):
+        if publish(rec, offer_title, with_photo=False):
+            state["listing_title"] = offer_title
+            rec.record("offer", "pre-offer listing seeded (fresh, "
+                       "photo-less placeholder)", "PASS", offer_title)
+        else:
+            rec.record("offer", "pre-offer listing seeded", "NOT TESTED",
+                       "fresh publish did not complete; falling back "
+                       "to seeded listing, stage may be past offer")
     if not need_role(rec, "buyer", "offer", "buyer sign-in (offer)"):
         rec.record("offer", "offer + accept (no money)", "NOT TESTED",
                    "precondition: buyer sign-in")
@@ -431,9 +498,17 @@ def s6_offer_accept_no_money(rec):
             rec.record("offer", "buyer submits formal offer", "FAIL",
                        "«إرسال العرض داخل المنصة» not found")
             return
+    elif find(r"تم قبول العرض|تم تعيين محام|العربون|العقد"):
+        # Fallback seeded deal already past offer stage: button is
+        # stage-gated off by design, not an app failure (#12).
+        rec.record("offer", "buyer submits formal offer", "NOT TESTED",
+                   "deal already past offer stage; «تقديم عرض رسمي» "
+                   "stage-gated off by design")
+        return
     else:
         rec.record("offer", "buyer submits formal offer", "FAIL",
-                   "«تقديم عرض رسمي» not found in chat")
+                   "«تقديم عرض رسمي» not found in fresh pre-offer chat; "
+                   + diagnostic_note(hierarchy()))
         return
     # Seller accepts. No deposit/payment pressed after this point.
     if not need_role(rec, "seller", "offer", "seller sign-in (accept)"):

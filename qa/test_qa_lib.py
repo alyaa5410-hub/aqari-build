@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_exception,
                     classify_outcome, classify_post_signin,
                     diagnostic_note, is_dev_node, node_on_screen,
-                    normalize_status,
+                    normalize_status, sent_text_visible, value_matches,
                     find_anr_dialog, node_identity, parse_foreground,
                     relocate, signature_similarity, tap_node)
 
@@ -256,6 +256,34 @@ check("normal Arabic button is not dev node",
       is_dev_node(node(text="تسجيل الخروج")), False)
 check("price text is not dev node",
       is_dev_node(node(text="شقة للبيع 100,000 $")), False)
+
+# --- qa-parallel #12 tool fixes ---
+# Chat leak: blocked draft stays in composer EditText; only a sent
+# bubble (non-EditText node) proves a leak.
+_composer = node(text="0912345678", cls="android.widget.EditText", y=2100)
+_banner = node(text="لا يمكن مشاركة أرقام الهاتف داخل المحادثة", y=1900)
+_bubble = node(text="0912345678", cls="android.widget.TextView", y=800)
+check("leak text in composer only is not a sent message",
+      sent_text_visible("0912345678", [_composer, _banner]), None)
+check("leak text in sent bubble is detected",
+      sent_text_visible("0912345678", [_composer, _bubble])["y"], 800)
+check("foreign bubble never counts",
+      sent_text_visible("0912345678",
+                        [node(text="0912345678", pkg="com.android.chrome")]),
+      None)
+# Fill verification: exact value only (#12 '...example.com to to to'
+# passed the old substring check and reached submit polluted).
+check("exact fill value matches",
+      value_matches("qa20261224.signup1@gmail.com",
+                    "qa20261224.signup1@gmail.com"), True)
+check("appended autocomplete pollution rejected",
+      value_matches("qa20261224.seller@aqari-qa.example.com to to to",
+                    "qa20261224.seller@aqari-qa.example.com"), False)
+check("password bullets same length match",
+      value_matches("••••••••", "Qa1!abcd"), True)
+check("password bullets longer than value rejected",
+      value_matches("••••••••••", "Qa1!abcd"), False)
+check("empty field does not match", value_matches("", "x"), False)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

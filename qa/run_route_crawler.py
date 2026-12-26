@@ -249,6 +249,13 @@ def discover():
 
 def main():
     rec = Recorder(phase=f"crawler-{TAG}", role=ROLE, out_dir=OUT)
+    # qa-parallel #12: buyer-5/renter-5 were cancelled before any
+    # result file existed and vanished from summary entirely (no
+    # result, no reason). Write the (empty) phase file immediately
+    # and after every route/tap below, so a cancelled shard always
+    # reports what it completed; qa-shard.sh also writes an honest
+    # NOT TESTED placeholder before Maestro even starts.
+    rec.write("crawler-results")
     resolve_tagged_ids(ROLE)
     if os.environ.get("AQARI_QA_ROUTES"):
         routes = [r for r in os.environ["AQARI_QA_ROUTES"].split(",")]
@@ -271,6 +278,7 @@ def main():
     for template, env_name in missing:
         rec.record(template, "open route", "NOT TESTED",
                    f"{env_name} not provided (tagged id required)")
+    rec.write("crawler-results")
     # Capture home signature up front: shards whose partition has no
     # home route (finance-3) still need the same-screen guard.
     deeplink("")

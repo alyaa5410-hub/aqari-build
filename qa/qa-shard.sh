@@ -178,6 +178,13 @@ case "$SHARD" in
     EMAIL_VAR="QA_${UPPER}_EMAIL"; PASS_VAR="QA_${UPPER}_PASSWORD"
     EMAIL="${!EMAIL_VAR:-}"; PASS="${!PASS_VAR:-}"
     TAG="${QA_ENV_NAME}-${ROLE}-${PART}"
+    # qa-parallel #12: buyer-5/renter-5 hit the 45m cancel during
+    # Maestro/sign-in, before the crawler ever wrote a result file,
+    # and vanished from summary with no result and no reason. Write
+    # an honest NOT TESTED placeholder up front; the crawler's
+    # incremental writes overwrite it as soon as it starts.
+    not_tested "$TAG" "$ROLE" \
+      "shard cancelled/interrupted before crawler produced results (placeholder written at shard start)"
     backend_metro || exit 1
     if [ -z "$EMAIL" ] || [ -z "$PASS" ]; then
       # Runtime self-seeding: account born and dies inside this job.
