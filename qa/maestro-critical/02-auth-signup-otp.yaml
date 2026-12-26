@@ -1,0 +1,27 @@
+# 02-auth-signup-otp — دور: guest — أزرار حرجة: 4
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://auth/sign-up
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0193 app/auth/sign-up.tsx:252 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
+# BTN-0194 app/auth/sign-up.tsx:255 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
+# BTN-0198 app/auth/verify-otp.tsx:169
+- scrollUntilVisible:
+    element: "إعادة إرسال الرمز"
+    direction: DOWN
+- assertVisible: "إعادة إرسال الرمز"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0198
+# BTN-0199 app/auth/verify-otp.tsx:185
+- scrollUntilVisible:
+    element: "تأكيد الحساب"
+    direction: DOWN
+- assertVisible: "تأكيد الحساب"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0199

@@ -1,0 +1,37 @@
+# 20-admin-part3 — دور: admin/finance/support — أزرار حرجة: 8
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://admin
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0119 app/admin/index.tsx:1894
+- scrollUntilVisible:
+    element: "سحب"
+    direction: DOWN
+- assertVisible: "سحب"
+- tapOn:
+    text: "سحب"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0119
+# BTN-0124 app/admin/index.tsx:1955
+- scrollUntilVisible:
+    element: "صرف مستحقات البائع والمحامي"
+    direction: DOWN
+- assertVisible: "صرف مستحقات البائع والمحامي"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0124
+# BTN-0125 app/admin/index.tsx:1994 ممنوع أتمتة (API/RLS) label=تسجيل التحويل
+# BTN-0126 app/admin/index.tsx:1995 ممنوع أتمتة (API/RLS) label=تسجيل التحويل
+# BTN-0127 app/admin/index.tsx:1996 ممنوع أتمتة (API/RLS) label=إعادة الإشعار
+# BTN-0128 app/admin/index.tsx:2001 ممنوع أتمتة (API/RLS) label=تحديث الحالة
+# BTN-0129 app/admin/index.tsx:2047 ممنوع أتمتة (API/RLS) label=عرض إثبات الدفع
+# TODO-SELECTIVE-TESTID BTN-0131 app/admin/index.tsx:2099 reason=duplicate-label-in-screen label=اعتماد

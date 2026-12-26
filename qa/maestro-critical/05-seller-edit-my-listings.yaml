@@ -1,0 +1,55 @@
+# 05-seller-edit-my-listings — دور: seller — أزرار حرجة: 8
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://my-listings
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0331 app/edit-listing/[id].tsx:353
+- scrollUntilVisible:
+    element: "تحديد الموقع على الخريطة"
+    direction: DOWN
+- assertVisible: "تحديد الموقع على الخريطة"
+- tapOn:
+    text: "تحديد الموقع على الخريطة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0331
+# TODO-SELECTIVE-TESTID BTN-0332 app/edit-listing/[id].tsx:381 reason=duplicate-label-in-screen label=الرئيسية
+# TODO-SELECTIVE-TESTID BTN-0333 app/edit-listing/[id].tsx:384 reason=duplicate-label-in-screen label=الرئيسية
+# BTN-0334 app/edit-listing/[id].tsx:394
+- scrollUntilVisible:
+    element: "تُعرض كل الصور في معرض تفاصيل الإعلان."
+    direction: DOWN
+- assertVisible: "تُعرض كل الصور في معرض تفاصيل الإعلان."
+- tapOn:
+    text: "تُعرض كل الصور في معرض تفاصيل الإعلان."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0334
+# TODO-SELECTIVE-TESTID BTN-0335 app/edit-listing/[id].tsx:404 reason=no-label-found label=UNKNOWN
+# BTN-0397 app/my-listings.tsx:282
+- scrollUntilVisible:
+    element: "حاول مرة أخرى."
+    direction: DOWN
+- assertVisible: "حاول مرة أخرى."
+- tapOn:
+    text: "حاول مرة أخرى."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0397
+# TODO-SELECTIVE-TESTID BTN-0399 app/my-listings.tsx:319 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0402 app/my-listings.tsx:349 reason=no-label-found label=UNKNOWN

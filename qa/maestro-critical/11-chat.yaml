@@ -1,0 +1,64 @@
+# 11-chat — دور: buyer/seller — أزرار حرجة: 11
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://chat/${QA_CONVERSATION_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0209 app/chat/[conversationId].tsx:475
+- scrollUntilVisible:
+    element: "تحميل رسائل أقدم"
+    direction: DOWN
+- assertVisible: "تحميل رسائل أقدم"
+- tapOn:
+    text: "تحميل رسائل أقدم"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0209
+# BTN-0210 app/chat/[conversationId].tsx:508
+- scrollUntilVisible:
+    element: "إعادة المحاولة"
+    direction: DOWN
+- assertVisible: "إعادة المحاولة"
+- tapOn:
+    text: "إعادة المحاولة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0210
+# TODO-SELECTIVE-TESTID BTN-0211 app/chat/[conversationId].tsx:522 reason=no-label-found label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0212 app/chat/[conversationId].tsx:530 reason=no-label-found label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0213 app/chat/[conversationId].tsx:552 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0214 app/chat/[conversationId].tsx:553 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0217 app/chat/[conversationId].tsx:583 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0218 app/chat/[conversationId].tsx:585 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0220 app/chat/[conversationId].tsx:616 reason=no-label-found label=UNKNOWN
+# BTN-0223 app/chat/[conversationId].tsx:640
+- scrollUntilVisible:
+    element: "الإبلاغ عن محاولة التفاف"
+    direction: DOWN
+- assertVisible: "الإبلاغ عن محاولة التفاف"
+- tapOn:
+    text: "الإبلاغ عن محاولة التفاف"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0223
+# BTN-0225 app/chat/[conversationId].tsx:663
+- scrollUntilVisible:
+    element: "إرسال"
+    direction: DOWN
+- assertVisible: "إرسال"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0225

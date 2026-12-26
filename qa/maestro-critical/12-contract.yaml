@@ -1,0 +1,58 @@
+# 12-contract — دور: buyer/seller/lawyer — أزرار حرجة: 11
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://contract/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0226 app/contract/[dealId].tsx:424
+- scrollUntilVisible:
+    element: "حاول مرة أخرى."
+    direction: DOWN
+- assertVisible: "حاول مرة أخرى."
+- tapOn:
+    text: "حاول مرة أخرى."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0226
+# TODO-SELECTIVE-TESTID BTN-0230 app/contract/[dealId].tsx:524 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0231 app/contract/[dealId].tsx:528 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0232 app/contract/[dealId].tsx:545
+- scrollUntilVisible:
+    element: "لم يُقَم بعد — التوقيع مقفل"
+    direction: DOWN
+- assertVisible: "لم يُقَم بعد — التوقيع مقفل"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0232
+# TODO-SELECTIVE-TESTID BTN-0234 app/contract/[dealId].tsx:577 reason=duplicate-label-in-screen label=طباعة
+# TODO-SELECTIVE-TESTID BTN-0235 app/contract/[dealId].tsx:583 reason=duplicate-label-in-screen label=طباعة
+# BTN-0236 app/contract/[dealId].tsx:590
+- scrollUntilVisible:
+    element: "نسخ النص"
+    direction: DOWN
+- assertVisible: "نسخ النص"
+- tapOn:
+    text: "نسخ النص"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0236
+# TODO-SELECTIVE-TESTID BTN-0237 app/contract/[dealId].tsx:594 reason=duplicate-label-in-screen label=طباعة
+# BTN-0238 app/contract/[dealId].tsx:598
+- scrollUntilVisible:
+    element: "تنزيل (HTML)"
+    direction: DOWN
+- assertVisible: "تنزيل (HTML)"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0238
+# TODO-SELECTIVE-TESTID BTN-0240 app/contract/[dealId].tsx:615 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0243 app/contract/[dealId].tsx:684 ممنوع أتمتة (API/RLS) label=UNKNOWN

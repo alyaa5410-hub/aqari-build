@@ -1,0 +1,38 @@
+id,operation,allowed_roles,denied_roles,db_effect_check,evidence_area,status
+API-01,إنشاء إعلان (بلا صور = صورة افتراضية),seller/office صاحب الحساب,"guest,buyer-only بلا صلاحية نشر إن وجدت",listings صف جديد owner=actor وimages تحوي الافتراضية,add-listing,NOT TESTED
+API-02,تعديل إعلان,"owner,admin","seller آخر,buyer,guest",listings.updated_at تغير والقيم الجديدة فقط,edit-listing,NOT TESTED
+API-03,حذف/إغلاق إعلان,"owner,admin",غير المالك,listing status/حذف ولا صف يتيم,my-listings,NOT TESTED
+API-04,طلب عقار (اطلب عقارك),buyer/renter مسجل,guest,property_requests صف جديد,request-property,NOT TESTED
+API-05,بدء محادثة,buyer/renter مسجل,"guest,owner لنفسه",conversations صف واحد للطرفين,chat,NOT TESTED
+API-06,إرسال رسالة وحظر تسريب تواصل,طرفا المحادثة,طرف ثالث,messages: النظيفة تُحفظ، ورقم الهاتف لا يُحفظ كفقاعة,chat/contactFilter,NOT TESTED
+API-07,طلب معاينة,buyer/renter,"seller لنفسه,guest",viewings صف requested والموقع الدقيق مخفي,deal,NOT TESTED
+API-08,تأكيد البائع المعاينة وكشف الموقع الدقيق,seller المالك,"buyer,admin بلا تأكيد بائع",viewing confirmed وختم كشف الموقع بعد التأكيد فقط,deal,NOT TESTED
+API-09,تقديم عرض رسمي,buyer/renter بعد معاينة مؤكدة,"قبل المعاينة,seller",offers صف وdeal.stage=offer_submitted,offer/gating,NOT TESTED
+API-10,قبول/رفض عرض,seller المالك,"buyer,طرف ثالث",stage offer_accepted/rejected مرة واحدة,deal,NOT TESTED
+API-11,رفع إثبات عربون,buyer/renter طرف الصفقة,"seller,طرف ثالث",transactions/proof صف pending بلا اعتماد ذاتي,payments,NOT TESTED
+API-12,اعتماد/رفض دفعة,admin/finance-verifier,"buyer,seller,finance بلا خدمة",txn verified وstage deposit_paid عند الاكتمال,payments/admin,NOT TESTED
+API-13,إنشاء توزيع صرف,finance منفذ غير الموثق,"الموثق المالي نفسه,buyer,seller",payout split صف ومنشئه != موثق الدفعة,payments SoD,NOT TESTED
+API-14,صرف نهائي بعد عقد وشاهدين,admin/finance,قبل توقيع العقد أو شاهد واحد,payout لا ينشأ إلا contract_signed+witnesses=2 متميزين,payments,NOT TESTED
+API-15,استرداد عربون عند عدم إتمام,admin/finance,seller يطلب مصادرة,refund كامل للمشتري، صفر مصادرة,admin,NOT TESTED
+API-16,قرار إلغاء صفقة,admin/staff مخول,طرفا الصفقة منفردين,deal cancelled وrefund مسجل,admin,NOT TESTED
+API-17,تعيين محامٍ,admin/طرف مخول حسب السياسة,lawyer يعين نفسه,lawyer_assignments صف pending,lawyer/assign,NOT TESTED
+API-18,قبول المحامي التكليف,lawyer المعين,lawyer آخر,assignment accepted,lawyer-review,NOT TESTED
+API-19,توثيق المحامي العقار/الصك,lawyer المعين المقبول,"buyer,seller,lawyer غير معين",verification صف وstage يتقدم,lawyer/verify,NOT TESTED
+API-20,توليد عقد,طرفا الصفقة بعد deposit_paid,قبل العربون,contracts snapshot مجمد,contract/gating,NOT TESTED
+API-21,توقيع عقد (طرف),seller/buyer عن نفسه فقط,"التوقيع عن الطرف الآخر,admin",contract_signatures صف واحد لكل دور,contract,NOT TESTED
+API-22,دعوة شاهد,طرف مخول,finance بلا صلاحية دعوة (بند مفتوح),witness_invites صف token hash لا نصي,contract/witness,NOT TESTED
+API-23,توقيع شاهد وحضور,شاهد مدعو متميز حاضر,"نفس الشاهد مرتين,طرف الصفقة",witnesses صفان متميزان موقعان,witness,NOT TESTED
+API-24,رفع مستندات شاهد/هوية,الشاهد نفسه,طرف ثالث,witness-docs خاص، لا رابط عام,witness,NOT TESTED
+API-25,رابط اجتماع فيديو,admin/meetings staff,"buyer,seller",meeting link محفوظ,deal/video,NOT TESTED
+API-26,تأكيد حضور/إقامة اجتماع,meetings staff/admin,طرفا الصفقة,meeting attendance صف,deal/meeting,NOT TESTED
+API-27,طلب بريميوم ورفع إثبات,seller/office/lawyer صاحب الحساب,"guest,حساب آخر",premium_requests pending,premium,NOT TESTED
+API-28,اعتماد/رفض بريميوم وتجديد,admin,صاحب الطلب نفسه,premium_until يتجدد من الحالي لا ينقص,admin/premium,NOT TESTED
+API-29,اعتماد مكتب/محامٍ,admin,صاحب الطلب,office/lawyer status approved,admin,NOT TESTED
+API-30,إشراف مستخدم (حظر/تعليق/استعادة),admin,"staff محدود,المستخدم نفسه",profile status + audit log,admin,NOT TESTED
+API-31,ضبط درجة ثقة,admin,غير admin,trust_score مقصوص 0-100 ويثبت,admin,NOT TESTED
+API-32,رد دعم على تذكرة,support/admin,مستخدم آخر,support ticket reply وstatus,admin/support,NOT TESTED
+API-33,منح/سحب دور موظف,admin,"staff,finance",platform_staff صف/إلغاء + audit,fn_staff_grant,NOT TESTED
+API-34,قراءة أدوار/خدمات الموظف,الموظف نفسه,مستخدم عادي يقرأ غيره,fn_my_staff_roles/services ترجع الذاتي فقط,dataService:8931,NOT TESTED
+API-35,تمييز إعلان/مكتب (featured),admin أو premium مخول,seller عادي بلا premium,featured_until محفوظ,admin/my-listings,NOT TESTED
+API-36,تقييم بعد صفقة,طرف الصفقة المكتملة,"طرف ثالث,قبل الإتمام",reviews صف واحد لكل طرف,review,NOT TESTED
+API-37,إشعار قرار بريميوم/مكتب/محامٍ لصاحب الطلب,النظام,-,notifications صف لصاحب الطلب (فجوة خادمية معروفة),notifications,NOT TESTED

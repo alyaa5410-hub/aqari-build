@@ -1,0 +1,67 @@
+# 23-admin-part6 — دور: admin/finance/support — أزرار حرجة: 8
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://admin
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0149 app/admin/index.tsx:2524
+- scrollUntilVisible:
+    element: "خفض الثقة 10"
+    direction: DOWN
+- assertVisible: "خفض الثقة 10"
+- tapOn:
+    text: "خفض الثقة 10"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0149
+# BTN-0150 app/admin/index.tsx:2531
+- scrollUntilVisible:
+    element: "رفع الثقة 10"
+    direction: DOWN
+- assertVisible: "رفع الثقة 10"
+- tapOn:
+    text: "رفع الثقة 10"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0150
+# TODO-SELECTIVE-TESTID BTN-0151 app/admin/index.tsx:2540 reason=duplicate-label-in-screen label=سحب صفة محامٍ
+# TODO-SELECTIVE-TESTID BTN-0152 app/admin/index.tsx:2548 reason=duplicate-label-in-screen label=سحب صفة محامٍ
+# BTN-0153 app/admin/index.tsx:2557
+- scrollUntilVisible:
+    element: "لا مستخدمين بعد."
+    direction: DOWN
+- assertVisible: "لا مستخدمين بعد."
+- tapOn:
+    text: "لا مستخدمين بعد."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0153
+# BTN-0154 app/admin/index.tsx:2582
+- scrollUntilVisible:
+    element: "إغلاق الطلب"
+    direction: DOWN
+- assertVisible: "إغلاق الطلب"
+- tapOn:
+    text: "إغلاق الطلب"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0154
+# TODO-SELECTIVE-TESTID BTN-0155 app/admin/index.tsx:2642 reason=duplicate-label-in-screen label=توليد رابط تلقائي (مجاني)
+# TODO-SELECTIVE-TESTID BTN-0156 app/admin/index.tsx:2652 reason=duplicate-label-in-screen label=توليد رابط تلقائي (مجاني)

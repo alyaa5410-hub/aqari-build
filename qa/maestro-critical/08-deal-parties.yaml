@@ -1,0 +1,155 @@
+# 08-deal-parties — دور: buyer/seller — أزرار حرجة: 18
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://deal/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0245 app/deal/[dealId].tsx:671
+- scrollUntilVisible:
+    element: "حاول مرة أخرى."
+    direction: DOWN
+- assertVisible: "حاول مرة أخرى."
+- tapOn:
+    text: "حاول مرة أخرى."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0245
+# BTN-0248 app/deal/[dealId].tsx:746
+- scrollUntilVisible:
+    element: "قبول العرض"
+    direction: DOWN
+- assertVisible: "قبول العرض"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0248
+# BTN-0249 app/deal/[dealId].tsx:749
+- scrollUntilVisible:
+    element: "رفض العرض"
+    direction: DOWN
+- assertVisible: "رفض العرض"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0249
+# BTN-0250 app/deal/[dealId].tsx:756 ممنوع أتمتة (API/RLS) label=دليل الصفقات
+# BTN-0251 app/deal/[dealId].tsx:829 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0253 app/deal/[dealId].tsx:858
+- scrollUntilVisible:
+    element: "أوافق على الإلغاء"
+    direction: DOWN
+- assertVisible: "أوافق على الإلغاء"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0253
+# BTN-0254 app/deal/[dealId].tsx:861
+- scrollUntilVisible:
+    element: "اعتراض"
+    direction: DOWN
+- assertVisible: "اعتراض"
+- tapOn:
+    text: "اعتراض"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0254
+# BTN-0255 app/deal/[dealId].tsx:870 ممنوع أتمتة (API/RLS) label=استرداد للمشتري
+# BTN-0257 app/deal/[dealId].tsx:901
+- scrollUntilVisible:
+    element: "المحامي المُعيَّن"
+    direction: DOWN
+- assertVisible: "المحامي المُعيَّن"
+- tapOn:
+    text: "المحامي المُعيَّن"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0257
+# TODO-SELECTIVE-TESTID BTN-0260 app/deal/[dealId].tsx:960 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0261 app/deal/[dealId].tsx:979
+- scrollUntilVisible:
+    element: "رفع/توثيق وثائق الملكية"
+    direction: DOWN
+- assertVisible: "رفع/توثيق وثائق الملكية"
+- tapOn:
+    text: "رفع/توثيق وثائق الملكية"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0261
+# BTN-0264 app/deal/[dealId].tsx:1044
+- scrollUntilVisible:
+    element: "جهّز رابط الاجتماع (مجاني — بلا تسجيل)"
+    direction: DOWN
+- assertVisible: "جهّز رابط الاجتماع (مجاني — بلا تسجيل)"
+- tapOn:
+    text: "جهّز رابط الاجتماع (مجاني — بلا تسجيل)"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0264
+# BTN-0267 app/deal/[dealId].tsx:1118
+- scrollUntilVisible:
+    element: "أثبت حضور الشاهد"
+    direction: DOWN
+- assertVisible: "أثبت حضور الشاهد"
+- tapOn:
+    text: "أثبت حضور الشاهد"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0267
+# BTN-0268 app/deal/[dealId].tsx:1127
+- scrollUntilVisible:
+    element: "تحقق نهائي"
+    direction: DOWN
+- assertVisible: "تحقق نهائي"
+- tapOn:
+    text: "تحقق نهائي"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0268
+# BTN-0269 app/deal/[dealId].tsx:1136
+- scrollUntilVisible:
+    element: "إزالة"
+    direction: DOWN
+- assertVisible: "إزالة"
+- tapOn:
+    text: "إزالة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0269
+# TODO-SELECTIVE-TESTID BTN-0272 app/deal/[dealId].tsx:1199 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0273 app/deal/[dealId].tsx:1209 reason=text-dynamic label=UNKNOWN
+# BTN-0274 app/deal/[dealId].tsx:1218
+- scrollUntilVisible:
+    element: "تقييم المكتب بعد الصفقة"
+    direction: DOWN
+- assertVisible: "تقييم المكتب بعد الصفقة"
+- tapOn:
+    text: "تقييم المكتب بعد الصفقة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0274

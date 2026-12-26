@@ -1,0 +1,25 @@
+# 21-admin-part4 — دور: admin/finance/support — أزرار حرجة: 8
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://admin
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0132 app/admin/index.tsx:2106 reason=duplicate-label-in-screen label=رفض
+# BTN-0134 app/admin/index.tsx:2194
+- scrollUntilVisible:
+    element: "اعتماد المحامي/المكتب"
+    direction: DOWN
+- assertVisible: "اعتماد المحامي/المكتب"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0134
+# TODO-SELECTIVE-TESTID BTN-0135 app/admin/index.tsx:2201 reason=duplicate-label-in-screen label=رفض
+# TODO-SELECTIVE-TESTID BTN-0136 app/admin/index.tsx:2276 reason=duplicate-label-in-screen label=اعتماد
+# TODO-SELECTIVE-TESTID BTN-0137 app/admin/index.tsx:2283 reason=duplicate-label-in-screen label=رفض
+# TODO-SELECTIVE-TESTID BTN-0138 app/admin/index.tsx:2325 reason=duplicate-label-in-screen label=إلغاء التمييز
+# TODO-SELECTIVE-TESTID BTN-0139 app/admin/index.tsx:2326 reason=duplicate-label-in-screen label=إلغاء التمييز
+# TODO-SELECTIVE-TESTID BTN-0140 app/admin/index.tsx:2330 reason=duplicate-label-in-screen label=إلغاء التمييز

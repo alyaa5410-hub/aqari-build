@@ -1,0 +1,13 @@
+# 14-lawyer-assign-review — دور: admin/lawyer — أزرار حرجة: 2
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://lawyer-review
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0349 app/lawyer/assign/[dealId].tsx:219 reason=no-label-found label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0363 app/lawyer-review/[dealId].tsx:137 reason=no-label-found label=UNKNOWN

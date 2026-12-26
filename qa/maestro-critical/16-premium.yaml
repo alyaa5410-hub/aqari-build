@@ -1,0 +1,54 @@
+# 16-premium — دور: seller/office/lawyer — أزرار حرجة: 7
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://premium
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0425 app/premium.tsx:458 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0426 app/premium.tsx:500 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0427 app/premium.tsx:545 reason=text-dynamic label=UNKNOWN
+# BTN-0428 app/premium.tsx:604
+- scrollUntilVisible:
+    element: "هذه الباقة متاحة للمحامين المعتمدين فقط."
+    direction: DOWN
+- assertVisible: "هذه الباقة متاحة للمحامين المعتمدين فقط."
+- tapOn:
+    text: "هذه الباقة متاحة للمحامين المعتمدين فقط."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0428
+# BTN-0431 app/premium.tsx:723
+- scrollUntilVisible:
+    element: "طلبك قيد المراجعة لدى الإدارة"
+    direction: DOWN
+- assertVisible: "طلبك قيد المراجعة لدى الإدارة"
+- tapOn:
+    text: "طلبك قيد المراجعة لدى الإدارة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0431
+# BTN-0432 app/premium.tsx:758
+- scrollUntilVisible:
+    element: "ماذا يحدث بعد الاشتراك؟"
+    direction: DOWN
+- assertVisible: "ماذا يحدث بعد الاشتراك؟"
+- tapOn:
+    text: "ماذا يحدث بعد الاشتراك؟"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0432
+# TODO-SELECTIVE-TESTID BTN-0436 app/premium.tsx:893 reason=suspect-nearby-text label=UNKNOWN

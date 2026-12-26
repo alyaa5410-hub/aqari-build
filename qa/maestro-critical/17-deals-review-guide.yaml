@@ -1,0 +1,41 @@
+# 17-deals-review-guide — دور: buyer/seller — أزرار حرجة: 6
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://deals
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0310 app/deal-guide.tsx:356
+- scrollUntilVisible:
+    element: "نفّذ الخطوة الآن"
+    direction: DOWN
+- assertVisible: "نفّذ الخطوة الآن"
+- tapOn:
+    text: "نفّذ الخطوة الآن"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0310
+# TODO-SELECTIVE-TESTID BTN-0312 app/deals.tsx:118 reason=duplicate-label-in-screen label=حاول مرة أخرى.
+# TODO-SELECTIVE-TESTID BTN-0313 app/deals.tsx:126 reason=duplicate-label-in-screen label=حاول مرة أخرى.
+# TODO-SELECTIVE-TESTID BTN-0448 app/review/[dealId].tsx:147 reason=no-label-found label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0481 src/components/DealFlowGuide.tsx:108 reason=text-dynamic label=UNKNOWN
+# BTN-0482 src/components/DealFlowGuide.tsx:207
+- scrollUntilVisible:
+    element: "الدليل الكامل"
+    direction: DOWN
+- assertVisible: "الدليل الكامل"
+- tapOn:
+    text: "الدليل الكامل"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0482

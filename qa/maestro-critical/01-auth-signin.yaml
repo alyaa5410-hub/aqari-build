@@ -1,0 +1,17 @@
+# 01-auth-signin — دور: guest — أزرار حرجة: 6
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://auth/sign-in
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0184 app/auth/sign-in.tsx:155 ممنوع أتمتة (API/RLS) label=رجوع
+# BTN-0185 app/auth/sign-in.tsx:172 ممنوع أتمتة (API/RLS) label=English
+# BTN-0189 app/auth/sign-in.tsx:265 ممنوع أتمتة (API/RLS) label=تسجيل الدخول
+# BTN-0190 app/auth/sign-in.tsx:291 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
+# BTN-0191 app/auth/sign-in.tsx:304 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0423 app/onboarding.tsx:87 ممنوع أتمتة (API/RLS) label=تخطي

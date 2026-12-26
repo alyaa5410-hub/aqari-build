@@ -1,0 +1,29 @@
+# 25-admin-part8 — دور: admin/finance/support — أزرار حرجة: 6
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://admin
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0165 app/admin/index.tsx:2858 reason=duplicate-label-in-screen label=إلغاء التمييز
+# TODO-SELECTIVE-TESTID BTN-0166 app/admin/index.tsx:2859 reason=duplicate-label-in-screen label=إلغاء التمييز
+# TODO-SELECTIVE-TESTID BTN-0167 app/admin/index.tsx:2860 reason=duplicate-label-in-screen label=إلغاء التمييز
+# TODO-SELECTIVE-TESTID BTN-0168 app/admin/index.tsx:2864 reason=duplicate-label-in-screen label=إلغاء التمييز
+# BTN-0169 app/admin/index.tsx:2874
+- scrollUntilVisible:
+    element: "لا توجد مكاتب بعد."
+    direction: DOWN
+- assertVisible: "لا توجد مكاتب بعد."
+- tapOn:
+    text: "لا توجد مكاتب بعد."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0169
+# BTN-0170 app/admin/index.tsx:2908 ممنوع أتمتة (API/RLS) label=فتح المستند في تبويب جديد

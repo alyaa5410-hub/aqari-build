@@ -1,0 +1,35 @@
+# 04-seller-add-listing — دور: seller — أزرار حرجة: 6
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://add-listing
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0067 app/add-listing.tsx:533 reason=text-dynamic label=UNKNOWN
+# BTN-0071 app/add-listing.tsx:609
+- scrollUntilVisible:
+    element: "تحديد الموقع على الخريطة"
+    direction: DOWN
+- assertVisible: "تحديد الموقع على الخريطة"
+- tapOn:
+    text: "تحديد الموقع على الخريطة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0071
+# TODO-SELECTIVE-TESTID BTN-0072 app/add-listing.tsx:630 reason=text-dynamic label=UNKNOWN
+# BTN-0080 app/add-listing.tsx:787
+- scrollUntilVisible:
+    element: "حذف"
+    direction: DOWN
+- assertVisible: "حذف"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0080
+# TODO-SELECTIVE-TESTID BTN-0081 app/add-listing.tsx:797 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0085 app/add-listing.tsx:871 reason=no-label-found label=UNKNOWN

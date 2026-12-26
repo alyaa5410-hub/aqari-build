@@ -1,0 +1,58 @@
+# 10-deal-meeting-video — دور: buyer/seller — أزرار حرجة: 5
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://deal/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0276 app/deal/meeting/[dealId].tsx:124
+- scrollUntilVisible:
+    element: "مشاركة الرابط"
+    direction: DOWN
+- assertVisible: "مشاركة الرابط"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0276
+# BTN-0277 app/deal/meeting/[dealId].tsx:141
+- scrollUntilVisible:
+    element: "ادخل الاجتماع الآن"
+    direction: DOWN
+- assertVisible: "ادخل الاجتماع الآن"
+- tapOn:
+    text: "ادخل الاجتماع الآن"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0277
+# BTN-0303 app/deal/video/[dealId].tsx:216
+- scrollUntilVisible:
+    element: "إنشاء غرفة Google Meet"
+    direction: DOWN
+- assertVisible: "إنشاء غرفة Google Meet"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0303
+# BTN-0304 app/deal/video/[dealId].tsx:228
+- scrollUntilVisible:
+    element: "إنشاء اجتماع Zoom"
+    direction: DOWN
+- assertVisible: "إنشاء اجتماع Zoom"
+- tapOn:
+    text: "إنشاء اجتماع Zoom"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0304
+# BTN-0305 app/deal/video/[dealId].tsx:247
+- scrollUntilVisible:
+    element: "جلسة التوقيع بالفيديو"
+    direction: DOWN
+- assertVisible: "جلسة التوقيع بالفيديو"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0305

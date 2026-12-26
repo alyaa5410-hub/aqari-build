@@ -1,0 +1,42 @@
+# 09-deal-payments — دور: buyer/seller/finance — أزرار حرجة: 19
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://deal/payments/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0278 app/deal/payments/[dealId].tsx:599
+- scrollUntilVisible:
+    element: "حاول مرة أخرى."
+    direction: DOWN
+- assertVisible: "حاول مرة أخرى."
+- tapOn:
+    text: "حاول مرة أخرى."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0278
+# TODO-SELECTIVE-TESTID BTN-0279 app/deal/payments/[dealId].tsx:617 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0280 app/deal/payments/[dealId].tsx:636 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0281 app/deal/payments/[dealId].tsx:652 ممنوع أتمتة (API/RLS) label=حساب أمانة المنصة (يُحوّل إليه المال)
+# TODO-SELECTIVE-TESTID BTN-0283 app/deal/payments/[dealId].tsx:778 reason=duplicate-label-in-screen label=حساب أمانة المنصة (يُحوّل إليه المال)
+# BTN-0284 app/deal/payments/[dealId].tsx:904 ممنوع أتمتة (API/RLS) label=عرض إثبات التحويل
+# BTN-0285 app/deal/payments/[dealId].tsx:921 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0286 app/deal/payments/[dealId].tsx:961 ممنوع أتمتة (API/RLS) label=عرض إثبات التحويل
+# BTN-0287 app/deal/payments/[dealId].tsx:977 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0288 app/deal/payments/[dealId].tsx:997 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0289 app/deal/payments/[dealId].tsx:1032 ممنوع أتمتة (API/RLS) label=حسابي البنكي للاستلام
+# TODO-SELECTIVE-TESTID BTN-0291 app/deal/payments/[dealId].tsx:1118 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0292 app/deal/payments/[dealId].tsx:1135 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0293 app/deal/payments/[dealId].tsx:1145 ممنوع أتمتة (API/RLS) label=إلغاء طلب الدفع هذا
+# TODO-SELECTIVE-TESTID BTN-0294 app/deal/payments/[dealId].tsx:1165 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0295 app/deal/payments/[dealId].tsx:1170 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0296 app/deal/payments/[dealId].tsx:1175 reason=suspect-nearby-text label=UNKNOWN
+# BTN-0299 app/deal/payments/[dealId].tsx:1245 ممنوع أتمتة (API/RLS) label=فتح المستند في تبويب جديد
+# TODO-SELECTIVE-TESTID BTN-0301 app/deal/payments/[dealId].tsx:1292 reason=text-dynamic label=UNKNOWN

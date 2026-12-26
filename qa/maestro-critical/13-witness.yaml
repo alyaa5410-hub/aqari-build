@@ -1,0 +1,41 @@
+# 13-witness — دور: witness-token — أزرار حرجة: 6
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://contract/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0465 app/witness/[token].tsx:188
+- scrollUntilVisible:
+    element: "ادخل الاجتماع"
+    direction: DOWN
+- assertVisible: "ادخل الاجتماع"
+- tapOn:
+    text: "ادخل الاجتماع"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0465
+# TODO-SELECTIVE-TESTID BTN-0468 app/witness/[token].tsx:245 reason=duplicate-label-in-screen label=متابعة
+# TODO-SELECTIVE-TESTID BTN-0469 app/witness/[token].tsx:254 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0470 app/witness/[token].tsx:260 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0472 app/witness/[token].tsx:270 reason=duplicate-label-in-screen label=متابعة
+# BTN-0474 app/witness/[token].tsx:284
+- scrollUntilVisible:
+    element: "تم تسجيل شهادتك"
+    direction: DOWN
+- assertVisible: "تم تسجيل شهادتك"
+- tapOn:
+    text: "تم تسجيل شهادتك"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0474

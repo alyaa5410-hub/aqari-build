@@ -1,0 +1,49 @@
+# 19-admin-part2 — دور: admin/finance/support — أزرار حرجة: 8
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://admin
+- waitForAnimationToEnd:
+    timeout: 15000
+# TODO-SELECTIVE-TESTID BTN-0108 app/admin/index.tsx:1473 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0110 app/admin/index.tsx:1503 reason=duplicate-label-in-screen label=اعتماد
+# TODO-SELECTIVE-TESTID BTN-0111 app/admin/index.tsx:1506 reason=duplicate-label-in-screen label=رفض
+# BTN-0112 app/admin/index.tsx:1549
+- scrollUntilVisible:
+    element: "الإفراج (التحويل الفعلي)"
+    direction: DOWN
+- assertVisible: "الإفراج (التحويل الفعلي)"
+- tapOn:
+    text: "الإفراج (التحويل الفعلي)"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0112
+# BTN-0113 app/admin/index.tsx:1586 ممنوع أتمتة (API/RLS) label=UNKNOWN
+# BTN-0114 app/admin/index.tsx:1620 ممنوع أتمتة (API/RLS) label=تأكيد الاسترداد
+# BTN-0116 app/admin/index.tsx:1668
+- scrollUntilVisible:
+    element: "تأكيد الإبطال"
+    direction: DOWN
+- assertVisible: "تأكيد الإبطال"
+# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
+- takeScreenshot: btn-0116
+# BTN-0118 app/admin/index.tsx:1814
+- scrollUntilVisible:
+    element: "المعاملات الحية (Escrow-Ledger)"
+    direction: DOWN
+- assertVisible: "المعاملات الحية (Escrow-Ledger)"
+- tapOn:
+    text: "المعاملات الحية (Escrow-Ledger)"
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0118

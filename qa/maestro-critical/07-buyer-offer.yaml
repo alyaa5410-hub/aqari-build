@@ -1,0 +1,25 @@
+# 07-buyer-offer — دور: buyer — أزرار حرجة: 2
+# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
+# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
+- openLink: aqari://deal/${QA_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 15000
+# BTN-0406 app/offer/[dealId].tsx:173
+- scrollUntilVisible:
+    element: "حاول مرة أخرى."
+    direction: DOWN
+- assertVisible: "حاول مرة أخرى."
+- tapOn:
+    text: "حاول مرة أخرى."
+- waitForAnimationToEnd:
+    timeout: 5000
+- pressKey: Back
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: btn-0406
+# TODO-SELECTIVE-TESTID BTN-0408 app/offer/[dealId].tsx:246 reason=no-label-found label=UNKNOWN
