@@ -160,7 +160,8 @@ jobs:
           script: bash qa/qa-one-day.sh
         env:
           QA_FLOW_SET: ${{ inputs.flow_set }}
-          QA_SUPABASE_ANON_KEY: ${{ secrets.QA_STAGING_ANON_KEY }}
+          QA_SUPABASE_ANON_KEY: ${{ secrets.QA_STAGING_SUPABASE_ANON_KEY }}
+          QA_STAGING_REF: ${{ secrets.QA_STAGING_REF }}
           QA_SELLER_EMAIL: ${{ secrets.QA_SELLER_EMAIL }}
           QA_SELLER_PASSWORD: ${{ secrets.QA_SELLER_PASSWORD }}
           QA_BUYER_EMAIL: ${{ secrets.QA_BUYER_EMAIL }}
