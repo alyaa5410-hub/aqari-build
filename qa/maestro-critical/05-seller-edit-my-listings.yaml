@@ -26,7 +26,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     visibilityPercentage: 100
-    speed: 10
+    speed: 40
     timeout: 30000
 - tapOn:
     id: "qa-profile-my-listings"
@@ -38,7 +38,7 @@ appId: com.aqari.app
       id: "qa-my-listing-card-${QA_LISTING_ID}"
     direction: DOWN
     centerElement: true
-    speed: 20
+    speed: 40
     timeout: 15000
 - assertVisible:
     id: "qa-my-listing-card-${QA_LISTING_ID}"

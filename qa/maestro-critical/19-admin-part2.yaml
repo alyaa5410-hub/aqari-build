@@ -23,7 +23,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     visibilityPercentage: 100
-    speed: 10
+    speed: 40
     timeout: 30000
 - tapOn:
     id: "qa-profile-admin-panel"
@@ -34,8 +34,15 @@ appId: com.aqari.app
     visible:
       id: "qa-admin-screen"
     timeout: 15000
+# qa-fix-25: screen marker exists during loading too; readiness is the
+# distinctive tab strip (qa-admin-ready), waited up to 30s. Screen alone
+# is not PASS; persistent loading (qa-admin-loading) fails here.
+- extendedWaitUntil:
+    visible:
+      id: "qa-admin-ready"
+    timeout: 30000
 - assertVisible:
-    id: "qa-admin-screen"
+    id: "qa-admin-ready"
 - assertVisible: "لوحة الإدارة"
 # تبويب «المقابل المالي» app/admin/index.tsx:1222 + i18n.ts:2214
 - scrollUntilVisible:
@@ -43,7 +50,7 @@ appId: com.aqari.app
       id: "qa-admin-tab-financial"
     direction: RIGHT
     centerElement: true
-    speed: 20
+    speed: 40
     timeout: 15000
 - tapOn:
     id: "qa-admin-tab-financial"

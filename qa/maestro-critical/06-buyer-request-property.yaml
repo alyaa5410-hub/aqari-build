@@ -28,7 +28,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     visibilityPercentage: 100
-    speed: 10
+    speed: 40
     timeout: 15000
 - assertVisible: "المدينة *"
 - tapOn:
@@ -41,7 +41,7 @@ appId: com.aqari.app
       id: "qa-request-contact-phone-input"
     direction: DOWN
     centerElement: true
-    speed: 20
+    speed: 40
     timeout: 15000
 - tapOn:
     id: "qa-request-contact-phone-input"

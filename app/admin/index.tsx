@@ -1201,15 +1201,15 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
 
   if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+      <View testID="qa-admin-screen" style={styles.centered}>
+        <ActivityIndicator testID="qa-admin-loading" color={colors.primary} />
       </View>
     );
   }
 
   if (loadError) {
     return (
-      <View style={styles.centered}>
+      <View testID="qa-admin-screen" style={styles.centered}>
         <Ionicons name="cloud-offline-outline" size={32} color={colors.onSurfaceVariant} />
         <Text style={styles.emptyText}>{loadError}</Text>
         <Pressable style={styles.retryButton} onPress={load}>
@@ -1221,7 +1221,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
 
   if (!profile?.isAdmin && !isVerifier && !limitedStaff) {
     return (
-      <View style={styles.centered}>
+      <View testID="qa-admin-screen" style={styles.centered}>
         <Ionicons name="lock-closed-outline" size={32} color={colors.onSurfaceVariant} />
         <Text style={styles.emptyText}>{t("admin.adminOnly")}</Text>
       </View>
@@ -1239,6 +1239,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
     <View testID="qa-admin-screen" style={styles.screen}>
       {profile?.isAdmin ? (
       <ScrollView
+        testID="qa-admin-ready"
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.segmentRow}

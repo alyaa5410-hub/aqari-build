@@ -30,7 +30,7 @@ appId: com.aqari.app
       id: "qa-premium-support-entry"
     direction: DOWN
     centerElement: true
-    speed: 20
+    speed: 40
     timeout: 15000
 - tapOn:
     id: "qa-premium-support-entry"
