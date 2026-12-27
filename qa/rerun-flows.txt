@@ -1,8 +1,6 @@
-# Board 2026-12-27 after #21: full 21 undecided flows restored,
-# 02 first (round-robin shard split makes it first on shard 0).
-# PASS flows (gate, 01, buyer, 11, 17, 24, guest decided) not repeated.
+# Board after #23: 20 undecided only (03 PASS not repeated),
+# 2 balanced shards round-robin.
 02-auth-signup-otp
-03-auth-password
 04-seller-add-listing
 05-seller-edit-my-listings
 06-buyer-request-property

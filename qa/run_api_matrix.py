@@ -1743,7 +1743,15 @@ class Matrix:
             return self.seed["witness"]
         chain = self._chain_assignment("lawyer", accept=False)
         buyer = self.client("buyer")
-        if not chain or not buyer:
+        if not buyer:
+            return None
+        if not chain:
+            # #23: lawyer chain failed on one shard -> witness token
+            # empty. Fall back to inviting on the offer-chain deal
+            # (buyer is a party, authorized; no service_role).
+            chain = self._chain("offer")
+        if not chain:
+            self.seed["witness_error"] = "no deal chain for witness invite"
             return None
         st, bd = buyer.rpc("fn_invite_witness", {
             "p_deal_id": chain["deal"]["id"],

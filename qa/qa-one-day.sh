@@ -646,8 +646,9 @@ CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
 cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
   # Board 2026-12-27: breaker ACTIVE in rerun too - 3 failures with
   # the same cause stop the group (time is the axis; #17 burned 90m).
-  # Board #6: 3 consecutive flows with zero verified taps stop the
-  # run regardless of cause signature (signature kept as diagnosis).
+  # Board after #23: different failures do NOT stop the shard;
+  # only the same mechanical cause 3x consecutively without
+  # progress trips. Zero-tap count kept as diagnosis only.
   if [ "$1" = "PASS" ] && [ "${3:-0}" != "0" ] && [ "${3:-null}" != "null" ]; then
     CB_NOPROGRESS=0; CB_SIG=""; CB_STREAK=0; return 0
   fi
@@ -661,7 +662,6 @@ cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
       local sig
       sig="$1:$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]' | sed -E 's/[0-9a-f-]{8,}/#/g; s/[0-9]+/#/g' | cut -c1-120)"
       if [ "$sig" = "$CB_SIG" ]; then CB_STREAK=$((CB_STREAK+1)); else CB_SIG="$sig"; CB_STREAK=1; fi
-      if [ "$CB_NOPROGRESS" -ge 3 ]; then CB_TRIPPED="no-progress: 3 consecutive flows, zero verified taps (last: $sig)"; echo "CIRCUIT BREAKER maestro: $CB_TRIPPED"; fi
       if [ "$CB_STREAK" -ge 3 ] && [ -z "$CB_TRIPPED" ]; then CB_TRIPPED="same-cause: 3 consecutive failures ($sig)"; echo "CIRCUIT BREAKER maestro: $CB_TRIPPED"; fi
       ;;
     *) CB_SIG=""; CB_STREAK=0 ;;

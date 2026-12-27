@@ -22,6 +22,14 @@ appId: com.aqari.app
 - assertVisible: "صف العقار الذي تبحث عنه"
 # المدينة إلزامية app/request-property.tsx:173-177 + i18n.ts:1292 (بلا placeholder: below)
 - assertVisible: "المدينة *"
+- scrollUntilVisible:
+    element: "المدينة *"
+    direction: DOWN
+    centerElement: true
+    visibilityPercentage: 100
+    speed: 10
+    timeout: 15000
+- assertVisible: "المدينة *"
 - tapOn:
     point: "75%,36%"  # city input, right column RTL (#16 below-selector hit neighbourhood)
 - inputText: ${QA_REQUEST_CITY}
