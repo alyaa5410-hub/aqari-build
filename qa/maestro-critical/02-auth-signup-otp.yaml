@@ -11,9 +11,22 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 15000
 
-- openLink: aqari://auth/sign-up
-- waitForAnimationToEnd:
-    timeout: 5000
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- tapOn:
+    text: "ابدأ الآن"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
+- scrollUntilVisible:
+    element: ".*إنشاء حساب.*"
+    direction: DOWN
+- tapOn:
+    text: ".*إنشاء حساب.*"
+- extendedWaitUntil:
+    visible: "إنشاء حساب"
+    timeout: 15000
 # عنوان الشاشة app/auth/sign-up.tsx:165 + i18n.ts:1030
 - assertVisible: "إنشاء حساب"
 # اختيار نوع الحساب «باحث عن عقار» app/auth/sign-up.tsx:36,175-191 + i18n.ts:1020

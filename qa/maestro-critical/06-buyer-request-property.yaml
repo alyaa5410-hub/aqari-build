@@ -11,10 +11,15 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 15000
 
-# مدخل «اطلب عقارك» من الرئيسية/الدرج — رابط ثابت بلا معرّف كبداية معلنة
-- openLink: aqari://request-property
-- waitForAnimationToEnd:
-    timeout: 5000
+# مدخل «اطلب عقارك» من الرئيسية بتنقل حقيقي (لا رابط عميق)
+- scrollUntilVisible:
+    element: ".*اطلب عقارك.*"
+    direction: DOWN
+- tapOn:
+    text: ".*اطلب عقارك.*"
+- extendedWaitUntil:
+    visible: "صف العقار الذي تبحث عنه"
+    timeout: 15000
 # عنوان النموذج app/request-property.tsx:156 + i18n.ts:1289
 - assertVisible: "صف العقار الذي تبحث عنه"
 # المدينة إلزامية app/request-property.tsx:173-177 + i18n.ts:1292 (بلا placeholder: below)

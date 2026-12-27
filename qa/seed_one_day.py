@@ -36,6 +36,7 @@ def main():
                 f"QA_LISTING_ID={seed.get('listing_id', '')}",
                 f"QA_DEAL_ID={seed.get('deal_id', '')}",
                 f"QA_CONVERSATION_ID={seed.get('conversation_id', '')}",
+                f"QA_LISTING_TITLE={seed.get('listing_title', '')}",
             ]
             (out / "one-day-seed.env").write_text(
                 "\n".join(lines) + "\n", encoding="utf-8")
@@ -53,6 +54,7 @@ def main():
         f"QA_LISTING_ID={listing.get('id', '')}",
         f"QA_DEAL_ID={(deal or {}).get('id', '')}",
         f"QA_CONVERSATION_ID={conv.get('id', '')}",
+        f"QA_LISTING_TITLE={listing.get('title', '')}",
     ]
     (out / "one-day-seed.env").write_text("\n".join(lines) + "\n",
                                           encoding="utf-8")

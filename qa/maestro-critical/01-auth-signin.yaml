@@ -11,10 +11,16 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 15000
 
-# رابط ثابت بلا معرّف (ليس رابطًا بمعرّف فارغ)
-- openLink: aqari://auth/sign-in
-- waitForAnimationToEnd:
-    timeout: 5000
+# تنقل حقيقي (قرار المجلس #6): ترحيب -> ابدأ الآن -> دخول، بلا رابط عميق
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- assertVisible: "سكنٌ يليق بطموحك"
+- tapOn:
+    text: "ابدأ الآن"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
 # ترحيب الشاشة app/auth/sign-in.tsx:184-187 + i18n.ts:995-996 (نص ثابت)
 - assertVisible: "بوابتك لامتلاك واستثمار أرقى العقارات"
 # حقلا الإدخال بعناوينهما المؤقتة app/auth/sign-in.tsx:215,235 + i18n.ts:997-998

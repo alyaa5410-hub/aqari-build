@@ -397,7 +397,10 @@ class Matrix:
                 "fn_txn_submit_proof", "fn_txn_verify_checklist",
                 "fn_witness_mark_present"]
         probe = Client("seller")
-        status, spec = probe._raw("GET", "/rest/v1/", auth=False)
+        if not probe.login():
+            return {"*": "schema probe login failed for tagged seller "
+                          "(apikey+Authorization required; no service_role)"}
+        status, spec = probe._raw("GET", "/rest/v1/", auth=True)
         if status != 200 or not isinstance(spec, dict):
             return {"*": f"schema probe transport/status {status}"}
         defs = spec.get("definitions") or {}
@@ -1104,7 +1107,8 @@ def preflight(cleanup=False):
     seller, buyer = matrix.client("seller"), matrix.client("buyer")
     seed_ids = {"listing_id": listing.get("id") or "",
                 "conversation_id": conv.get("id") or "",
-                "deal_id": (deal or {}).get("id") or ""}
+                "deal_id": (deal or {}).get("id") or "",
+                "listing_title": listing.get("title") or ""}
     result["seed"] = dict(seed_ids)
     for key, value in seed_ids.items():
         if not value:

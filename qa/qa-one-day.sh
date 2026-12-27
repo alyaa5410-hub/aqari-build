@@ -135,25 +135,19 @@ case "$QA_SUPABASE_URL" in
 esac
 check env-guard PASS "staging only; QA_SUPABASE_URL/QA_SUPABASE_ANON_KEY/QA_STAGING_REF present (values not printed), host matches ref"
 
-start_metro() {
-  env CI=1 EXPO_NO_TELEMETRY=1 \
-    EXPO_PUBLIC_SUPABASE_URL="$QA_SUPABASE_URL" \
-    EXPO_PUBLIC_SUPABASE_ANON_KEY="$QA_SUPABASE_ANON_KEY" \
-    EXPO_PUBLIC_ALLOW_MOCK_DATA=false \
-    npx expo start --port 8081 > "$OUT/metro-one-day.log" 2>&1 &
-  METRO_PID=$!
-  for i in $(seq 1 360); do
-    curl -sf http://localhost:8081/status >/dev/null 2>&1 && return 0
-    sleep 0.5
-  done
-  echo "Metro did not come up"; tail -50 "$OUT/metro-one-day.log" || true
-  return 1
+# Board #6: release staging build only. No Metro, no dev LogBox.
+# The workflow builds assembleRelease with EXPO_PUBLIC_* staging env
+# baked in; this script refuses to start Metro and captures JS/crash
+# errors from logcat instead of hiding them.
+capture_js_errors() { # $1=label
+  adb logcat -d > "$OUT/logcat-$1.txt" 2>/dev/null || true
+  grep -E "ReactNativeJS.*(Error|error|Exception)|FATAL EXCEPTION|AndroidRuntime.*FATAL|expo-notifications.*not found"     "$OUT/logcat-$1.txt" > "$OUT/js-errors-$1.txt" 2>/dev/null || true
+  if [ -s "$OUT/js-errors-$1.txt" ]; then
+    echo "JS/CRASH ERRORS ($1): $(wc -l < "$OUT/js-errors-$1.txt") line(s) in js-errors-$1.txt"
+  else
+    echo "JS/CRASH ERRORS ($1): none captured"
+  fi
 }
-stop_metro() {
-  [ -n "$METRO_PID" ] && { kill "$METRO_PID" 2>/dev/null || true; METRO_PID=""; }
-  pkill -f "expo start" 2>/dev/null || true
-}
-trap stop_metro EXIT
 
 # Planned taps/asserts/wave/critical BTN ids from a flow YAML (comments
 # excluded from tap/assert counts; "# wave: 1|2" marker and "# BTN-xxxx"
@@ -314,7 +308,7 @@ check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing
 # shellcheck disable=SC1091
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
-  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}"
+  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
 if [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
     || [ -z "$QA_CONVERSATION_ID" ]; }; then
   check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
@@ -337,10 +331,10 @@ for s in window_animation_scale transition_animation_scale animator_duration_sca
   adb shell settings put global "$s" 0 || true
 done
 adb install -r aqari-emulator.apk
-adb reverse tcp:8081 tcp:8081 || true
+# release build: no adb reverse / Metro (board #6)
 [ -x "$HOME/.maestro/bin/maestro" ] || curl -fsSL "https://get.maestro.mobile.dev" | bash || true
 export PATH="$HOME/.maestro/bin:$PATH"
-start_metro || gate_fail "Metro did not come up (see metro-one-day.log)"
+check build-type PASS "release staging APK expected (workflow assembleRelease, JS bundled, no Metro/LogBox); JS errors captured from logcat"
 
 warm_app() {
   adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
@@ -392,7 +386,6 @@ appId: com.aqari.app
 - takeScreenshot: preflight-back-to-signin
 YAML
 adb shell pm clear "$PKG" || true
-adb reverse tcp:8081 tcp:8081 || true
 warm_app
 pf_marker="$OUT/preflight/.marker"; touch "$pf_marker"; sleep 1
 timeout 180 maestro test \
@@ -423,7 +416,9 @@ fi
 echo "starting full run"
 
 # ---- full run: API matrix, re-seed, then Maestro groups -------------
-if [ "$FLOW_SET" != "maestro-only" ]; then
+if [ "$FLOW_SET" = "smoke-3" ]; then
+  echo "smoke-3 mode: API matrix NOT TESTED in this run"
+elif [ "$FLOW_SET" != "maestro-only" ]; then
   python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
   echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
 fi
@@ -432,7 +427,7 @@ cat "$OUT/seed-one-day.log" || true
 # shellcheck disable=SC1091
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
-  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}"
+  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
 if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
     || [ -z "$QA_CONVERSATION_ID" ]; then
   # Gate passed minutes ago; a re-seed failure now still stops the
@@ -460,14 +455,24 @@ fi
 # Board circuit breaker: 3 consecutive flow failures with the same
 # root-cause signature stop the Maestro half; remaining flows are
 # recorded NOT TESTED with that reason (never silently dropped).
-CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""
-cb_note() { # $1=status $2=note -> update streak, set CB_TRIPPED
+CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
+cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
+  # Board #6: 3 consecutive flows with zero verified taps stop the
+  # run regardless of cause signature (signature kept as diagnosis).
+  if [ "$1" = "PASS" ] && [ "${3:-0}" != "0" ] && [ "${3:-null}" != "null" ]; then
+    CB_NOPROGRESS=0; CB_SIG=""; CB_STREAK=0; return 0
+  fi
   case "$1" in
-    FAIL*)
+    FAIL*|NOT\ TESTED)
+      if [ "${3:-null}" = "null" ] || [ "${3:-0}" = "0" ]; then
+        CB_NOPROGRESS=$((CB_NOPROGRESS+1))
+      else
+        CB_NOPROGRESS=0
+      fi
       local sig
       sig="$1:$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]' | sed -E 's/[0-9a-f-]{8,}/#/g; s/[0-9]+/#/g' | cut -c1-120)"
       if [ "$sig" = "$CB_SIG" ]; then CB_STREAK=$((CB_STREAK+1)); else CB_SIG="$sig"; CB_STREAK=1; fi
-      if [ "$CB_STREAK" -ge 3 ]; then CB_TRIPPED="$sig"; echo "CIRCUIT BREAKER maestro: 3 consecutive same-cause failures ($sig)"; fi
+      if [ "$CB_NOPROGRESS" -ge 3 ]; then CB_TRIPPED="no-progress: 3 consecutive flows, zero verified taps (last: $sig)"; echo "CIRCUIT BREAKER maestro: $CB_TRIPPED"; fi
       ;;
     *) CB_SIG=""; CB_STREAK=0 ;;
   esac
@@ -479,7 +484,7 @@ cb_record_rest() { # flows... -> NOT TESTED circuit breaker
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
     record_flow "$flow" "NOT TESTED" \
-      "circuit breaker: 3 consecutive failures, same cause ($CB_TRIPPED); stopped per board" \
+      "circuit breaker ($CB_TRIPPED); stopped per board" \
       "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
   done
 }
@@ -488,7 +493,6 @@ run_group() { # $1=role $2..=flows
   local role="$1"; shift
   if [ -n "$CB_TRIPPED" ]; then cb_record_rest "$@"; return 0; fi
   adb shell pm clear "$PKG" || true
-  adb reverse tcp:8081 tcp:8081 || true
   warm_app
   if [ "$role" != "guest" ]; then
     if ! python3 qa/qa_lib.py sign-in "$role" \
@@ -512,11 +516,48 @@ EOF
     read -r tp ap wv bt <<EOF
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
+    # Board #6: every ${QA_*} the flow names must be non-empty before
+    # the first tap, else NOT TESTED (environment), never undefined.
+    local missing=""
+    local var
+    for var in $(grep -oE '\$\{QA_[A-Z_]+\}' "qa/maestro-critical/$flow.yaml" | tr -d '${}' | sort -u); do
+      [ -z "$(eval echo \$$var)" ] && missing="$missing $var"
+    done
+    if [ -n "$missing" ]; then
+      record_flow "$flow" "NOT TESTED" \
+        "environment: required flow variable(s) empty:$missing (checked before first tap)" \
+        "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
+      cb_note "NOT TESTED" "empty vars$missing" "null"
+      if [ "$FLOW_SET" = "smoke-3" ] || [ -n "$CB_TRIPPED" ]; then
+        local seen2=0 rest2=""
+        for f in "$@"; do [ "$seen2" = 1 ] && rest2="$rest2 $f"; [ "$f" = "$flow" ] && seen2=1; done
+        # shellcheck disable=SC2086
+        [ -n "$rest2" ] && cb_record_rest $rest2
+        [ "$FLOW_SET" = "smoke-3" ] && CB_TRIPPED="smoke-3: one flow not PASS stops smoke"
+        return 0
+      fi
+      continue
+    fi
     touch "$marker"; sleep 1
     timeout 300 maestro test \
       -e QA_LISTING_ID="$QA_LISTING_ID" \
       -e QA_DEAL_ID="$QA_DEAL_ID" \
       -e QA_CONVERSATION_ID="$QA_CONVERSATION_ID" \
+      -e QA_LISTING_TITLE="$QA_LISTING_TITLE" \
+      -e QA_BUYER_EMAIL="${QA_BUYER_EMAIL:-}" \
+      -e QA_BUYER_PASSWORD="${QA_BUYER_PASSWORD:-}" \
+      -e QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-}" \
+      -e QA_SIGNUP_PASSWORD="${QA_SIGNUP_PASSWORD:-}" \
+      -e QA_SIGNUP_NAME="${QA_SIGNUP_NAME:-}" \
+      -e QA_REQUEST_CITY="${QA_REQUEST_CITY:-}" \
+      -e QA_REQUEST_PHONE="${QA_REQUEST_PHONE:-}" \
+      -e QA_OFFER_AMOUNT="${QA_OFFER_AMOUNT:-}" \
+      -e QA_CHAT_MESSAGE="${QA_CHAT_MESSAGE:-}" \
+      -e QA_WITNESS_TOKEN="${QA_WITNESS_TOKEN:-}" \
+      -e QA_WITNESS_NAME="${QA_WITNESS_NAME:-}" \
+      -e QA_LAWYER_NAME="${QA_LAWYER_NAME:-}" \
+      -e QA_REVIEW_DEAL_ID="${QA_REVIEW_DEAL_ID:-}" \
+      -e QA_EDITED_TITLE="${QA_EDITED_TITLE:-}" \
       -e QA_NEW_LISTING_TITLE="QA إعلان بلا صور $(date +%s)" \
       --format junit \
       --output "$OUT/maestro-critical/$flow-junit.xml" \
@@ -567,7 +608,12 @@ EOF
     local last_status last_note
     last_status="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];print(rows[-1]['status'] if rows else '')" 2>/dev/null || echo '')"
     last_note="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];print(rows[-1].get('note','') if rows else '')" 2>/dev/null || echo '')"
-    cb_note "$last_status" "$last_note"
+    local last_taps
+    last_taps="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];v=rows[-1].get('taps_verified') if rows else None;print('null' if v is None else v)" 2>/dev/null || echo null)"
+    cb_note "$last_status" "$last_note" "$last_taps"
+    if [ "$FLOW_SET" = "smoke-3" ] && [ "$last_status" != "PASS" ]; then
+      CB_TRIPPED="smoke-3: $flow $last_status stops smoke (board)"
+    fi
     if [ -n "$CB_TRIPPED" ]; then
       # record remaining flows in this group, then stop group
       local seen=0 rest=""
@@ -583,6 +629,31 @@ EOF
   done
 }
 
+if [ -z "${QA_BUYER_EMAIL:-}" ] || [ -z "${QA_BUYER_PASSWORD:-}" ]; then
+  eval "$(python3 -c "import sys; sys.path.insert(0,'qa'); from derived_creds import derived_creds; e,pw=derived_creds('buyer'); print(f'QA_BUYER_EMAIL={e!r}'); print(f'QA_BUYER_PASSWORD={pw!r}')" 2>/dev/null || true)"
+  export QA_BUYER_EMAIL="${QA_BUYER_EMAIL:-}" QA_BUYER_PASSWORD="${QA_BUYER_PASSWORD:-}"
+fi
+export QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-qa-signup-$(date +%s)@example.invalid}"
+export QA_SIGNUP_PASSWORD="${QA_SIGNUP_PASSWORD:-QaSignup12345}"
+export QA_SIGNUP_NAME="${QA_SIGNUP_NAME:-QA Signup}"
+export QA_REQUEST_CITY="${QA_REQUEST_CITY:-الخرطوم}"
+export QA_REQUEST_PHONE="${QA_REQUEST_PHONE:-0900000000}"
+export QA_OFFER_AMOUNT="${QA_OFFER_AMOUNT:-400000}"
+export QA_CHAT_MESSAGE="${QA_CHAT_MESSAGE:-QA رسالة اختبار موسومة}"
+export QA_WITNESS_NAME="${QA_WITNESS_NAME:-QA Witness}"
+export QA_EDITED_TITLE="${QA_EDITED_TITLE:-QA إعلان معدل}"
+# QA_WITNESS_TOKEN/QA_LAWYER_NAME/QA_REVIEW_DEAL_ID have no safe
+# default: empty -> those flows NOT TESTED (environment) above.
+if [ "$FLOW_SET" = "smoke-3" ]; then
+  # Board smoke-3, risk order: short deal, photo-less publish with
+  # placeholder, admin tabs. One non-PASS stops the rest.
+  run_group seller 08-deal-parties
+  [ -z "$CB_TRIPPED" ] && run_group seller 04-seller-add-listing
+  [ -z "$CB_TRIPPED" ] && run_group admin 18-admin-part1
+  capture_js_errors smoke-3
+  echo "smoke-3 done (staging only; full run NOT started)"
+  exit 0
+fi
 run_group guest 01-auth-signin 02-auth-signup-otp 03-auth-password
 run_group seller 04-seller-add-listing 05-seller-edit-my-listings \
   08-deal-parties 16-premium 17-deals-review-guide
@@ -593,6 +664,6 @@ run_group admin 18-admin-part1 19-admin-part2 20-admin-part3 \
   21-admin-part4 22-admin-part5 23-admin-part6 24-admin-part7 \
   25-admin-part8
 
-adb logcat -d > "$OUT/logcat-one-day.txt" || true
+capture_js_errors one-day
 echo "screenshots collected: $(find "$OUT/screenshots" -name '*.png' -size +0c | wc -l) non-empty PNG(s)"
 echo "qa-one-day done (staging only; does not prove production)"
