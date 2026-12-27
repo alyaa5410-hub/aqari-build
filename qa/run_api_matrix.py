@@ -95,9 +95,16 @@ class Client:
             email, password = derived_creds(self.role)
         if not email:
             return False
-        status, body = self._raw(
-            "POST", "/auth/v1/token?grant_type=password",
-            {"email": email, "password": password}, auth=False)
+        # Transport to staging intermittently closes the connection
+        # (seen 2026-12-27 dry check); login is safe to retry.
+        status, body = 0, None
+        for _ in range(8):
+            status, body = self._raw(
+                "POST", "/auth/v1/token?grant_type=password",
+                {"email": email, "password": password}, auth=False)
+            if status != 0:
+                break
+            time.sleep(2)
         if status != 200 or not isinstance(body, dict):
             return False
         self.token = body.get("access_token")
@@ -118,7 +125,10 @@ class Client:
                 text = resp.read().decode()
                 return resp.status, json.loads(text) if text else None
         except urllib.error.HTTPError as e:
-            text = e.read().decode(errors="replace")
+            try:
+                text = e.read().decode(errors="replace")
+            except Exception:  # noqa: BLE001 - truncated error body
+                return 0, {"message": "transport: truncated error body"}
             try:
                 return e.code, json.loads(text)
             except ValueError:
@@ -127,7 +137,13 @@ class Client:
             return 0, {"message": f"transport: {e}"}
 
     def get(self, table, query):
-        return self._raw("GET", f"/rest/v1/{table}?{query}")
+        status, body = self._raw("GET", f"/rest/v1/{table}?{query}")
+        for _ in range(2):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._raw("GET", f"/rest/v1/{table}?{query}")
+        return status, body
 
     def insert(self, table, row):
         path = f"/rest/v1/{table}"
@@ -139,14 +155,30 @@ class Client:
     def update(self, table, query, patch):
         if table == "listings":
             query += f"&select={LISTING_RETURN_COLUMNS}"
-        return self._raw("PATCH", f"/rest/v1/{table}?{query}", patch,
-                         prefer="return=representation")
+        status, body = self._raw("PATCH", f"/rest/v1/{table}?{query}",
+                                 patch, prefer="return=representation")
+        for _ in range(3):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._raw(
+                "PATCH", f"/rest/v1/{table}?{query}", patch,
+                prefer="return=representation")
+        return status, body
 
     def delete(self, table, query):
         if table == "listings":
             query += f"&select={LISTING_RETURN_COLUMNS}"
-        return self._raw("DELETE", f"/rest/v1/{table}?{query}",
-                         prefer="return=representation")
+        status, body = self._raw("DELETE", f"/rest/v1/{table}?{query}",
+                                 prefer="return=representation")
+        for _ in range(3):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._raw(
+                "DELETE", f"/rest/v1/{table}?{query}",
+                prefer="return=representation")
+        return status, body
 
     def rpc(self, name, args):
         return self._raw("POST", f"/rest/v1/rpc/{name}", args)
@@ -250,6 +282,23 @@ class Matrix:
         seller = self.client("seller")
         if not seller:
             return None
+        # qa-one-day #11 root cause: every run seeded a fresh active
+        # listing and never cleaned up, so the tagged seller reached
+        # the free-plan cap of 10 active listings
+        # (fn_guard_free_listing_limit) and activation of the next
+        # seed was rejected, returning empty ids. Close this seller's
+        # older tagged active listings first; they are QA leftovers.
+        _, old = seller.get(
+            "listings",
+            f"owner_id=eq.{seller.uid}&status=eq.active"
+            f"&title=like.{TAG}%25&select=id&limit=50")
+        closed = 0
+        for row in old if isinstance(old, list) else []:
+            st, _ = seller.update("listings", f"id=eq.{row['id']}",
+                                  {"status": "closed"})
+            if st in (200, 201, 204):
+                closed += 1
+        self.seed["old_tagged_closed"] = closed
         status, body = seller.insert("listings", {
             "owner_id": seller.uid, "title": f"{RUN_TAG} إعلان اختبار",
             "price": 450000, "currency": "SDG", "purpose": "sale",
@@ -363,13 +412,63 @@ class Matrix:
         except Exception as e:  # noqa: BLE001
             return "tool", f"exception: {e}"
 
-    # -- board condition: schema check of the 37-op plan before running --
+    # -- schema check of the 37-op plan before running --
+    # qa-one-day #11 root cause: the probe called every RPC with {}
+    # (no arguments). PostgREST answers 404 PGRST202 for a function
+    # whose required parameters are absent even when the function
+    # exists, so 12 existing RPCs were reported "missing" and all 37
+    # ops were stopped. Verified directly on staging 2026-12-27:
+    # all 13 functions exist in pg_proc; with their real parameter
+    # names (null values) the call reaches the function guard
+    # (400 P0001 / 200), never PGRST202. Probe with named null args.
+    RPC_ARGS = {
+        "fn_deal_set_meeting_link": ["p_deal_id", "p_link"],
+        "fn_deal_witnesses": ["p_deal_id"],
+        "fn_invite_witness": ["p_deal_id", "p_full_name",
+                              "p_nationality", "p_id_number",
+                              "p_id_type"],
+        "fn_listing_exact_location": ["p_listing_id"],
+        "fn_meeting_confirm": ["p_deal_id"],
+        "fn_moderate_user": ["p_target", "p_action", "p_note"],
+        "fn_my_staff_roles": [],
+        "fn_staff_grant": ["p_user_id", "p_role", "p_service"],
+        "fn_txn_mark_forfeited": ["p_txn_id", "p_note"],
+        "fn_txn_release": ["p_txn_id", "p_note"],
+        "fn_txn_submit_proof": ["p_txn_id", "p_proof_path", "p_sha",
+                                "p_bank_reference"],
+        "fn_txn_verify_checklist": ["p_txn_id", "p_accept", "p_note",
+                                    "p_amount_matches",
+                                    "p_reference_matches",
+                                    "p_account_matches"],
+        "fn_witness_mark_present": ["p_witness_id"],
+    }
+    # Which operation(s) each RPC decides. A missing/unverified RPC
+    # decides only its own operation(s); the other ops still run.
+    RPC_OPS = {
+        "fn_listing_exact_location": ["API-07"],
+        "fn_txn_submit_proof": ["API-11"],
+        "fn_txn_verify_checklist": ["API-12"],
+        "fn_txn_release": ["API-14"],
+        "fn_txn_mark_forfeited": ["API-15"],
+        "fn_invite_witness": ["API-22"],
+        "fn_deal_witnesses": ["API-23"],
+        "fn_witness_mark_present": ["API-23"],
+        "fn_deal_set_meeting_link": ["API-25"],
+        "fn_meeting_confirm": ["API-26"],
+        "fn_moderate_user": ["API-30"],
+        "fn_staff_grant": ["API-33"],
+        "fn_my_staff_roles": ["API-34"],
+    }
+
     def schema_check(self):
-        """Read-only OpenAPI probe: every table/column/RPC the plan
-        names must exist in staging, else those ops are FAIL (plan)
-        with the missing name — never discovered mid-run as tool noise.
-        Returns {op_id: missing_reason}. Transport failure returns
-        {'*': reason} and the caller stops (NOT TESTED, no guessing)."""
+        """Probe every table/column/RPC the plan names on staging.
+
+        Returns {op_id: (status, reason)} for operations decided by
+        the probe alone: FAIL (plan) when a named RPC/table truly
+        does not exist, NOT TESTED when the probe itself could not
+        verify it (transport). Operations not in the dict run
+        normally; one missing name never stops the other 36.
+        """
         tables = {
             "listings": ["id", "owner_id", "title", "status", "images",
                          "featured_until"],
@@ -389,28 +488,33 @@ class Matrix:
             "exclusive_listing_agreements": ["id", "listing_id",
                                              "seller_id"],
         }
-        rpcs = ["fn_deal_set_meeting_link", "fn_deal_witnesses",
-                "fn_invite_witness", "fn_listing_exact_location",
-                "fn_meeting_confirm", "fn_moderate_user",
-                "fn_my_staff_roles", "fn_staff_grant",
-                "fn_txn_mark_forfeited", "fn_txn_release",
-                "fn_txn_submit_proof", "fn_txn_verify_checklist",
-                "fn_witness_mark_present"]
         probe = Client("seller")
+        decided = {}
+        missing, unverified = [], []
         if not probe.login():
-            return {"*": "schema probe login failed for tagged seller "
-                          "(apikey+Authorization required; no service_role)"}
-        # #10: GET /rest/v1/ (OpenAPI root) returned 401 with the
-        # seller user JWT before any op ran. Probe each named
-        # table/column and RPC directly instead, same auth:
-        # apikey anon + Authorization Bearer tagged-seller token.
-        missing = []
+            reason = ("schema probe login failed for tagged seller "
+                      "(apikey+Authorization required; no service_role)")
+            for row in self.rows:
+                decided[row["id"]] = ("NOT TESTED", reason)
+            return decided
+        import inspect
+        handler_src = {}
+        for i in range(1, 38):
+            fn = getattr(self, f"api_{i:02d}", None)
+            handler_src[f"API-{i:02d}"] =                 inspect.getsource(fn) if fn else ""
         for table, cols in tables.items():
             q = urllib.parse.urlencode(
                 {"select": ",".join(cols), "limit": "0"})
             status, body = probe._raw(
                 "GET", f"/rest/v1/{table}?{q}", auth=True)
-            if status == 200:
+            for _ in range(2):
+                if status != 0:
+                    break
+                time.sleep(2)
+                status, body = probe._raw(
+                    "GET", f"/rest/v1/{table}?{q}", auth=True)
+            if status == 200 or status in (401, 403):
+                # Exists; grant/RLS denial is an op-level verdict.
                 continue
             msg = str((body or {}).get("message", "")) \
                 if isinstance(body, dict) else ""
@@ -418,53 +522,78 @@ class Matrix:
                                           or "relation" in msg
                                           or "table" in msg
                                           or "schema cache" in msg):
-                missing.append(f"table/columns {table} ({status}: "
-                               f"{msg[:120]})")
-            elif status in (401, 403):
-                # Exists but not readable by seller: columns named in
-                # the select were accepted by PostgREST parsing; RLS/
-                # grant denial is an op-level verdict, not missing.
-                continue
+                missing.append(f"table/columns {table}")
+                for op, src in handler_src.items():
+                    if f'"{table}"' in src and op not in decided:
+                        decided[op] = (
+                            "FAIL (plan)",
+                            f"schema check: table/columns {table} "
+                            f"missing in staging ({status}: {msg[:120]})")
             else:
-                return {"*": f"schema probe {table} "
-                              f"transport/status {status}"}
-        for rpc in rpcs:
-            status, body = probe._raw(
-                "POST", f"/rest/v1/rpc/{rpc}", {}, auth=True)
-            if status == 404:
+                unverified.append(f"table {table} status {status}")
+                for op, src in handler_src.items():
+                    if f'"{table}"' in src and op not in decided:
+                        decided[op] = (
+                            "NOT TESTED",
+                            f"schema probe could not verify table "
+                            f"{table} (status {status}); op not run")
+        for rpc, arg_names in self.RPC_ARGS.items():
+            args = {name: None for name in arg_names}
+            status, body = probe.rpc(rpc, args)
+            for _ in range(5):
+                if status != 0:
+                    break
+                time.sleep(2)
+                status, body = probe.rpc(rpc, args)
+            code = str((body or {}).get("code") or "") \
+                if isinstance(body, dict) else ""
+            if status == 404 and code == "PGRST202":
                 missing.append(f"rpc {rpc}")
+                for op in self.RPC_OPS.get(rpc, []):
+                    if op not in decided:
+                        decided[op] = (
+                            "FAIL (plan)",
+                            f"schema check: rpc {rpc} truly missing "
+                            "in staging (404 PGRST202 with correct "
+                            "parameter names)")
             elif status == 0:
-                return {"*": f"schema probe rpc {rpc} transport"}
-            # 200/400/401/403/422: function exists (args/guard judged
-            # by the op itself), never a missing-name plan failure.
+                unverified.append(f"rpc {rpc} transport")
+                for op in self.RPC_OPS.get(rpc, []):
+                    if op not in decided:
+                        decided[op] = (
+                            "NOT TESTED",
+                            f"schema probe transport failure for rpc "
+                            f"{rpc} after retries; op not run")
+            # Any other status (200/400 guard/401/403/422): the
+            # function exists and was reached; the op judges it.
+        OUT.mkdir(parents=True, exist_ok=True)
         (OUT / "schema-check.json").write_text(json.dumps(
-            {"checked_tables": sorted(tables), "checked_rpcs": rpcs,
-             "missing": missing}, ensure_ascii=False, indent=1),
-            encoding="utf-8")
-        print(f"api schema-check: missing={missing}", flush=True)
-        return {"*missing*": "; ".join(missing)} if missing else {}
+            {"checked_tables": sorted(tables),
+             "checked_rpcs": sorted(self.RPC_ARGS),
+             "missing": missing, "unverified": unverified,
+             "decided_ops": {k: v[0] for k, v in decided.items()}},
+            ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"api schema-check: missing={missing} "
+              f"unverified={unverified} decided={sorted(decided)}",
+              flush=True)
+        return decided
 
     # -- the 37 operations --
     def run(self):
         handlers = {f"API-{i:02d}": getattr(self, f"api_{i:02d}")
                     for i in range(1, 38)}
-        schema = self.schema_check()
-        if "*" in schema:
-            for row in self.rows:
-                self.record(row, "NOT TESTED",
-                            f"schema check could not run: {schema['*']}")
-            return
-        if schema:
-            for row in self.rows:
-                self.record(row, "FAIL (plan)",
-                            "schema check before run: plan names missing "
-                            f"in staging: {schema['*missing*']}")
-            return
+        # Per-op schema verdicts only; every other op still runs
+        # (qa-one-day #11: one probe error stopped all 37).
+        decided = self.schema_check()
         # Board circuit breaker: 3 consecutive failures with the same
         # root-cause signature stop the run; the rest are NOT TESTED
         # with that reason instead of repeating the same waste.
         streak_sig, streak = None, 0
         for idx, row in enumerate(self.rows):
+            if row["id"] in decided:
+                status, note = decided[row["id"]]
+                self.record(row, status, note)
+                continue
             handler = handlers.get(row["id"])
             if handler is None:
                 self.record(row, "NOT TESTED", "no handler implemented")

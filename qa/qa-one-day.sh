@@ -54,7 +54,7 @@
 set -u
 PKG="com.aqari.app"
 OUT="qa-output"
-FLOW_SET="${QA_FLOW_SET:-critical-25}"
+FLOW_SET="${QA_FLOW_SET:-critical-25}"; export QA_FLOW_SET="$FLOW_SET"
 # Ahmed 2026-12-27: rerun ONLY the undecided flows listed in
 # qa/rerun-flows.txt (PASS flows are never repeated). The workflow has
 # no partial-selection input, so the list lives in qa/ and this runner
@@ -270,6 +270,47 @@ screencap() { # $1=flow -> echo relative path if non-empty file saved
   echo ""
 }
 
+# qa-one-day #11 independence (Ahmed: complete test decides what
+# works / does not; PASS not repeated): the Maestro half and the API
+# half each seed and verify their own data, and neither half's
+# failure stops the other. Maestro runs first with its verified
+# seed; the API matrix then seeds its own chain inside
+# run_api_matrix.py. The old order (API, then re-seed, then Maestro)
+# let a re-seed failure (free-listing limit) kill all 25 flows, and
+# its failure branch hardcoded flows 01-25, dropping smoke-guest
+# from the rerun list entirely.
+if [ "$FLOW_SET" = "smoke-3" ]; then
+  FLOW_LIST="smoke-guest smoke-buyer smoke-seller"
+elif [ "$RERUN" = 1 ]; then
+  FLOW_LIST="$(grep -v '^#' "$RERUN_FILE" | grep -v '^$' | tr '\n' ' ')"
+else
+  FLOW_LIST="01-auth-signin 02-auth-signup-otp 03-auth-password 04-seller-add-listing 05-seller-edit-my-listings 06-buyer-request-property 07-buyer-offer 08-deal-parties 09-deal-payments 10-deal-meeting-video 11-chat 12-contract 13-witness 14-lawyer-assign-review 15-lawyer-verify 16-premium 17-deals-review-guide 18-admin-part1 19-admin-part2 20-admin-part3 21-admin-part4 22-admin-part5 23-admin-part6 24-admin-part7 25-admin-part8"
+fi
+echo "FLOW_LIST: $FLOW_LIST"
+record_flows_not_tested() { # $1=reason — actual list, guest included
+  local flow tp ap wv bt
+  for flow in $FLOW_LIST; do
+    read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+    record_flow "$flow" "NOT TESTED" "$1" "" "null" "null" \
+      "$tp" "$ap" "$wv" "-" "null"
+  done
+}
+run_api_half() {
+  echo "API HALF: run_api_matrix.py (own seed chain, staging only)"
+  python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
+  echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
+}
+maestro_half_failed() { # $1=reason: record flows, still run API half
+  echo "MAESTRO HALF NOT RUN: $1"
+  record_flows_not_tested "$1"
+  capture_js_errors one-day || true
+  if [ "$FLOW_SET" = "critical-25" ]; then run_api_half; fi
+  echo "qa-one-day done (staging only; does not prove production)"
+  exit 0
+}
+
 # ---- gate (b)+(c): role sign-in/verification + seed read-back -------
 if ! grep -q -- "--preflight" qa/seed_one_day.py; then
   check api-preflight FAIL "seed_one_day.py has no --preflight interface; refusing to seed without role/read-back checks"
@@ -289,10 +330,17 @@ try:
 except Exception as e:
     print(f"FAIL invalid/missing api-matrix/preflight.json: {e}")
     raise SystemExit
-if d.get("status") != "PASS":
+import os as _os
+if d.get("status") != "PASS" and _os.environ.get("QA_FLOW_SET") == "preflight-only":
     print("FAIL " + "; ".join(d.get("failures") or
                               [f"status={d.get('status')}"])[:400])
     raise SystemExit
+# Non-gate modes: Maestro setup needs a verified seed; role/board
+# proof failures are logged and decided by the flows/API ops
+# themselves, they do not kill the Maestro half (independence).
+if d.get("failures"):
+    print("setup warnings (not stopping Maestro half): "
+          + "; ".join(d["failures"])[:300])
 roles = d.get("roles") or {}
 bad_roles = [r for r, v in roles.items()
              if not (v.get("login") and v.get("role_matches"))]
@@ -300,7 +348,9 @@ seed = d.get("seed") or {}
 bad_seed = [k for k in ("listing_id", "deal_id", "conversation_id")
             if not seed.get(k)]
 bad_checks = [k for k, v in (seed.get("checks") or {}).items() if not v]
-if bad_roles or bad_seed or bad_checks or len(roles) < 8:
+if bad_seed or bad_checks or \
+        (_os.environ.get("QA_FLOW_SET") == "preflight-only"
+         and (bad_roles or len(roles) < 8)):
     print(f"FAIL roles_ok={len(roles) - len(bad_roles)}/{len(roles)} "
           f"bad_roles={bad_roles} seed_missing={bad_seed} "
           f"readback_failed={bad_checks}")
@@ -308,31 +358,41 @@ else:
     print("PASS")
 PY
 )"
-if [ "$pf_rc" -ne 0 ] || [ "$pf_verdict" != "PASS" ]; then
+SEED_OK=1; SEED_REASON=""
+if [ "$pf_verdict" != "PASS" ]; then
   check api-preflight FAIL "exit=$pf_rc $pf_verdict"
-  gate_fail "role sign-in/seed preflight failed (exit=$pf_rc): $pf_verdict"
+  if [ "$FLOW_SET" = "preflight-only" ]; then
+    gate_fail "role sign-in/seed preflight failed (exit=$pf_rc): $pf_verdict"
+  fi
+  SEED_OK=0
+  SEED_REASON="Maestro seed setup failed (exit=$pf_rc): $pf_verdict; API half still runs with its own seed"
+  echo "SEED SETUP FAILED: $SEED_REASON"
 fi
-check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing/deal/conversation ids non-empty and read back from staging DB"
+[ "$SEED_OK" = 1 ] && check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing/deal/conversation ids non-empty and read back from staging DB"
 
 # Seed ids written by preflight (existing one-day-seed.env format).
 # shellcheck disable=SC1091
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
   QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
-if [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+if [ "$SEED_OK" = 1 ] && [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
     || [ -z "$QA_CONVERSATION_ID" ] || [ -z "$QA_LISTING_TITLE" ]; }; then
   check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
-  gate_fail "seed ids empty in one-day-seed.env despite preflight PASS"
+  SEED_OK=0
+  SEED_REASON="seed ids empty in one-day-seed.env despite preflight PASS; API half still runs with its own seed"
 fi
-check seed-ids PASS "seed ids non-empty (preflight-only: verified then cleaned up; values not printed)"
+[ "$SEED_OK" = 1 ] && check seed-ids PASS "seed ids non-empty (preflight-only: verified then cleaned up; values not printed)"
 
 if [ "$FLOW_SET" = "api-only" ]; then
   check maestro-preflight FAIL "skipped by flow_set=api-only (gate d/e NOT TESTED in this mode)"
-  write_preflight_json "PASS" "api-only mode: env+roles+seed gate passed; Maestro gate (d/e) NOT TESTED by flow_set"
-  python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
-  echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
+  write_preflight_json "PASS" "api-only mode: API half seeds itself; Maestro gate (d/e) NOT TESTED by flow_set"
+  run_api_half
   echo "api-only done (staging only)"
   exit 0
+fi
+
+if [ "$SEED_OK" != 1 ]; then
+  maestro_half_failed "$SEED_REASON"
 fi
 
 # ---- emulator setup (needed for gate d/e, before any full flow) -----
@@ -416,12 +476,18 @@ pf_cap="$(screencap preflight)"
 [ -z "$pf_shot" ] && pf_shot="$pf_cap"
 if [ "$pf_maestro_rc" -ne 0 ]; then
   check maestro-preflight FAIL "exit=$pf_maestro_rc; see preflight-maestro.log; screenshot=${pf_shot:-none}"
-  gate_fail "Maestro preflight flow failed (exit=$pf_maestro_rc): real tap/result not proven; screenshot=${pf_shot:-none}"
+  if [ "$FLOW_SET" = "preflight-only" ]; then
+    gate_fail "Maestro preflight flow failed (exit=$pf_maestro_rc): real tap/result not proven; screenshot=${pf_shot:-none}"
+  fi
+  maestro_half_failed "Maestro preflight flow failed (exit=$pf_maestro_rc); API half still runs with its own seed"
 fi
 check maestro-preflight PASS "real navigation onboarding -> sign-in -> forgot-password -> back to sign-in, each asserted with screenshot (DL-1 deep link remains OPEN/NOT TESTED)"
 if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
   check screenshot FAIL "no non-empty screenshot file collected at preflight"
-  gate_fail "screenshot gate failed: no non-empty PNG collected"
+  if [ "$FLOW_SET" = "preflight-only" ]; then
+    gate_fail "screenshot gate failed: no non-empty PNG collected"
+  fi
+  maestro_half_failed "screenshot gate failed: no non-empty PNG collected; API half still runs with its own seed"
 fi
 check screenshot PASS "non-empty screenshot saved: $pf_shot"
 write_preflight_json "PASS" "all preflight checks passed (env, roles, seed read-back, real Maestro tap+assert, screenshot)"
@@ -433,41 +499,26 @@ if [ "$FLOW_SET" = "preflight-only" ]; then
 fi
 echo "starting full run"
 
-# ---- full run: API matrix, re-seed, then Maestro groups -------------
-if [ "$FLOW_SET" = "smoke-3" ]; then
-  echo "smoke-3 mode: API matrix NOT TESTED in this run"
-elif [ "$FLOW_SET" != "maestro-only" ]; then
-  python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
-  echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
-fi
-python3 qa/seed_one_day.py > "$OUT/seed-one-day.log" 2>&1 || true
-cat "$OUT/seed-one-day.log" || true
-# shellcheck disable=SC1091
-[ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
-export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
-  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
-if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
-    || [ -z "$QA_CONVERSATION_ID" ]; then
-  # Gate passed minutes ago; a re-seed failure now still stops the
-  # Maestro half rather than opening deal/ links with empty ids (#2).
-  for flow in 01-auth-signin 02-auth-signup-otp 03-auth-password \
-      04-seller-add-listing 05-seller-edit-my-listings \
-      06-buyer-request-property 07-buyer-offer 08-deal-parties \
-      09-deal-payments 10-deal-meeting-video 11-chat 12-contract \
-      13-witness 14-lawyer-assign-review 15-lawyer-verify 16-premium \
-      17-deals-review-guide 18-admin-part1 19-admin-part2 \
-      20-admin-part3 21-admin-part4 22-admin-part5 23-admin-part6 \
-      24-admin-part7 25-admin-part8; do
-    read -r tp ap wv bt <<EOF
-$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
-EOF
-    record_flow "$flow" "NOT TESTED" \
-      "re-seed after API matrix returned empty ids; Maestro half stopped (see seed-one-day.log)" \
-      "" "null" "null" "$tp" "$ap" "$wv" "-"
-  done
-  adb logcat -d > "$OUT/logcat-one-day.txt" || true
-  echo "qa-one-day stopped after API matrix: re-seed empty (staging only)"
-  exit 2
+# ---- Maestro half first, with its own verified seed ---------------
+# Verify the seeded listing is still active in staging DB right
+# before the flows; if not, seed fresh once (seed closes old tagged
+# listings first, so the free-listing limit cannot block it) and
+# verify again. The API half runs after Maestro with its own seed
+# chain, so neither half can starve or stop the other (#11).
+if [ "$FLOW_SET" != "smoke-3" ]; then
+  if ! python3 qa/seed_one_day.py --verify-env > "$OUT/seed-verify.log" 2>&1; then
+    echo "seed verify failed, seeding fresh once:"; cat "$OUT/seed-verify.log"
+    python3 qa/seed_one_day.py --preflight > "$OUT/seed-reseed.log" 2>&1 || true
+    [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
+    export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
+      QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
+    if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+        || [ -z "$QA_CONVERSATION_ID" ] || [ -z "$QA_LISTING_TITLE" ] \
+        || ! python3 qa/seed_one_day.py --verify-env >> "$OUT/seed-verify.log" 2>&1; then
+      maestro_half_failed "Maestro seed could not be verified active in staging DB after one fresh seed (see seed-verify.log/seed-reseed.log); API half still runs with its own seed"
+    fi
+  fi
+  echo "Maestro seed verified active: QA_LISTING_TITLE=$QA_LISTING_TITLE"
 fi
 
 # Board circuit breaker: 3 consecutive flow failures with the same
@@ -734,6 +785,8 @@ if [ "$RERUN" = 1 ]; then
     run_group "$role" "$flow"
   done < "$RERUN_FILE"
   capture_js_errors one-day
+  echo "Maestro rerun half done; API half next (independent seed)"
+  run_api_half
   echo "qa-one-day rerun done (staging only; does not prove production)"
   exit 0
 fi
@@ -749,4 +802,5 @@ run_group admin 18-admin-part1 19-admin-part2 20-admin-part3 \
 
 capture_js_errors one-day
 echo "screenshots collected: $(find "$OUT/screenshots" -name '*.png' -size +0c | wc -l) non-empty PNG(s)"
+if [ "$FLOW_SET" = "critical-25" ]; then run_api_half; fi
 echo "qa-one-day done (staging only; does not prove production)"

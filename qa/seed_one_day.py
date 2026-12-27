@@ -33,7 +33,15 @@ def main():
         # reports NOT TESTED, exits 2.
         code, result = preflight(cleanup="--preflight-only" in sys.argv[1:])
         seed = result.get("seed") or {}
-        if code == 0 and "--preflight-only" not in sys.argv[1:]:
+        # Write the seed env whenever the seed itself is complete and
+        # read back, even if an unrelated role/board proof flaked:
+        # the Maestro half needs verified ids, and each flow/API op
+        # decides its own role. (Dry check 2026-12-27: seed checks
+        # all true but env was withheld over transport-flaked logins.)
+        seed_complete = all(seed.get(k) for k in
+                            ("listing_id", "deal_id",
+                             "conversation_id", "listing_title"))
+        if seed_complete and "--preflight-only" not in sys.argv[1:]:
             lines = [
                 f"QA_LISTING_ID={shlex.quote(seed.get('listing_id', ''))}",
                 f"QA_DEAL_ID={shlex.quote(seed.get('deal_id', ''))}",
@@ -90,6 +98,19 @@ def main():
         row = rows[0] if isinstance(rows, list) and rows else {}
         if row.get("status") == "active":
             title = row.get("title") or ""
+    ok_seed = bool(listing.get("id") and deal and conv.get("id")
+                   and title)
+    # qa-one-day #11: a failed re-seed overwrote a good seed env with
+    # empty ids and printed no reason. Never overwrite on failure;
+    # always print the real error (e.g. free_listing_limit_reached).
+    print(f"seed_one_day listing={bool(listing)} deal={bool(deal)} "
+          f"conversation={bool(conv)} title={bool(title)} "
+          f"old_tagged_closed={matrix.seed.get('old_tagged_closed')} "
+          f"listing_error={matrix.seed.get('listing_error')} "
+          f"deal_error={matrix.seed.get('deal_error')}")
+    if not ok_seed:
+        print("seed_one_day FAILED: existing one-day-seed.env kept")
+        return 1
     lines = [
         f"QA_LISTING_ID={shlex.quote(listing.get('id', ''))}",
         f"QA_DEAL_ID={shlex.quote((deal or {}).get('id', ''))}",
@@ -98,10 +119,7 @@ def main():
     ]
     (out / "one-day-seed.env").write_text("\n".join(lines) + "\n",
                                           encoding="utf-8")
-    print(f"seed_one_day listing={bool(listing)} deal={bool(deal)} "
-          f"conversation={bool(conv)}")
-    return 0 if (listing.get("id") and deal and conv.get("id")
-                 and title) else 1
+    return 0
 
 
 if __name__ == "__main__":
