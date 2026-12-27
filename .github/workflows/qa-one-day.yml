@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: aqari-emulator.apk
-          key: emulator-apk-release-staging-${{ hashFiles('package-lock.json', 'package.json', 'app.json', 'assets/**') }}
+          key: emulator-apk-release-staging-${{ hashFiles('package-lock.json', 'package.json', 'app.json', 'assets/**', 'app/**', 'src/**') }}
       - name: Cache node_modules
         id: nm-cache
         uses: actions/cache@v4
