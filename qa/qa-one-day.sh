@@ -61,7 +61,7 @@ FLOW_SET="${QA_FLOW_SET:-critical-25}"; export QA_FLOW_SET="$FLOW_SET"
 # reads it; launching suite=critical-25 then runs the rerun list only.
 RERUN_FILE="qa/rerun-flows.txt"
 RERUN=0
-if [ "$FLOW_SET" = "critical-25" ] && [ -s "$RERUN_FILE" ]; then
+if [ "$FLOW_SET" != "preflight-only" ] && [ -s "$RERUN_FILE" ]; then
   RERUN=1; export QA_RERUN=1
   echo "RERUN MODE: only flows in $RERUN_FILE; gate/01/buyer-smoke PASS not repeated"
 fi
@@ -521,15 +521,9 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - extendedWaitUntil:
-    visible: "ابدأ الآن"
-    timeout: 30000
-- assertVisible: "سكنٌ يليق بطموحك"
-- takeScreenshot: preflight-onboarding
-- tapOn:
-    text: "ابدأ الآن"
-- extendedWaitUntil:
     visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
-    timeout: 15000
+    timeout: 30000
+- takeScreenshot: preflight-signin-start
 - assertVisible: "نسيت كلمة المرور؟"
 - takeScreenshot: preflight-signin
 - tapOn:
@@ -566,7 +560,7 @@ if [ "$pf_maestro_rc" -ne 0 ]; then
   fi
   maestro_half_failed "Maestro preflight flow failed (exit=$pf_maestro_rc); API half still runs with its own seed"
 fi
-check maestro-preflight PASS "real navigation onboarding -> sign-in -> forgot-password -> back to sign-in, each asserted with screenshot (DL-1 deep link remains OPEN/NOT TESTED)"
+check maestro-preflight PASS "real navigation sign-in (app opens on sign-in directly, #15) -> forgot-password -> back to sign-in, each asserted with screenshot (DL-1 deep link remains OPEN/NOT TESTED)"
 if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
   check screenshot FAIL "no non-empty screenshot file collected at preflight"
   if [ "$FLOW_SET" = "preflight-only" ]; then

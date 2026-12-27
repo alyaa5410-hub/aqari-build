@@ -6,10 +6,12 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
-    visible: "ابدأ الآن"
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
     timeout: 30000
-- assertVisible: "سكنٌ يليق بطموحك"
-- assertVisible: "تخطي"
+- scrollUntilVisible:
+    element: "تخطي"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     text: "تخطي"
 - waitForAnimationToEnd:
