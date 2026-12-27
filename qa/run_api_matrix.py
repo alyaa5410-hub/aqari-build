@@ -48,7 +48,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 TAG = "QA20261224"
-RUN_TAG = f"{TAG}-ONEDAY-{int(time.time())}"
+# #22: 3 parallel shards seeded with the same tagged accounts and each
+# closed the others' listings before first tap (0/21 resolved). Isolate
+# seed data per shard: shard-tagged titles, and close_old_tagged_listings
+# only closes THIS shard's titles when sharded.
+SHARD_INDEX = os.environ.get("QA_SHARD_INDEX", "0")
+SHARD_COUNT = int(os.environ.get("QA_SHARD_COUNT", "1") or "1")
+RUN_TAG = f"{TAG}-ONEDAY-S{SHARD_INDEX}-{int(time.time())}"
 PLACEHOLDER_IMAGE = ("https://images.unsplash.com/"
                      "photo-1560518883-ce09059eeffa?w=1200")
 OUT = Path(os.environ.get("AQARI_QA_BASE", "qa-output")) / "api-matrix"
@@ -383,7 +389,13 @@ class Matrix:
                 f"owner_id=eq.{seller.uid}&status=eq.active"
                 "&select=id,title&limit=100")
             rows = [r for r in old if isinstance(old, list)
-                    and r.get("id") not in keep]
+                    and r.get("id") not in keep
+                    # Sharded: never close another shard's seed (#22).
+                    # Own titles: QA-S<idx>-<ts> and RUN_TAG chains.
+                    and (SHARD_COUNT <= 1
+                         or str(r.get("title", "")).startswith(
+                             (f"QA-S{SHARD_INDEX}-",
+                              f"{TAG}-ONEDAY-S{SHARD_INDEX}-")))]
             if not rows:
                 break
             for row in rows:
@@ -415,7 +427,7 @@ class Matrix:
             "owner_id": seller.uid,
             # Short unique title: listing cards truncate long titles
             # (qa-one-day #13 title search failed in 05/08/09/15).
-            "title": f"QA-{RUN_TAG.rsplit(chr(45),1)[-1]}",
+            "title": f"QA-S{SHARD_INDEX}-{RUN_TAG.rsplit(chr(45),1)[-1]}",
             "price": 450000, "currency": "SDG", "purpose": "sale",
             "property_type": "villa", "city": "Khartoum",
             "district": "QATEST", "bedrooms": 3, "bathrooms": 2,
