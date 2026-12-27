@@ -802,7 +802,7 @@ export default function PremiumScreen() {
   );
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView testID="qa-premium-scroll" style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Ionicons name="diamond" size={48} color={colors.secondary} />
         <Text style={styles.title}>{t("premium.compare")}</Text>

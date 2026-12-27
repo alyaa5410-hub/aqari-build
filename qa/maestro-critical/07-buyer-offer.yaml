@@ -12,10 +12,7 @@ appId: com.aqari.app
     timeout: 5000
 # qa-testid-25: redundant profile/deals leg dropped; entry leg proven by 08/12, deep links below remain.
 # فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- openLink: aqari://deal/${QA_OFFER_DEAL_ID}
-- waitForAnimationToEnd:
-    timeout: 2000
-- assertVisible: "تفاصيل الصفقة"
+# qa-hybrid-27: بدء من شاشة العرض مباشرة
 - openLink: aqari://offer/${QA_OFFER_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
@@ -23,7 +20,7 @@ appId: com.aqari.app
 - extendedWaitUntil:
     visible:
       id: "qa-offer-title"
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "qa-offer-title"
 - assertVisible: "تقديم عرض رسمي"

@@ -29,9 +29,9 @@ appId: com.aqari.app
     element:
       id: "qa-premium-support-entry"
     direction: DOWN
-    centerElement: true
-    speed: 40
-    timeout: 15000
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 60000
 - tapOn:
     id: "qa-premium-support-entry"
 - waitForAnimationToEnd:

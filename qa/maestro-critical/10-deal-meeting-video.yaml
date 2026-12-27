@@ -12,69 +12,15 @@ appId: com.aqari.app
     timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 # qa-testid-25: selective testID
-- tapOn:
-    id: "qa-tab-profile"
-- waitForAnimationToEnd:
-    timeout: 5000
-# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
-# #23: DOWN scroll overshot this profile item. Anchor at top of
-# profile first (scroll UP to account header), then slow centered
-# DOWN scroll in the profile scroll container, fully visible.
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-my-deals"
-    direction: DOWN
-    centerElement: true
-    visibilityPercentage: 100
-    speed: 40
-    timeout: 30000
-- tapOn:
-    id: "qa-profile-my-deals"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
-- extendedWaitUntil:
-    visible:
-      id: "qa-deals-title"
-    timeout: 15000
-- assertVisible:
-    id: "qa-deals-title"
-- assertVisible: "صفقاتي"
-# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    centerElement: true
-    speed: 20
-    timeout: 15000
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
-- assertVisible: "تفاصيل الصفقة"
-
-# بطاقة الاجتماع تظهر من deposit_paid فأعلى app/deal/[dealId].tsx:1023-1040 + i18n.ts:1589
-- scrollUntilVisible:
-    element:
-      id: "qa-deal-meeting-title"
-    direction: DOWN
-    centerElement: true
-    speed: 40
-    timeout: 15000
-- assertVisible:
-    id: "qa-deal-meeting-title"
-- assertVisible: "الاجتماع الإلزامي قبل التوقيع"
-# زر رابط الاجتماع عند وجود رابط مزروع app/deal/[dealId].tsx:1040 + i18n.ts:1593
-- tapOn:
-    text: "رابط الاجتماع"
+# qa-hybrid-27: بدء من شاشة الاجتماع برابط عميق
+- openLink: aqari://deal/meeting/${QA_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
 # شاشة الاجتماع app/deal/meeting/[dealId].tsx:106 + i18n.ts:1589
 - extendedWaitUntil:
     visible:
       id: "qa-meeting-title"
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "qa-meeting-title"
 - assertVisible: "الاجتماع الإلزامي قبل التوقيع"

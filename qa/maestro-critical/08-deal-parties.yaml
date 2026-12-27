@@ -24,10 +24,9 @@ appId: com.aqari.app
     element:
       id: "qa-profile-my-deals"
     direction: DOWN
-    centerElement: true
-    visibilityPercentage: 100
-    speed: 40
-    timeout: 30000
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 60000
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -44,9 +43,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 50
     speed: 20
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:

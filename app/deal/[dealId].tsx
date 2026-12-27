@@ -682,6 +682,7 @@ export default function DealDetailScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView
+        testID="qa-deal-scroll"
         style={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
         contentContainerStyle={styles.content}

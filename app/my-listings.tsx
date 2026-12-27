@@ -289,6 +289,7 @@ export default function MyListingsScreen() {
   return (
     <>
     <FlatList
+      testID="qa-my-listings-list"
       style={styles.screen}
       contentContainerStyle={styles.content}
       data={listings}

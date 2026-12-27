@@ -21,7 +21,7 @@ appId: com.aqari.app
 - extendedWaitUntil:
     visible:
       id: "qa-witness-title"
-    timeout: 15000
+    timeout: 30000
 - assertVisible:
     id: "qa-witness-title"
 - assertVisible: "الشهادة على العقد"

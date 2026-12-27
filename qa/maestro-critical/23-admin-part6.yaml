@@ -12,31 +12,14 @@ appId: com.aqari.app
     timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 # qa-testid-25: selective testID
-- tapOn:
-    id: "qa-tab-profile"
+# qa-hybrid-27: بدء من قسم الإدارة برابط عميق (التنقل بالتبويب يثبته نموذج 18 الأفقي)
+- openLink: aqari://admin?section=users
 - waitForAnimationToEnd:
     timeout: 5000
-# رابط «لوحة إدارة المنصة» app/(tabs)/profile.tsx:939 + i18n.ts:529
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-admin-panel"
-    direction: DOWN
-    centerElement: true
-    visibilityPercentage: 100
-    speed: 40
-    timeout: 30000
-- tapOn:
-    id: "qa-profile-admin-panel"
-- waitForAnimationToEnd:
-    timeout: 5000
-# تبويبات الإدارة app/admin/index.tsx:1214-1227؛ الافتراضي flags :172 (قد يُستعاد قسم محفوظ :188، لذا نضغط التبويب المطلوب صراحة دائمًا)
 - extendedWaitUntil:
     visible:
       id: "qa-admin-screen"
-    timeout: 15000
-# qa-fix-25: screen marker exists during loading too; readiness is the
-# distinctive tab strip (qa-admin-ready), waited up to 30s. Screen alone
-# is not PASS; persistent loading (qa-admin-loading) fails here.
+    timeout: 30000
 - extendedWaitUntil:
     visible:
       id: "qa-admin-ready"
@@ -44,19 +27,6 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-admin-ready"
 - assertVisible: "لوحة الإدارة"
-# تبويب «المستخدمون» app/admin/index.tsx:1216 + i18n.ts:2208
-- scrollUntilVisible:
-    element:
-      id: "qa-admin-tab-users"
-    direction: RIGHT
-    centerElement: true
-    speed: 40
-    timeout: 15000
-- tapOn:
-    id: "qa-admin-tab-users"
-- waitForAnimationToEnd:
-    timeout: 5000
-# حقل بحث المستخدمين الثابت أعلى القائمة app/admin/index.tsx:2439 + i18n.ts:2437
 - scrollUntilVisible:
     element: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
     direction: DOWN

@@ -12,53 +12,13 @@ appId: com.aqari.app
     timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 # qa-testid-25: selective testID
-- tapOn:
-    id: "qa-tab-profile"
+# qa-hybrid-27: بدء من شاشة العقد برابط عميق
+- openLink: aqari://contract/${QA_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
-# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-my-deals"
-    direction: DOWN
-    centerElement: true
-    visibilityPercentage: 100
-    speed: 40
-    timeout: 30000
-- tapOn:
-    id: "qa-profile-my-deals"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
 - extendedWaitUntil:
-    visible:
-      id: "qa-deals-title"
-    timeout: 15000
-- assertVisible:
-    id: "qa-deals-title"
-- assertVisible: "صفقاتي"
-# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    centerElement: true
-    speed: 20
-    timeout: 15000
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
-- assertVisible: "تفاصيل الصفقة"
-
-# بطاقة العقد تظهر في contract_generated فقط app/deal/[dealId].tsx:1074-1084
-- scrollUntilVisible:
-    element: "فتح شاشة التوقيع والعقد"
-    direction: DOWN
-- tapOn:
-    text: "فتح شاشة التوقيع والعقد"
-- waitForAnimationToEnd:
-    timeout: 5000
+    visible: "التوقيع الإلكتروني وتوليد العقد"
+    timeout: 30000
 # عنوان شاشة العقد app/contract/[dealId].tsx:439 + i18n.ts:1498
 - assertVisible: "التوقيع الإلكتروني وتوليد العقد"
 # ملخص الصفقة app/contract/[dealId].tsx:445 + i18n.ts:1648

@@ -456,6 +456,7 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView
+      testID="qa-profile-scroll"
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"

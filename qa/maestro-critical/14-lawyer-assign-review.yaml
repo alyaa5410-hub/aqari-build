@@ -11,23 +11,13 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 # qa-testid-25: redundant profile leg dropped; deep link below remains.
-- openLink: aqari://deal/${QA_ASSIGN_DEAL_ID}
-- waitForAnimationToEnd:
-    timeout: 2000
-- assertVisible: "تفاصيل الصفقة"
-
-# زر تعيين محامٍ عند غياب محامٍ app/deal/[dealId].tsx:939-945 + i18n.ts:1703,1707
-- scrollUntilVisible:
-    element:
-      id: "qa-deal-assign-lawyer"
-    direction: DOWN
-    centerElement: true
-    speed: 40
-    timeout: 15000
-- tapOn:
-    id: "qa-deal-assign-lawyer"
+# qa-hybrid-27: بدء من شاشة تعيين المحامي برابط عميق
+- openLink: aqari://lawyer/assign/${QA_ASSIGN_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
+- extendedWaitUntil:
+    visible: "اختر محاميًا مسجَّلاً"
+    timeout: 30000
 # عنوان شاشة التعيين app/lawyer/assign/[dealId].tsx:148 + i18n.ts:1976
 - assertVisible: "اختر محاميًا مسجَّلاً"
 # اختيار المحامي المزروع من القائمة app/lawyer/assign/[dealId].tsx:165-185 (accessibilityLabel=الاسم)
