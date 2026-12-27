@@ -11,11 +11,13 @@ passing empty.
 """
 import csv
 import os
+import shlex
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from run_api_matrix import MATRIX, Matrix, preflight, staging_ok  # noqa: E402
+from run_api_matrix import (LISTING_RETURN_COLUMNS, MATRIX, Matrix,
+                            preflight, staging_ok)  # noqa: E402
 
 
 def main():
@@ -33,14 +35,42 @@ def main():
         seed = result.get("seed") or {}
         if code == 0 and "--preflight-only" not in sys.argv[1:]:
             lines = [
-                f"QA_LISTING_ID={seed.get('listing_id', '')}",
-                f"QA_DEAL_ID={seed.get('deal_id', '')}",
-                f"QA_CONVERSATION_ID={seed.get('conversation_id', '')}",
-                f"QA_LISTING_TITLE={seed.get('listing_title', '')}",
+                f"QA_LISTING_ID={shlex.quote(seed.get('listing_id', ''))}",
+                f"QA_DEAL_ID={shlex.quote(seed.get('deal_id', ''))}",
+                "QA_CONVERSATION_ID="
+                f"{shlex.quote(seed.get('conversation_id', ''))}",
+                "QA_LISTING_TITLE="
+                f"{shlex.quote(seed.get('listing_title', ''))}",
             ]
             (out / "one-day-seed.env").write_text(
                 "\n".join(lines) + "\n", encoding="utf-8")
         return code
+    if "--verify-env" in sys.argv[1:]:
+        # Board pre-check: QA_LISTING_TITLE in env must match the
+        # active seeded listing title read from staging DB.
+        ok, reason = staging_ok()
+        if not ok:
+            print(f"ENV_EMPTY: staging guard {reason}")
+            return 2
+        lid = os.environ.get("QA_LISTING_ID", "")
+        title = os.environ.get("QA_LISTING_TITLE", "")
+        if not lid or not title:
+            print("ENV_EMPTY: QA_LISTING_ID/QA_LISTING_TITLE")
+            return 1
+        rows = list(csv.DictReader(open(MATRIX, encoding="utf-8")))
+        seller = Matrix(rows).client("seller")
+        if not seller:
+            print("ENV_EMPTY: seller login for title verify failed")
+            return 1
+        _, db = seller.get(
+            "listings", f"id=eq.{lid}&select={LISTING_RETURN_COLUMNS}")
+        row = db[0] if isinstance(db, list) and db else {}
+        if row.get("status") != "active" or row.get("title") != title:
+            print("ENV_EMPTY: QA_LISTING_TITLE does not match active "
+                  "seeded listing in DB")
+            return 1
+        print(f"QA_LISTING_TITLE verified active in DB: {title}")
+        return 0
     ok, reason = staging_ok()
     if not ok:
         print(f"seed_one_day NOT TESTED: {reason}")
@@ -50,17 +80,28 @@ def main():
     deal = matrix.seed_conversation_deal()
     listing = matrix.seed.get("listing") or {}
     conv = matrix.seed.get("conversation") or {}
+    # Board: title read back from DB after activation, must be active.
+    seller = matrix.client("seller")
+    title = ""
+    if seller and listing.get("id"):
+        _, rows = seller.get(
+            "listings",
+            f"id=eq.{listing['id']}&select={LISTING_RETURN_COLUMNS}")
+        row = rows[0] if isinstance(rows, list) and rows else {}
+        if row.get("status") == "active":
+            title = row.get("title") or ""
     lines = [
-        f"QA_LISTING_ID={listing.get('id', '')}",
-        f"QA_DEAL_ID={(deal or {}).get('id', '')}",
-        f"QA_CONVERSATION_ID={conv.get('id', '')}",
-        f"QA_LISTING_TITLE={listing.get('title', '')}",
+        f"QA_LISTING_ID={shlex.quote(listing.get('id', ''))}",
+        f"QA_DEAL_ID={shlex.quote((deal or {}).get('id', ''))}",
+        f"QA_CONVERSATION_ID={shlex.quote(conv.get('id', ''))}",
+        f"QA_LISTING_TITLE={shlex.quote(title)}",
     ]
     (out / "one-day-seed.env").write_text("\n".join(lines) + "\n",
                                           encoding="utf-8")
     print(f"seed_one_day listing={bool(listing)} deal={bool(deal)} "
           f"conversation={bool(conv)}")
-    return 0 if (listing.get("id") and deal and conv.get("id")) else 1
+    return 0 if (listing.get("id") and deal and conv.get("id")
+                 and title) else 1
 
 
 if __name__ == "__main__":

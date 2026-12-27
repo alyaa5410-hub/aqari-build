@@ -1122,6 +1122,10 @@ def preflight(cleanup=False):
             f"id=eq.{seed_ids['listing_id']}&select={LISTING_RETURN_COLUMNS}")
         checks["listing_readback_owner"] = bool(lrows) and \
             lrows[0].get("owner_id") == seller.uid
+        checks["listing_active_title"] = bool(lrows) and \
+            lrows[0].get("status") == "active" and \
+            bool(lrows[0].get("title")) and \
+            lrows[0].get("title") == seed_ids["listing_title"]
         _, crows = buyer.get(
             "conversations",
             f"id=eq.{seed_ids['conversation_id']}"

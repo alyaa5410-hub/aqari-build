@@ -310,7 +310,7 @@ check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
   QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
 if [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
-    || [ -z "$QA_CONVERSATION_ID" ]; }; then
+    || [ -z "$QA_CONVERSATION_ID" ] || [ -z "$QA_LISTING_TITLE" ]; }; then
   check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
   gate_fail "seed ids empty in one-day-seed.env despite preflight PASS"
 fi
@@ -528,12 +528,14 @@ EOF
         "environment: required flow variable(s) empty:$missing (checked before first tap)" \
         "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
       cb_note "NOT TESTED" "empty vars$missing" "null"
-      if [ "$FLOW_SET" = "smoke-3" ] || [ -n "$CB_TRIPPED" ]; then
+      # Board: a failed flow does not stop independent flows; only
+      # gate failure, empty required var (pre-check), or 3 straight
+      # flows with no new verified tap stop the whole run.
+      if [ -n "$CB_TRIPPED" ]; then
         local seen2=0 rest2=""
         for f in "$@"; do [ "$seen2" = 1 ] && rest2="$rest2 $f"; [ "$f" = "$flow" ] && seen2=1; done
         # shellcheck disable=SC2086
         [ -n "$rest2" ] && cb_record_rest $rest2
-        [ "$FLOW_SET" = "smoke-3" ] && CB_TRIPPED="smoke-3: one flow not PASS stops smoke"
         return 0
       fi
       continue
@@ -618,9 +620,6 @@ EOF
     local last_taps
     last_taps="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];v=rows[-1].get('taps_verified') if rows else None;print('null' if v is None else v)" 2>/dev/null || echo null)"
     cb_note "$last_status" "$last_note" "$last_taps"
-    if [ "$FLOW_SET" = "smoke-3" ] && [ "$last_status" != "PASS" ]; then
-      CB_TRIPPED="smoke-3: $flow $last_status stops smoke (board)"
-    fi
     if [ -n "$CB_TRIPPED" ]; then
       # record remaining flows in this group, then stop group
       local seen=0 rest=""
@@ -661,10 +660,36 @@ if [ "$FLOW_SET" = "smoke-3" ]; then
   # listings), buyer (UI login, open active listing, start
   # conversation, DB conversation row), seller (UI login, create
   # photo-less listing, sign exclusive agreement + activate, DB
-  # active + placeholder). One non-PASS stops the rest.
+  # active + placeholder). Independent: one failure stops only
+  # dependents; whole run stops on gate failure, empty required
+  # var, or 3 straight flows with no new verified tap.
+  # Pre-check before first tap: every var passed to the 3 flows
+  # non-empty, and QA_LISTING_TITLE matches active DB listing.
+  smoke_missing=""
+  for var in $(grep -hoE '\$\{QA_[A-Z_]+\}' \
+      qa/maestro-critical/smoke-guest.yaml \
+      qa/maestro-critical/smoke-buyer.yaml \
+      qa/maestro-critical/smoke-seller.yaml | tr -d '${}' | sort -u); do
+    val="$(eval echo \$$var)"
+    if [ -z "$val" ]; then smoke_missing="$smoke_missing $var"; echo "ENV_EMPTY: $var"; else echo "$var length=${#val}"; fi
+  done
+  echo "QA_LISTING_TITLE=$QA_LISTING_TITLE"
+  if [ -n "$smoke_missing" ] || ! python3 qa/seed_one_day.py --verify-env; then
+    echo "ENV_EMPTY: smoke-3 pre-check failed:$smoke_missing (stopped before first tap)"
+    for flow in smoke-guest smoke-buyer smoke-seller; do
+      read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+      record_flow "$flow" "NOT TESTED" \
+        "ENV_EMPTY: smoke-3 pre-check failed before first tap:$smoke_missing" \
+        "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
+    done
+    capture_js_errors smoke-3
+    exit 2
+  fi
   run_group guest smoke-guest
-  [ -z "$CB_TRIPPED" ] && run_group buyer smoke-buyer
-  [ -z "$CB_TRIPPED" ] && run_group seller smoke-seller
+  run_group buyer smoke-buyer
+  run_group seller smoke-seller
   capture_js_errors smoke-3
   echo "smoke-3 done (staging only; full run NOT started)"
   exit 0
