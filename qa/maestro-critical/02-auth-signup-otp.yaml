@@ -20,10 +20,8 @@ appId: com.aqari.app
 # (~94% height); scrollUntilVisible cannot center it because the
 # page barely scrolls, and the edge tap did not navigate. Swipe
 # the page up first so the link moves to mid-screen, then tap.
-- swipe:
-    start: 50%, 75%
-    end: 50%, 35%
-    duration: 400
+# Board 2026-12-27: no swipe (overshoot/bounce); scrollUntilVisible
+# centerElement + tapOn text + assertVisible distinctive text only.
 - scrollUntilVisible:
     element: ".*إنشاء حساب.*"
     direction: DOWN
