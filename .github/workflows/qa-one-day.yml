@@ -147,7 +147,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run one-day QA on one emulator (sequential)
+      - name: Preflight gate + one-day QA on one emulator (sequential, staging only)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -182,8 +182,11 @@ jobs:
         if: always()
         run: |
           AQARI_QA_BASE="$PWD/qa-output" \
-          AQARI_QA_EXPECTED_PHASES="api-matrix,maestro-critical" \
+          AQARI_QA_EXPECTED_PHASES="preflight,api-matrix,maestro-critical" \
+          AQARI_QA_APP_SHA="${{ inputs.source_commit }}" \
+          AQARI_QA_TOOLS_SHA="${GITHUB_SHA}" \
             python3 qa/make_report.py || true
+          echo "screenshots (non-empty PNG): $(find qa-output -name '*.png' -size +0c 2>/dev/null | wc -l)"
           cat qa-output/REPORT.md >> "$GITHUB_STEP_SUMMARY" || true
       - name: Upload output (backup, always)
         if: always()
@@ -207,11 +210,20 @@ jobs:
           else
             gh release create "$TAG" qa-output/REPORT.md qa-output/summary.json \
               --title "Aqari one-day critical QA ${GITHUB_RUN_NUMBER} (staging)" \
-              --notes "One emulator sequential: Maestro critical-25 + API matrix 37. Source ${{ inputs.source_commit }}. No real money; staging does not prove production." \
+              --notes "Preflight-gated, one emulator sequential: Maestro critical-25 (strict PASS) + API matrix 37 (allowed/denied separate) + screenshots in zip. App source ${{ inputs.source_commit }}, tools ${GITHUB_SHA}. No real money; staging does not prove production." \
               --target "${GITHUB_SHA}" --latest=false
           fi
           echo "RELEASE: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
           zip -1 -r "aqari-qa-one-day-${GITHUB_RUN_NUMBER}.zip" qa-output -x "qa-output/_window.xml" >/dev/null
+          SHOTS_IN_ZIP=$(unzip -l "aqari-qa-one-day-${GITHUB_RUN_NUMBER}.zip" | grep -c '\.png' || true)
+          echo "PNG screenshots inside release zip: ${SHOTS_IN_ZIP}"
+          if [ "${SHOTS_IN_ZIP}" -gt 0 ]; then
+            mkdir -p qa-output/screenshots qa-output/preflight; (cd qa-output && zip -1 -r "../aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip" screenshots preflight -i '*.png' >/dev/null)
+            gh release upload "$TAG" "aqari-qa-screenshots-${GITHUB_RUN_NUMBER}.zip" --clobber
+            echo "screenshots asset uploaded (${SHOTS_IN_ZIP} PNG)"
+          else
+            echo "::warning::no screenshots collected this run (report states this; gate failure before capture is NOT TESTED, not PASS)"
+          fi
           for attempt in 1 2 3; do
             if gh release upload "$TAG" "aqari-qa-one-day-${GITHUB_RUN_NUMBER}.zip" --clobber; then
               echo "zip uploaded (attempt $attempt)"; break
