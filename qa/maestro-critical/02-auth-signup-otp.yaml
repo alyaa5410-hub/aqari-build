@@ -9,16 +9,13 @@ appId: com.aqari.app
 - launchApp:
     clearState: true  # rerun fix: no session leaks from a previous flow
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
-- extendedWaitUntil:
-    visible: "ابدأ الآن"
-    timeout: 30000
-- tapOn:
-    text: "ابدأ الآن"
+# qa-one-day #13: app opens directly on sign-in (no welcome screen);
+# إنشاء حساب is at the bottom of the sign-in screen.
 - extendedWaitUntil:
     visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
-    timeout: 15000
+    timeout: 30000
 - scrollUntilVisible:
     element: ".*إنشاء حساب.*"
     direction: DOWN

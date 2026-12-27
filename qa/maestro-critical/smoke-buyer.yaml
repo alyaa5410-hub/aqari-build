@@ -5,7 +5,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: true
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 - extendedWaitUntil:
     visible: "ابدأ الآن"
     timeout: 30000
@@ -34,7 +34,7 @@ appId: com.aqari.app
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
-    timeout: 5000
+    timeout: 2000
 - assertVisible: "ابدأ محادثة داخل المنصة"
 - tapOn:
     text: "ابدأ محادثة داخل المنصة"

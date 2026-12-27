@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
 # تنقل حقيقي (قرار المجلس #6): ترحيب -> ابدأ الآن -> دخول، بلا رابط عميق
 - extendedWaitUntil:

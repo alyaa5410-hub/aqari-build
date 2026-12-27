@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
     text: "حسابي"
@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "صفقاتي"
     direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 30000
 - tapOn:
     text: "صفقاتي"
 - waitForAnimationToEnd:
@@ -29,6 +32,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 30000
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
@@ -55,7 +61,7 @@ appId: com.aqari.app
 - tapOn:
     text: "توليد/معاينة نص العقد"
 - waitForAnimationToEnd:
-    timeout: 5000
+    timeout: 2000
 - assertVisible: "العقد النهائي"
 - takeScreenshot: 12-contract
 

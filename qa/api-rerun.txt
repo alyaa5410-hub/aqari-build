@@ -1,19 +1,6 @@
-# API rerun list after qa-one-day #12 (Ahmed 2026-12-27): undecided only.
-# Confirmed PASS (20) and confirmed FAIL API-05 are NOT repeated.
-# Delete this file (or empty it) to return to the full 37.
-API-03
-API-06
-API-08
-API-11
-API-12
-API-14
-API-15
-API-18
-API-23
-API-24
-API-27
-API-28
-API-29
+# API rerun list after qa-one-day #13 (Ahmed 2026-12-27).
+# Confirmed PASS (34/37) not repeated. These 3 are confirmed FAIL
+# (app/backend); rerun only after their app fixes land, to verify.
+API-05
 API-32
-API-36
 API-37

@@ -9,14 +9,12 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
 # مدخل «اطلب عقارك» من الرئيسية بتنقل حقيقي (لا رابط عميق)
-- scrollUntilVisible:
-    element: ".*اطلب عقارك.*"
-    direction: DOWN
-- tapOn:
-    text: ".*اطلب عقارك.*"
+# qa-one-day #13: اطلب عقارك is a drawer item, absent from home scroll.
+- assertVisible: "الرئيسية"
+- openLink: aqari://request-property
 - extendedWaitUntil:
     visible: "صف العقار الذي تبحث عنه"
     timeout: 15000

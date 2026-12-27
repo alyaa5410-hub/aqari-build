@@ -49,7 +49,10 @@ def main():
                 f"{shlex.quote(seed.get('conversation_id', ''))}",
                 "QA_LISTING_TITLE="
                 f"{shlex.quote(seed.get('listing_title', ''))}",
-            ]
+            ] + [f"{k}={shlex.quote(str(seed.get(k, '')))}"
+                 for k in ("QA_OFFER_DEAL_ID", "QA_ASSIGN_DEAL_ID",
+                           "QA_REVIEW_DEAL_ID", "QA_WITNESS_TOKEN",
+                           "QA_LAWYER_NAME")]
             (out / "one-day-seed.env").write_text(
                 "\n".join(lines) + "\n", encoding="utf-8")
         return code
@@ -116,7 +119,8 @@ def main():
         f"QA_DEAL_ID={shlex.quote((deal or {}).get('id', ''))}",
         f"QA_CONVERSATION_ID={shlex.quote(conv.get('id', ''))}",
         f"QA_LISTING_TITLE={shlex.quote(title)}",
-    ]
+    ] + [f"{k}={shlex.quote(str(v))}"
+         for k, v in matrix.maestro_env().items()]
     (out / "one-day-seed.env").write_text("\n".join(lines) + "\n",
                                           encoding="utf-8")
     return 0

@@ -369,7 +369,10 @@ class Matrix:
                 closed += 1
         self.seed["old_tagged_closed"] = closed
         status, body = seller.insert("listings", {
-            "owner_id": seller.uid, "title": f"{RUN_TAG} إعلان اختبار",
+            "owner_id": seller.uid,
+            # Short unique title: listing cards truncate long titles
+            # (qa-one-day #13 title search failed in 05/08/09/15).
+            "title": f"QA-{RUN_TAG.rsplit(chr(45),1)[-1]}",
             "price": 450000, "currency": "SDG", "purpose": "sale",
             "property_type": "villa", "city": "Khartoum",
             "district": "QATEST", "bedrooms": 3, "bathrooms": 2,
@@ -1710,6 +1713,43 @@ class Matrix:
                                 "deal_id": chain["deal"]["id"]}
         return self.seed["witness"]
 
+    def maestro_env(self):
+        """Env vars for Maestro flows that were empty in qa-one-day #13
+        (13 witness / 14 lawyer NOT TESTED) plus stage-correct deals
+        for 07 offer (viewing confirmed; main seed deal is browsing
+        and the offer guard correctly blocks it) and 14 assign
+        (offer accepted, no assignment yet) / review (deposit paid).
+        Each var is seeded independently; a failure leaves it empty
+        and only its flow reports NOT TESTED (environment)."""
+        env = {}
+        seller = self.client("seller")
+        chain = self._chain("offer")
+        if chain and seller:
+            st, _ = seller.rpc("fn_deal_confirm_viewing",
+                               {"p_deal_id": chain["deal"]["id"]})
+            if st == 200:
+                env["QA_OFFER_DEAL_ID"] = chain["deal"]["id"]
+        chain = self._chain_offer_accepted("assign")
+        if chain:
+            env["QA_ASSIGN_DEAL_ID"] = chain["deal"]["id"]
+        chain = self._advance_txn_verified()
+        if chain:
+            env["QA_REVIEW_DEAL_ID"] = chain["deal"]["id"]
+        witness = self._seed_witness()
+        if witness:
+            # Guest witness route token is the invite id.
+            env["QA_WITNESS_TOKEN"] = witness["id"]
+        lawyer = self.client("lawyer")
+        if lawyer:
+            _, rows = lawyer.get(
+                "profiles",
+                f"id=eq.{lawyer.uid}&select=full_name")
+            name = (rows[0].get("full_name")
+                    if isinstance(rows, list) and rows else "")
+            if name:
+                env["QA_LAWYER_NAME"] = name
+        return env
+
     def api_23(self, row):  # distinct witness; duplicate/party denied
         witness = self._seed_witness()
         buyer, admin = self.client("buyer"), self.client("admin")
@@ -2383,6 +2423,7 @@ def preflight(cleanup=False):
                 "conversation_id": conv.get("id") or "",
                 "deal_id": (deal or {}).get("id") or "",
                 "listing_title": listing.get("title") or ""}
+    seed_ids.update(matrix.maestro_env())
     result["seed"] = dict(seed_ids)
     for key, value in seed_ids.items():
         if not value:

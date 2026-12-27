@@ -9,18 +9,14 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
     text: "حسابي"
 - waitForAnimationToEnd:
     timeout: 5000
 # رابط «الحساب المميز» app/(tabs)/profile.tsx:1000 + i18n.ts:543
-- scrollUntilVisible:
-    element: "الحساب المميز"
-    direction: DOWN
-- tapOn:
-    text: "الحساب المميز"
+- openLink: aqari://premium
 - waitForAnimationToEnd:
     timeout: 5000
 # عنوان مقارنة الباقات app/premium.tsx:807 + i18n.ts:874

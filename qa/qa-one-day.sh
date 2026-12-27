@@ -283,6 +283,11 @@ if [ "$FLOW_SET" = "smoke-3" ]; then
   FLOW_LIST="smoke-guest smoke-buyer smoke-seller"
 elif [ "$RERUN" = 1 ]; then
   FLOW_LIST="$(grep -v '^#' "$RERUN_FILE" | grep -v '^$' | tr '\n' ' ')"
+  # Shard filter applies to FLOW_LIST too, so the completeness gate
+  # and NOT TESTED recording cover only this shard's flows.
+  if [ "${QA_SHARD_COUNT:-1}" -gt 1 ]; then
+    FLOW_LIST="$(echo $FLOW_LIST | tr ' ' '\n' | awk -v n="${QA_SHARD_COUNT}" -v i="${QA_SHARD_INDEX:-0}" '(NR-1)%n==i' | tr '\n' ' ')"
+  fi
 else
   FLOW_LIST="01-auth-signin 02-auth-signup-otp 03-auth-password 04-seller-add-listing 05-seller-edit-my-listings 06-buyer-request-property 07-buyer-offer 08-deal-parties 09-deal-payments 10-deal-meeting-video 11-chat 12-contract 13-witness 14-lawyer-assign-review 15-lawyer-verify 16-premium 17-deals-review-guide 18-admin-part1 19-admin-part2 20-admin-part3 21-admin-part4 22-admin-part5 23-admin-part6 24-admin-part7 25-admin-part8"
 fi
@@ -693,7 +698,7 @@ EOF
       continue
     fi
     touch "$marker"; sleep 1
-    timeout 300 maestro test \
+    timeout 180 maestro test \
       -e QA_LISTING_ID="$QA_LISTING_ID" \
       -e QA_DEAL_ID="$QA_DEAL_ID" \
       -e QA_CONVERSATION_ID="$QA_CONVERSATION_ID" \
@@ -713,6 +718,8 @@ EOF
       -e QA_WITNESS_NAME="${QA_WITNESS_NAME:-}" \
       -e QA_LAWYER_NAME="${QA_LAWYER_NAME:-}" \
       -e QA_REVIEW_DEAL_ID="${QA_REVIEW_DEAL_ID:-}" \
+      -e QA_OFFER_DEAL_ID="${QA_OFFER_DEAL_ID:-}" \
+      -e QA_ASSIGN_DEAL_ID="${QA_ASSIGN_DEAL_ID:-}" \
       -e QA_EDITED_TITLE="${QA_EDITED_TITLE:-}" \
       -e QA_NEW_LISTING_TITLE="${QA_NEW_LISTING_TITLE:-QA إعلان بلا صور $(date +%s)}" \
       --format junit \
@@ -759,7 +766,7 @@ EOF
       fi
       if [ "$rc" -eq 124 ]; then
         record_flow "$flow" "FAIL (tool)" \
-          "maestro timeout 300s; see $flow.log; screenshot=${shot:-MISSING}" \
+          "maestro timeout 180s; see $flow.log; screenshot=${shot:-MISSING}" \
           "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       else
         record_flow "$flow" "FAIL (tool)" \
@@ -857,13 +864,22 @@ if [ "$RERUN" = 1 ]; then
   # consumed the rest of stdin, so the loop ended after the first
   # flow (smoke-guest) and 02-25 never ran, silently. Read the
   # list on fd 3 and give every flow /dev/null as stdin.
+  # Parallel shards (Ahmed speed order): QA_SHARD_COUNT>1 splits the
+  # rerun list round-robin across workflow matrix jobs, each on its
+  # own emulator; strict PASS criteria unchanged. Default 1 = serial.
+  SHARD_I="${QA_SHARD_INDEX:-0}"; SHARD_N="${QA_SHARD_COUNT:-1}"
+  SHARD_POS=0
   while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
+    SHARD_POS=$((SHARD_POS+1))
+    if [ "$SHARD_N" -gt 1 ] && [ $(( (SHARD_POS-1) % SHARD_N )) -ne "$SHARD_I" ]; then
+      continue
+    fi
     case "$flow" in
       smoke-guest|02-auth-signup-otp|03-auth-password) role=guest;;
       04-*|05-*|08-*|16-*|17-*) role=seller;;
-      06-*|07-*|09-*|10-*|11-*|12-*|13-*) role=buyer;;
-      14-*|15-*) role=lawyer;;
+      06-*|07-*|09-*|10-*|11-*|12-*|13-*|14-*) role=buyer;;
+      15-*) role=lawyer;;
       18-*|19-*|20-*|21-*|22-*|23-*|24-*|25-*) role=admin;;
       *) echo "RERUN: unknown flow $flow skipped"; continue;;
     esac

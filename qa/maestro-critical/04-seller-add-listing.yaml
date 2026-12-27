@@ -12,7 +12,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
 # زر الإضافة العائم «إضافة» app/(tabs)/_layout.tsx:69 + i18n.ts:16
 - tapOn:
@@ -22,32 +22,41 @@ appId: com.aqari.app
 # أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137
 - assertVisible: "عنوان الإعلان"
 - tapOn:
-    text: "مثال: فيلا عصرية في كافوري"
+    below: "عنوان الإعلان"
+- eraseText
 - inputText: ${QA_NEW_LISTING_TITLE}
 - hideKeyboard
 # السعر app/add-listing.tsx:569-570 + i18n.ts:1140,1143
 - scrollUntilVisible:
-    element: "مثال: 250000"
+    element: "السعر (بعملة الإعلان)"
     direction: DOWN
+    centerElement: true
 - tapOn:
-    text: "مثال: 250000"
+    below: "السعر (بعملة الإعلان)"
+- eraseText
 - inputText: "250000"
 - hideKeyboard
 # المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147 (القيم المؤقتة نفسها نصوص كود)
 - scrollUntilVisible:
-    element: "الخرطوم"
+    element: "المدينة"
     direction: DOWN
+    centerElement: true
 - tapOn:
-    text: "الخرطوم"
+    below: "المدينة"
+- eraseText
 - inputText: "الخرطوم"
 - hideKeyboard
+- assertVisible: "الخرطوم"
 - scrollUntilVisible:
-    element: "كافوري"
+    element: "الحي"
     direction: DOWN
+    centerElement: true
 - tapOn:
-    text: "كافوري"
+    below: "الحي"
+- eraseText
 - inputText: "كافوري"
 - hideKeyboard
+- assertVisible: "كافوري"
 # المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
 - scrollUntilVisible:
     element: "المساحة (م²)"

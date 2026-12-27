@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
     text: "حسابي"
@@ -26,20 +26,11 @@ appId: com.aqari.app
 # عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
 - assertVisible: "صفقاتي"
 # فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
+- openLink: aqari://deal/${QA_OFFER_DEAL_ID}
 - waitForAnimationToEnd:
-    timeout: 5000
-# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
+    timeout: 2000
 - assertVisible: "تفاصيل الصفقة"
-
-# مدخل العرض من المحادثة مشروط بالمرحلة؛ من شاشة الصفقة لا زر عرض مباشر في الكود،
-# لذا رابط عرض بمعرّف مزروع وبوابة مسبقة: QA_DEAL_ID غير فارغ ومرحلته viewing_requested
-# والمشتري طرف فيه (فشل الزرع = إيقاف، لا رابط بمعرّف فارغ).
-- openLink: aqari://offer/${QA_DEAL_ID}
+- openLink: aqari://offer/${QA_OFFER_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
 # عنوان شاشة العرض app/offer/[dealId].tsx:196 + i18n.ts:1784

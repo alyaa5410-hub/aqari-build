@@ -4,7 +4,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: true
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 - extendedWaitUntil:
     visible: "ابدأ الآن"
     timeout: 30000

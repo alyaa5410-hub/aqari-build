@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
 # فتح الإعلان من الرئيسية بعنوانه الفريد (بطاقة الإعلان في الرئيسية)
 - scrollUntilVisible:

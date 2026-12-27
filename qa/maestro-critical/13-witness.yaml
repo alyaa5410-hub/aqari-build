@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 
 # DL-1: لا مدخل واجهة للشاهد؛ الرابط العميق نفسه بند مفتوح، وغياب التوكن = NOT TESTED (بيئة) عند المشغّل
 # رابط شاهد بمعرّف مزروع، وبوابة مسبقة إلزامية: QA_WITNESS_TOKEN غير فارغ وصالح

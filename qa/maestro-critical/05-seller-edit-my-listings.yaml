@@ -9,7 +9,7 @@ appId: com.aqari.app
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
     text: "حسابي"
@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "إعلاناتي"
     direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 30000
 - tapOn:
     text: "إعلاناتي"
 - waitForAnimationToEnd:
@@ -27,6 +30,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
+    centerElement: true
+    speed: 40
+    timeout: 30000
 - assertVisible: "${QA_LISTING_TITLE}"
 # فتح التعديل من القائمة غامض: زر القائمة ⋮ تسميته الوصولية هي عنوان الإعلان نفسه
 # (app/my-listings.tsx:326-334) مكررة مع نص البطاقة — TODO-SELECTIVE-TESTID لهذا الزر.
