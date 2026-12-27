@@ -24,7 +24,7 @@ on:
       flow_set:
         description: "المجموعة: critical-25 الكل / api-only / maestro-only / preflight-only البوابة وحدها"
         type: choice
-        options: [critical-25, api-only, maestro-only, preflight-only]
+        options: [critical-25, api-only, maestro-only, preflight-only, smoke-3]
         default: critical-25
 
 concurrency:
@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: aqari-emulator.apk
-          key: emulator-apk-${{ hashFiles('package-lock.json', 'package.json', 'app.json', 'assets/**') }}
+          key: emulator-apk-release-staging-${{ hashFiles('package-lock.json', 'package.json', 'app.json', 'assets/**') }}
       - name: Cache node_modules
         id: nm-cache
         uses: actions/cache@v4
@@ -109,12 +109,16 @@ jobs:
       - name: Build emulator APK (x86_64, debug, from this tree)
         if: steps.apk-cache.outputs.cache-hit != 'true'
         working-directory: android
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.QA_STAGING_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.QA_STAGING_SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_ALLOW_MOCK_DATA: "false"
         run: |
           chmod +x gradlew
           ok=0
           for attempt in 1 2 3; do
             echo "gradle attempt $attempt"
-            if ./gradlew assembleDebug --no-daemon -x lint \
+            if ./gradlew assembleRelease --no-daemon -x lint \
               -PreactNativeArchitectures=x86_64 \
               "-Dorg.gradle.workers.max=4" -Dorg.gradle.parallel=true \
               -Pandroid.cmake.sharedLibsParallelism=2 \
@@ -127,7 +131,7 @@ jobs:
             tail -50 "$GITHUB_WORKSPACE/gradle-build.log" | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
-          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "$GITHUB_WORKSPACE/aqari-emulator.apk"
           ls -l "$GITHUB_WORKSPACE/aqari-emulator.apk"
       - name: Cache Maestro CLI
