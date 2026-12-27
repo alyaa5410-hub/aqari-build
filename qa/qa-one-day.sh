@@ -546,6 +546,8 @@ EOF
       -e QA_LISTING_TITLE="$QA_LISTING_TITLE" \
       -e QA_BUYER_EMAIL="${QA_BUYER_EMAIL:-}" \
       -e QA_BUYER_PASSWORD="${QA_BUYER_PASSWORD:-}" \
+      -e QA_SELLER_EMAIL="${QA_SELLER_EMAIL:-}" \
+      -e QA_SELLER_PASSWORD="${QA_SELLER_PASSWORD:-}" \
       -e QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-}" \
       -e QA_SIGNUP_PASSWORD="${QA_SIGNUP_PASSWORD:-}" \
       -e QA_SIGNUP_NAME="${QA_SIGNUP_NAME:-}" \
@@ -558,7 +560,7 @@ EOF
       -e QA_LAWYER_NAME="${QA_LAWYER_NAME:-}" \
       -e QA_REVIEW_DEAL_ID="${QA_REVIEW_DEAL_ID:-}" \
       -e QA_EDITED_TITLE="${QA_EDITED_TITLE:-}" \
-      -e QA_NEW_LISTING_TITLE="QA إعلان بلا صور $(date +%s)" \
+      -e QA_NEW_LISTING_TITLE="${QA_NEW_LISTING_TITLE:-QA إعلان بلا صور $(date +%s)}" \
       --format junit \
       --output "$OUT/maestro-critical/$flow-junit.xml" \
       "qa/maestro-critical/$flow.yaml" > "$log" 2>&1
@@ -578,6 +580,11 @@ EOF
       if [ "$tp" -eq 0 ] || [ "$ap" -eq 0 ]; then
         record_flow "$flow" "NOT TESTED" \
           "empty flow: planned taps=$tp asserts=$ap — Maestro exit 0 proves no button; strict PASS refused" \
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
+      elif [ "$FLOW_SET" = "smoke-3" ] && { [ "$flow" = "smoke-buyer" ] || [ "$flow" = "smoke-seller" ]; } \
+          && ! python3 qa/smoke_effects.py "${flow#smoke-}" > "$OUT/maestro-critical/$flow-effect.log" 2>&1; then
+        record_flow "$flow" "FAIL (app)" \
+          "UI completed but DB effect not proven: $(tail -1 "$OUT/maestro-critical/$flow-effect.log" 2>/dev/null)" \
           "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       else
         record_flow "$flow" "PASS" \
@@ -633,6 +640,11 @@ if [ -z "${QA_BUYER_EMAIL:-}" ] || [ -z "${QA_BUYER_PASSWORD:-}" ]; then
   eval "$(python3 -c "import sys; sys.path.insert(0,'qa'); from derived_creds import derived_creds; e,pw=derived_creds('buyer'); print(f'QA_BUYER_EMAIL={e!r}'); print(f'QA_BUYER_PASSWORD={pw!r}')" 2>/dev/null || true)"
   export QA_BUYER_EMAIL="${QA_BUYER_EMAIL:-}" QA_BUYER_PASSWORD="${QA_BUYER_PASSWORD:-}"
 fi
+if [ -z "${QA_SELLER_EMAIL:-}" ] || [ -z "${QA_SELLER_PASSWORD:-}" ]; then
+  eval "$(python3 -c "import sys; sys.path.insert(0,'qa'); from derived_creds import derived_creds; e,pw=derived_creds('seller'); print(f'QA_SELLER_EMAIL={e!r}'); print(f'QA_SELLER_PASSWORD={pw!r}')" 2>/dev/null || true)"
+  export QA_SELLER_EMAIL="${QA_SELLER_EMAIL:-}" QA_SELLER_PASSWORD="${QA_SELLER_PASSWORD:-}"
+fi
+export QA_NEW_LISTING_TITLE="${QA_NEW_LISTING_TITLE:-QA إعلان بلا صور $(date +%s)}"
 export QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-qa-signup-$(date +%s)@example.invalid}"
 export QA_SIGNUP_PASSWORD="${QA_SIGNUP_PASSWORD:-QaSignup12345}"
 export QA_SIGNUP_NAME="${QA_SIGNUP_NAME:-QA Signup}"
@@ -645,11 +657,14 @@ export QA_EDITED_TITLE="${QA_EDITED_TITLE:-QA إعلان معدل}"
 # QA_WITNESS_TOKEN/QA_LAWYER_NAME/QA_REVIEW_DEAL_ID have no safe
 # default: empty -> those flows NOT TESTED (environment) above.
 if [ "$FLOW_SET" = "smoke-3" ]; then
-  # Board smoke-3, risk order: short deal, photo-less publish with
-  # placeholder, admin tabs. One non-PASS stops the rest.
-  run_group seller 08-deal-parties
-  [ -z "$CB_TRIPPED" ] && run_group seller 04-seller-add-listing
-  [ -z "$CB_TRIPPED" ] && run_group admin 18-admin-part1
+  # Board final smoke-3, literal: guest (welcome, skip, browse
+  # listings), buyer (UI login, open active listing, start
+  # conversation, DB conversation row), seller (UI login, create
+  # photo-less listing, sign exclusive agreement + activate, DB
+  # active + placeholder). One non-PASS stops the rest.
+  run_group guest smoke-guest
+  [ -z "$CB_TRIPPED" ] && run_group buyer smoke-buyer
+  [ -z "$CB_TRIPPED" ] && run_group seller smoke-seller
   capture_js_errors smoke-3
   echo "smoke-3 done (staging only; full run NOT started)"
   exit 0

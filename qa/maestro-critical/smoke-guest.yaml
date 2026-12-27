@@ -1,0 +1,27 @@
+# smoke-guest — خطة المجلس النهائية: زائر (ترحيب، بدء/تخطي، تصفح إعلانات)
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- assertVisible: "سكنٌ يليق بطموحك"
+- assertVisible: "تخطي"
+- tapOn:
+    text: "تخطي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# تصفح إعلانات كزائر: الرئيسية والإعلان النشط المزروع ظاهران بلا دخول.
+# إن لم يوجد تصفح زائر في التطبيق يفشل هذا التحقق بدليل لقطة (لا تجاوز).
+- extendedWaitUntil:
+    visible: "الرئيسية"
+    timeout: 20000
+- assertVisible: "الرئيسية"
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+- assertVisible: "${QA_LISTING_TITLE}"
+- takeScreenshot: smoke-guest

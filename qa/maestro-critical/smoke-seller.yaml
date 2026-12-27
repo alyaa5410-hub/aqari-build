@@ -1,0 +1,119 @@
+# smoke-seller — خطة المجلس النهائية: بائع (دخول، إنشاء إعلان بلا صور،
+# توقيع عقد الإدراج الحصري وتفعيل). تحقق active والصورة الافتراضية
+# في القاعدة عند المشغّل (qa/smoke_effects.py seller).
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- assertVisible: "سكنٌ يليق بطموحك"
+- tapOn:
+    text: "ابدأ الآن"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
+- tapOn:
+    text: "رقم الجوال أو البريد الإلكتروني"
+- inputText: ${QA_SELLER_EMAIL}
+- tapOn:
+    text: "كلمة المرور"
+- inputText: ${QA_SELLER_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "تسجيل الدخول"
+- extendedWaitUntil:
+    visible: "الرئيسية"
+    timeout: 20000
+- assertVisible: "الرئيسية"
+# زر الإضافة العائم «إضافة» app/(tabs)/_layout.tsx:69 + i18n.ts:16
+- tapOn:
+    text: "إضافة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137
+- assertVisible: "عنوان الإعلان"
+- tapOn:
+    text: "مثال: فيلا عصرية في كافوري"
+- inputText: ${QA_NEW_LISTING_TITLE}
+- hideKeyboard
+# السعر app/add-listing.tsx:569-570 + i18n.ts:1140,1143
+- scrollUntilVisible:
+    element: "مثال: 250000"
+    direction: DOWN
+- tapOn:
+    text: "مثال: 250000"
+- inputText: "250000"
+- hideKeyboard
+# المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147 (القيم المؤقتة نفسها نصوص كود)
+- scrollUntilVisible:
+    element: "الخرطوم"
+    direction: DOWN
+- tapOn:
+    text: "الخرطوم"
+- inputText: "الخرطوم"
+- hideKeyboard
+- tapOn:
+    text: "كافوري"
+- inputText: "كافوري"
+- hideKeyboard
+# المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
+- scrollUntilVisible:
+    element: "المساحة (م²)"
+    direction: DOWN
+- tapOn:
+    below: "المساحة (م²)"
+- inputText: "300"
+- hideKeyboard
+# قسم الصور اختياري صراحة app/add-listing.tsx:772 + i18n.ts:1178
+# «صور العقار (اختياري، حتى {max})» ونص المساعدة i18n.ts:1182 يعلن الصورة الافتراضية.
+# لا نختار أي صورة عمدًا: هذا هو الاختبار.
+- scrollUntilVisible:
+    element: "صور العقار \\(اختياري.*"
+    direction: DOWN
+- assertVisible: "صور العقار \\(اختياري.*"
+- scrollUntilVisible:
+    element: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+    direction: DOWN
+- assertVisible: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+# الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
+# + i18n.ts:1194 (نص فيه عمولة/أيام متغيرة: regex) — ضغطة حقيقية على صف الموافقة
+- scrollUntilVisible:
+    element: "أوافق على عقد الإدراج الحصري.*"
+    direction: DOWN
+- tapOn:
+    text: "أوافق على عقد الإدراج الحصري.*"
+# زر الحفظ الثابت أسفل الشاشة app/add-listing.tsx:868 + i18n.ts:1195 — ضغطة نشر حقيقية
+- tapOn:
+    text: "حفظ ومتابعة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# نجاح النشر بلا صور app/add-listing.tsx:495 + i18n.ts:1196 (حالة مهيأة بالنشر أعلاه)
+- extendedWaitUntil:
+    visible: "تم نشر إعلانك، وسيظهر في التصفح العام."
+    timeout: 30000
+- assertVisible: "تم نشر إعلانك، وسيظهر في التصفح العام."
+# إغلاق حوار النجاح «حسناً» i18n.ts:2714 ثم صفحة تفاصيل الإعلان app/add-listing.tsx:499
+- tapOn:
+    text: "حسناً"
+- waitForAnimationToEnd:
+    timeout: 5000
+# الإعلان المنشور بعنوانه الموسوم ظاهر في التفاصيل، وصورته الافتراضية في اللقطة
+- extendedWaitUntil:
+    visible: "${QA_NEW_LISTING_TITLE}"
+    timeout: 15000
+- assertVisible: "${QA_NEW_LISTING_TITLE}"
+- takeScreenshot: smoke-seller
+
+# DENYLIST: «حذف» صورة (app/add-listing.tsx:786) لا يُضغط؛ لا صورة اختيرت أصلًا في هذا المسار.
+# فحص أثر عند المشغّل/API: إعلان بهذا العنوان ومالكه البائع الموسوم، حالته منشورة،
+# وimages[0] هي PLACEHOLDER_IMAGE نفسها (app/add-listing.tsx:48) بلا تغيير.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
+# TODO-SELECTIVE-TESTID BTN-0067 app/add-listing.tsx:533 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0072 app/add-listing.tsx:630 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0081 app/add-listing.tsx:797 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0085 app/add-listing.tsx:871 reason=no-label-found label=UNKNOWN

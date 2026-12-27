@@ -1,0 +1,45 @@
+# smoke-buyer — خطة المجلس النهائية: مشتري (دخول، فتح إعلان نشط، بدء محادثة)
+# تحقق صف المحادثة في القاعدة عند المشغّل (qa/smoke_effects.py buyer).
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- assertVisible: "سكنٌ يليق بطموحك"
+- tapOn:
+    text: "ابدأ الآن"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
+- tapOn:
+    text: "رقم الجوال أو البريد الإلكتروني"
+- inputText: ${QA_BUYER_EMAIL}
+- tapOn:
+    text: "كلمة المرور"
+- inputText: ${QA_BUYER_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "تسجيل الدخول"
+- extendedWaitUntil:
+    visible: "الرئيسية"
+    timeout: 20000
+- assertVisible: "الرئيسية"
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "ابدأ محادثة داخل المنصة"
+- tapOn:
+    text: "ابدأ محادثة داخل المنصة"
+- extendedWaitUntil:
+    visible: "اكتب رسالتك..."
+    timeout: 20000
+- assertVisible: "اكتب رسالتك..."
+- takeScreenshot: smoke-buyer
