@@ -292,6 +292,29 @@ else
   FLOW_LIST="01-auth-signin 02-auth-signup-otp 03-auth-password 04-seller-add-listing 05-seller-edit-my-listings 06-buyer-request-property 07-buyer-offer 08-deal-parties 09-deal-payments 10-deal-meeting-video 11-chat 12-contract 13-witness 14-lawyer-assign-review 15-lawyer-verify 16-premium 17-deals-review-guide 18-admin-part1 19-admin-part2 20-admin-part3 21-admin-part4 22-admin-part5 23-admin-part6 24-admin-part7 25-admin-part8"
 fi
 echo "FLOW_LIST: $FLOW_LIST"
+# #18: an empty shard (proof list of 1 on shard 1) still seeded
+# and rebuilt the APK for ~17 min. Empty shard exits now; the
+# workflow matrix itself still needs [0] for proof / [0,1,2]
+# for the full rerun (browser edit, outside qa/).
+if [ "$RERUN" = 1 ] && [ -z "$(echo $FLOW_LIST)" ]; then
+  check empty-shard "NOT TESTED" "no flows on shard ${QA_SHARD_INDEX:-0}/${QA_SHARD_COUNT:-1}; exiting before seed/APK/emulator"
+  write_preflight_json "PASS" "empty shard: nothing to run here (proof list lives on another shard)"
+  echo "qa-one-day done: empty shard, no setup spent (staging only)"
+  exit 0
+fi
+# Guest-auth proof flows (02/03) need no roles and no seed:
+# skipping seed_one_day saves its sign-in/seed minutes (#18).
+SKIP_SEED=0
+if [ "$RERUN" = 1 ]; then
+  SKIP_SEED=1
+  for f in $FLOW_LIST; do
+    case "$f" in
+      02-auth-signup-otp|03-auth-password|smoke-guest) ;;
+      *) SKIP_SEED=0 ;;
+    esac
+  done
+fi
+[ "$SKIP_SEED" = 1 ] && echo "GUEST-ONLY RERUN: seed/roles skipped (flows need none)"
 record_flows_not_tested() { # $1=reason — actual list, guest included
   local flow tp ap wv bt
   for flow in $FLOW_LIST; do
@@ -322,6 +345,10 @@ if ! grep -q -- "--preflight" qa/seed_one_day.py; then
   gate_fail "preflight interface missing in seed_one_day.py (--preflight not implemented); full run not started"
 fi
 if [ "$FLOW_SET" = "preflight-only" ]; then PF_FLAG="--preflight-only"; else PF_FLAG="--preflight"; fi
+if [ "$SKIP_SEED" = 1 ]; then
+  pf_rc=0; pf_verdict="PASS"
+  check api-preflight "NOT TESTED" "guest-only proof rerun: roles/seed not needed and not run (gate PASS in #10, not repeated)"
+else
 python3 qa/seed_one_day.py "$PF_FLAG" \
   > "$OUT/preflight/preflight-api.log" 2>&1
 pf_rc=$?
@@ -363,6 +390,7 @@ else:
     print("PASS")
 PY
 )"
+fi
 SEED_OK=1; SEED_REASON=""
 if [ "$pf_verdict" != "PASS" ]; then
   check api-preflight FAIL "exit=$pf_rc $pf_verdict"
@@ -373,20 +401,21 @@ if [ "$pf_verdict" != "PASS" ]; then
   SEED_REASON="Maestro seed setup failed (exit=$pf_rc): $pf_verdict; API half still runs with its own seed"
   echo "SEED SETUP FAILED: $SEED_REASON"
 fi
-[ "$SEED_OK" = 1 ] && check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing/deal/conversation ids non-empty and read back from staging DB"
+[ "$SEED_OK" = 1 ] && [ "$SKIP_SEED" != 1 ] && check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing/deal/conversation ids non-empty and read back from staging DB"
 
 # Seed ids written by preflight (existing one-day-seed.env format).
 # shellcheck disable=SC1091
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
   QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}" QA_LISTING_TITLE="${QA_LISTING_TITLE:-}"
-if [ "$SEED_OK" = 1 ] && [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+if [ "$SEED_OK" = 1 ] && [ "$SKIP_SEED" != 1 ] && [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
     || [ -z "$QA_CONVERSATION_ID" ] || [ -z "$QA_LISTING_TITLE" ]; }; then
   check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
   SEED_OK=0
   SEED_REASON="seed ids empty in one-day-seed.env despite preflight PASS; API half still runs with its own seed"
 fi
-[ "$SEED_OK" = 1 ] && check seed-ids PASS "seed ids non-empty (preflight-only: verified then cleaned up; values not printed)"
+[ "$SEED_OK" = 1 ] && [ "$SKIP_SEED" != 1 ] && check seed-ids PASS "seed ids non-empty (preflight-only: verified then cleaned up; values not printed)"
+[ "$SKIP_SEED" = 1 ] && check seed-ids "NOT TESTED" "guest-only proof rerun: no seed ids needed"
 
 if [ "$FLOW_SET" = "api-only" ]; then
   check maestro-preflight FAIL "skipped by flow_set=api-only (gate d/e NOT TESTED in this mode)"

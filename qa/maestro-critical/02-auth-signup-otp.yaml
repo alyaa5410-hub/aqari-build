@@ -16,6 +16,14 @@ appId: com.aqari.app
 - extendedWaitUntil:
     visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
     timeout: 15000
+# #18: «ليس لديك حساب؟ إنشاء حساب» sits at the very bottom edge
+# (~94% height); scrollUntilVisible cannot center it because the
+# page barely scrolls, and the edge tap did not navigate. Swipe
+# the page up first so the link moves to mid-screen, then tap.
+- swipe:
+    start: 50%, 75%
+    end: 50%, 35%
+    duration: 400
 - scrollUntilVisible:
     element: ".*إنشاء حساب.*"
     direction: DOWN
@@ -24,11 +32,12 @@ appId: com.aqari.app
     timeout: 15000
 - tapOn:
     text: ".*إنشاء حساب.*"
+# Transition proof must be signup-only text: «إنشاء حساب» also
+# exists on sign-in, so waiting for it proved nothing (#18).
 - extendedWaitUntil:
-    visible: "إنشاء حساب"
+    visible: "باحث عن عقار"
     timeout: 15000
-# عنوان الشاشة app/auth/sign-up.tsx:165 + i18n.ts:1030
-- assertVisible: "إنشاء حساب"
+- assertVisible: "باحث عن عقار"
 # اختيار نوع الحساب «باحث عن عقار» app/auth/sign-up.tsx:36,175-191 + i18n.ts:1020
 - tapOn:
     text: "باحث عن عقار"
@@ -49,6 +58,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "متابعة"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 15000
 - tapOn:
     text: "متابعة"
 - waitForAnimationToEnd:

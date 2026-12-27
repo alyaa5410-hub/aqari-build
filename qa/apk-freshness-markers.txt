@@ -3,5 +3,9 @@
 # a cached APK whose JS bundle lacks any of these and rebuilds
 # from the checkout instead (qa-one-day #12: stale cache).
 # Update this file in the same push as any app-code change.
+# #18: the old second marker ^/listing/[A-Za-z0-9-]+$ exists
+# nowhere in app code, so apk_fresh failed on EVERY run and the
+# script rebuilt the APK for ~16 min each time, fresh or not.
+# Keep only literal strings verified in the source:
+# app/listing/[id].tsx template `/auth/sign-in?returnTo=/listing/${id}`.
 returnTo=/listing/
-^/listing/[A-Za-z0-9-]+$
