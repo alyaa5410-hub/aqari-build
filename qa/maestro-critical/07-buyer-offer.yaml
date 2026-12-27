@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "صفقاتي"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "صفقاتي"
 - waitForAnimationToEnd:

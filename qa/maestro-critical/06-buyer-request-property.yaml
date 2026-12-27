@@ -21,14 +21,18 @@ appId: com.aqari.app
 # عنوان النموذج app/request-property.tsx:156 + i18n.ts:1289
 - assertVisible: "صف العقار الذي تبحث عنه"
 # المدينة إلزامية app/request-property.tsx:173-177 + i18n.ts:1292 (بلا placeholder: below)
+- assertVisible: "المدينة *"
 - tapOn:
-    below: "المدينة *"
+    point: "75%,36%"  # city input, right column RTL (#16 below-selector hit neighbourhood)
 - inputText: ${QA_REQUEST_CITY}
 - hideKeyboard
 # رقم التواصل إلزامي app/request-property.tsx:230-237 + i18n.ts:1300
 - scrollUntilVisible:
     element: "رقم التواصل *"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     below: "رقم التواصل *"
 - inputText: ${QA_REQUEST_PHONE}

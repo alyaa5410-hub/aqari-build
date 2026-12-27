@@ -33,13 +33,19 @@ appId: com.aqari.app
 # عنوان شاشة التوثيق app/lawyer/verify/[dealId].tsx:164 + i18n.ts:2000
 - assertVisible: "توثيق مستندات الملكية"
 # عرض الصك المرفوع المزروع app/lawyer/verify/[dealId].tsx:187-188 + i18n.ts:2007 — ضغطة قراءة
+# #16: no deed document seeded, so عرض الصك (conditional) is absent;
+# decide the verify screen state itself (verified banner + notes).
+- extendedWaitUntil:
+    visible: ".*تم اعتماد المستندات.*"
+    timeout: 20000
+- assertVisible: ".*تم اعتماد المستندات.*"
 - scrollUntilVisible:
-    element: "عرض الصك"
+    element: "ملاحظات (إلزامية عند الرفض)"
     direction: DOWN
-- tapOn:
-    text: "عرض الصك"
-- waitForAnimationToEnd:
-    timeout: 5000
+    centerElement: true
+    speed: 20
+    timeout: 30000
+- assertVisible: "ملاحظات (إلزامية عند الرفض)"
 - takeScreenshot: 15-lawyer-verify
 
 # DENYLIST ظهور فقط بلا ضغط: «اعتماد المستندات»/«رفض المستندات»

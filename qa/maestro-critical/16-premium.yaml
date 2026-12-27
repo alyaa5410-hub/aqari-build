@@ -27,6 +27,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "افتح تذكرة وتابع رد فريق الدعم"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 90000
 - tapOn:
     text: "افتح تذكرة وتابع رد فريق الدعم"
 - waitForAnimationToEnd:

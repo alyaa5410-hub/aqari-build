@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "لوحة إدارة المنصة"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "لوحة إدارة المنصة"
 - waitForAnimationToEnd:
@@ -28,9 +31,9 @@ appId: com.aqari.app
 # تبويب «الإعلانات» app/admin/index.tsx:1218 + i18n.ts:2210
 - scrollUntilVisible:
     element: "الإعلانات"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "الإعلانات"
@@ -40,6 +43,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:

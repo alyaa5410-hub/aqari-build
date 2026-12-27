@@ -41,7 +41,19 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 # بعد الاختيار يظهر حقل الأتعاب app/lawyer/assign/[dealId].tsx:201 + i18n.ts:1983
+- scrollUntilVisible:
+    element: "نسبة أتعاب المحامي (%)"
+    direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - assertVisible: "نسبة أتعاب المحامي (%)"
+- scrollUntilVisible:
+    element: "تعيين المحامي"
+    direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 30000
 # زر التعيين app/lawyer/assign/[dealId].tsx:219-224 (assignButton i18n.ts:1984) — ضغطة حقيقية
 - tapOn:
     text: "تعيين المحامي"

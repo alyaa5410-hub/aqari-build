@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: ".*إنشاء حساب.*"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: ".*إنشاء حساب.*"
 - extendedWaitUntil:

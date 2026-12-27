@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "لوحة إدارة المنصة"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "لوحة إدارة المنصة"
 - waitForAnimationToEnd:
@@ -28,9 +31,9 @@ appId: com.aqari.app
 # تبويب «اعتماد المحامين» app/admin/index.tsx:1220 + i18n.ts:2212
 - scrollUntilVisible:
     element: "اعتماد المحامين"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "اعتماد المحامين"
@@ -42,7 +45,7 @@ appId: com.aqari.app
     element: "تسجيل المنشآت"
     direction: LEFT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "تسجيل المنشآت"
@@ -52,9 +55,9 @@ appId: com.aqari.app
 # تبويب «طلبات المميز» app/admin/index.tsx:1221 + i18n.ts:2213
 - scrollUntilVisible:
     element: "طلبات المميز"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "طلبات المميز"

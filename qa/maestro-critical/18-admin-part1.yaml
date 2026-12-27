@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "لوحة إدارة المنصة"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "لوحة إدارة المنصة"
 - waitForAnimationToEnd:
@@ -28,15 +31,21 @@ appId: com.aqari.app
 # تبويب «المبلّغ عنهم» app/admin/index.tsx:1215 + i18n.ts:2207
 - scrollUntilVisible:
     element: "المبلّغ عنهم"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "المبلّغ عنهم"
 - waitForAnimationToEnd:
     timeout: 5000
 # بعد التبويب نعود لتبويب الرصد ونضغطه (تنقل حقيقي بين التبويبات) app/admin/index.tsx:1214 + i18n.ts:2206
+- scrollUntilVisible:
+    element: "الرصد"
+    direction: LEFT
+    centerElement: true
+    speed: 20
+    timeout: 30000
 - tapOn:
     text: "الرصد"
 - waitForAnimationToEnd:

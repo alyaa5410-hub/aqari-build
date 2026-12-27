@@ -1691,7 +1691,7 @@ class Matrix:
             "p_deal_id": chain["deal"]["id"],
             "p_full_name": "شاهد اختبار موسوم",
             "p_nationality": None,
-            "p_id_number": f"QA-WIT-{RUN_TAG}",
+            "p_id_number": f"QA-WIT-{RUN_TAG}-{os.environ.get('QA_SHARD_INDEX','0')}-{os.getpid()}",  # parallel shards: duplicate identity (#16)
             "p_id_type": "national"})
         if (st != 200 or not isinstance(bd, dict)
                 or not bd.get("id")) \
@@ -1761,7 +1761,7 @@ class Matrix:
         d_st, d_bd = buyer.rpc("fn_invite_witness", {
             "p_deal_id": deal_id, "p_full_name": "شاهد اختبار موسوم",
             "p_nationality": None,
-            "p_id_number": f"QA-WIT-{RUN_TAG}",
+            "p_id_number": f"QA-WIT-{RUN_TAG}-{os.environ.get('QA_SHARD_INDEX','0')}-{os.getpid()}",  # parallel shards: duplicate identity (#16)
             "p_id_type": "passport"})
         if d_st in (200, 204):
             return "FAIL (app)", ("same witness identity invited "
@@ -1778,7 +1778,7 @@ class Matrix:
         s_st, s_bd = buyer.rpc("fn_invite_witness", {
             "p_deal_id": deal_id, "p_full_name": "شاهد ثان موسوم",
             "p_nationality": None,
-            "p_id_number": f"QA-WIT2-{RUN_TAG}",
+            "p_id_number": f"QA-WIT2-{RUN_TAG}-{os.environ.get('QA_SHARD_INDEX','0')}-{os.getpid()}",
             "p_id_type": "national"})
         second_ok = s_st == 200 and isinstance(s_bd, dict) \
             and bool(s_bd.get("id")) and s_bd["id"] != witness_id

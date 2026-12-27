@@ -20,7 +20,7 @@ appId: com.aqari.app
     element: "إعلاناتي"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "إعلاناتي"
@@ -31,7 +31,7 @@ appId: com.aqari.app
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - assertVisible: "${QA_LISTING_TITLE}"
 # فتح التعديل من القائمة غامض: زر القائمة ⋮ تسميته الوصولية هي عنوان الإعلان نفسه

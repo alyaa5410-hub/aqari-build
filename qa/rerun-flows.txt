@@ -1,9 +1,4 @@
-# Rerun list after qa-one-day #13 (Ahmed 2026-12-27): undecided only.
-# PASS not repeated: preflight gate, 01-auth-signin, buyer smoke (#9),
-# 11-chat, 17-deals-review-guide (#13).
-# Launch only after app fixes (guest, API-05/32/37) so they are
-# decided in the same run.
-smoke-guest
+# Rerun after qa-one-day #16: undecided only (21). Guest decided broken, 24 PASS - not repeated.
 02-auth-signup-otp
 03-auth-password
 04-seller-add-listing
@@ -24,5 +19,4 @@ smoke-guest
 21-admin-part4
 22-admin-part5
 23-admin-part6
-24-admin-part7
 25-admin-part8

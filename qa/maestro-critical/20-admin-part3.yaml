@@ -19,6 +19,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "لوحة إدارة المنصة"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - tapOn:
     text: "لوحة إدارة المنصة"
 - waitForAnimationToEnd:
@@ -28,9 +31,9 @@ appId: com.aqari.app
 # تبويب «الصرف» app/admin/index.tsx:1223 + i18n.ts:2222
 - scrollUntilVisible:
     element: "الصرف"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "الصرف"
@@ -42,9 +45,9 @@ appId: com.aqari.app
 # تبويب «الموظفون» app/admin/index.tsx:1224 + i18n.ts:2486
 - scrollUntilVisible:
     element: "الموظفون"
-    direction: LEFT
+    direction: RIGHT
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "الموظفون"
@@ -52,10 +55,10 @@ appId: com.aqari.app
     timeout: 5000
 # حقل ترشيح المستخدمين في قسم الموظفين app/admin/index.tsx:1935 + i18n.ts:2500
 - scrollUntilVisible:
-    element: "ابحث بالاسم أو البريد…"
+    element: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
     direction: DOWN
 - tapOn:
-    text: "ابحث بالاسم أو البريد…"
+    text: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
 - inputText: "QA"
 - hideKeyboard
 - takeScreenshot: 20-admin-part3

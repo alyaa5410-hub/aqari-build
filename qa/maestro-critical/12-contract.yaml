@@ -20,7 +20,7 @@ appId: com.aqari.app
     element: "صفقاتي"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "صفقاتي"
@@ -33,7 +33,7 @@ appId: com.aqari.app
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "${QA_LISTING_TITLE}"

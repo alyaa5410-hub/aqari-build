@@ -38,27 +38,6 @@ appId: com.aqari.app
 - hideKeyboard
 # المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147 (القيم المؤقتة نفسها نصوص كود)
 - scrollUntilVisible:
-    element: "المدينة"
-    direction: DOWN
-    centerElement: true
-- tapOn:
-    below: "المدينة"
-- eraseText
-- inputText: "الخرطوم"
-- hideKeyboard
-- assertVisible: "الخرطوم"
-- scrollUntilVisible:
-    element: "الحي"
-    direction: DOWN
-    centerElement: true
-- tapOn:
-    below: "الحي"
-- eraseText
-- inputText: "كافوري"
-- hideKeyboard
-- assertVisible: "كافوري"
-# المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
-- scrollUntilVisible:
     element: "المساحة (م²)"
     direction: DOWN
 - tapOn:
@@ -80,6 +59,27 @@ appId: com.aqari.app
 - assertVisible: ".*صورة افتراضية.*"
 # الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
 # + i18n.ts:1194 (نص فيه عمولة/أيام متغيرة: regex) — ضغطة حقيقية على صف الموافقة
+- scrollUntilVisible:
+    element: "المدينة"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    below: "المدينة"
+- eraseText
+- inputText: "الخرطوم"
+- hideKeyboard
+- assertVisible: "الخرطوم"
+- scrollUntilVisible:
+    element: "الحي"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    below: "الحي"
+- eraseText
+- inputText: "كافوري"
+- hideKeyboard
+- assertVisible: "كافوري"
+# المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
 - scrollUntilVisible:
     element: "أوافق على عقد الإدراج الحصري.*"
     direction: DOWN

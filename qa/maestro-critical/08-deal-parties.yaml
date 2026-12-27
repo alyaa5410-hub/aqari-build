@@ -20,7 +20,7 @@ appId: com.aqari.app
     element: "صفقاتي"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "صفقاتي"
@@ -33,7 +33,7 @@ appId: com.aqari.app
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
     centerElement: true
-    speed: 40
+    speed: 20
     timeout: 30000
 - tapOn:
     text: "${QA_LISTING_TITLE}"
@@ -43,6 +43,9 @@ appId: com.aqari.app
 - assertVisible: "تفاصيل الصفقة"
 
 # أقسام شاشة الصفقة الثابتة: بيانات العقار app/deal/[dealId].tsx:692 + i18n.ts:1651
+- extendedWaitUntil:
+    visible: "بيانات العقار"
+    timeout: 20000
 - assertVisible: "بيانات العقار"
 # مراحل الصفقة app/deal/[dealId].tsx:736 + i18n.ts:1668 — تمرير وضغط قسم فعلي
 - scrollUntilVisible:
