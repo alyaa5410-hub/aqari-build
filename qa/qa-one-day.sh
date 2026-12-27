@@ -347,26 +347,47 @@ warm_app() {
   python3 qa/qa_lib.py dismiss-dialogs || true
 }
 
-# ---- gate (d)+(e): one real tap, verified result, real screenshot ---
-# Guest navigation only (forgot-password -> back to sign-in): no data,
-# no money, no denylist effect. Labels are the ones already used by
-# flows 01/03; if the parallel flow edit renames them, this gate fails
-# honestly as NOT TESTED instead of running 25 doomed flows.
+# ---- gate (d)+(e): real taps, verified results, real screenshots --
+# Board decision after qa-one-day #4: navigate like a real user from
+# clean state — onboarding/welcome -> sign-in -> forgot-password ->
+# back to sign-in. No deep link, no in-app test bypass, no testID.
+# DL-1 stays OPEN/NOT TESTED: opening the recovery deep link on a
+# clean install stayed on onboarding in #4; manual navigation success
+# does not prove the deep link. Labels from app code/i18n:
+# onboarding.heroTitle/startNow (app/onboarding.tsx, i18n onboarding.*),
+# signin.welcomeSubtitle/forgotPassword (app/auth/sign-in.tsx),
+# forgot.lead/backLink (app/auth/forgot-password.tsx:74,110-112).
 cat > "$OUT/preflight/preflight-flow.yaml" <<'YAML'
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-- openLink: aqari://auth/forgot-password
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    visible: "ابدأ الآن"
+    timeout: 30000
+- assertVisible: "سكنٌ يليق بطموحك"
+- takeScreenshot: preflight-onboarding
+- tapOn:
+    text: "ابدأ الآن"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
+- assertVisible: "نسيت كلمة المرور؟"
+- takeScreenshot: preflight-signin
+- tapOn:
+    text: "نسيت كلمة المرور؟"
+- extendedWaitUntil:
+    visible: "أدخل بريدك الإلكتروني المسجَّل وسنرسل لك رابطًا آمنًا لتعيين كلمة مرور جديدة."
     timeout: 15000
 - assertVisible: "عودة لتسجيل الدخول"
+- takeScreenshot: preflight-forgot-password
 - tapOn:
     text: "عودة لتسجيل الدخول"
-- waitForAnimationToEnd:
-    timeout: 5000
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 15000
 - assertVisible: "تسجيل الدخول"
-- takeScreenshot: preflight-signin
+- takeScreenshot: preflight-back-to-signin
 YAML
 adb shell pm clear "$PKG" || true
 adb reverse tcp:8081 tcp:8081 || true
@@ -385,7 +406,7 @@ if [ "$pf_maestro_rc" -ne 0 ]; then
   check maestro-preflight FAIL "exit=$pf_maestro_rc; see preflight-maestro.log; screenshot=${pf_shot:-none}"
   gate_fail "Maestro preflight flow failed (exit=$pf_maestro_rc): real tap/result not proven; screenshot=${pf_shot:-none}"
 fi
-check maestro-preflight PASS "tapped «عودة لتسجيل الدخول» and asserted «تسجيل الدخول» visible"
+check maestro-preflight PASS "real navigation onboarding -> sign-in -> forgot-password -> back to sign-in, each asserted with screenshot (DL-1 deep link remains OPEN/NOT TESTED)"
 if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
   check screenshot FAIL "no non-empty screenshot file collected at preflight"
   gate_fail "screenshot gate failed: no non-empty PNG collected"
