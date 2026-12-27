@@ -13,7 +13,8 @@ total, 2 empty Maestro PASS, 0 pressed, and "screenshots attached" with
                  flow is unmeasured the total is a lower bound, and if
                  nothing was measured it says "غير مقاس", never 0 invented
   screenshots    count of non-empty PNG files actually under BASE
-  classification PASS / FAIL (app) / FAIL (tool) / NOT TESTED, each
+  classification PASS / FAIL (app) / FAIL (backend) / FAIL (tool) /
+                 FAIL (plan) / NOT TESTED, each
                  with its reason; missing flows/operations are filled
                  in as NOT TESTED so denominators never shrink silently
 
@@ -63,7 +64,8 @@ EXPECTED_FLOWS = [
     "24-admin-part7", "25-admin-part8",
 ]
 EXPECTED_API = [f"API-{i:02d}" for i in range(1, 38)]
-STATUSES = ("PASS", "FAIL (app)", "FAIL (tool)", "NOT TESTED")
+STATUSES = ("PASS", "FAIL (app)", "FAIL (backend)", "FAIL (tool)",
+            "FAIL (plan)", "NOT TESTED")
 
 
 def resolve_commit(env=None):
@@ -97,6 +99,8 @@ FOREIGN_EXIT_MARKERS = (
 
 
 def normalize_status(status, note=""):
+    if status in ("FAIL (backend)", "FAIL (plan)"):
+        return status
     if status in ("FAIL", "FAIL (app)") and any(
             m in (note or "") for m in FOREIGN_EXIT_MARKERS):
         return "FAIL (tool)"
@@ -115,8 +119,9 @@ def strict_journey(row):
     if row.get("phase") != "maestro-critical" or row["status"] != "PASS":
         return row
     taps, asserts = row.get("taps_executed"), row.get("asserts_executed")
+    verified = row.get("taps_verified", taps)
     if isinstance(taps, int) and taps > 0 and isinstance(asserts, int) \
-            and asserts > 0:
+            and asserts > 0 and isinstance(verified, int) and verified > 0:
         return row
     row = dict(row)
     row["status"] = "NOT TESTED"
@@ -138,7 +143,7 @@ def api_halves(row):
         m = re.search(r"denied_outcome=(\w+)", note)
         denied = m.group(1) if m else None
     if allowed or denied:
-        a_map = {"ok": "PASS", "rejected": "FAIL (app)",
+        a_map = {"ok": "PASS", "rejected": "FAIL (backend)",
                  "tool": "FAIL (tool)"}
         d_map = {"rejected": "PASS", "ok": "FAIL (app)",
                  "tool": "FAIL (tool)"}
@@ -369,8 +374,10 @@ def main():
         f"{INVENTORY['unique']} فريد وظيفيًا / {INVENTORY['critical']} حرجًا**",
         f"- رحلات Maestro الحرجة (PASS صارم = ضغط+تحقق مثبتان): "
         f"**{journey_counts['PASS']}/25** · FAIL (app) "
-        f"{journey_counts['FAIL (app)']} · FAIL (tool) "
-        f"{journey_counts['FAIL (tool)']} · NOT TESTED "
+        f"{journey_counts['FAIL (app)']} · FAIL (backend) "
+        f"{journey_counts['FAIL (backend)']} · FAIL (tool) "
+        f"{journey_counts['FAIL (tool)']} · FAIL (plan) "
+        f"{journey_counts['FAIL (plan)']} · NOT TESTED "
         f"{journey_counts['NOT TESTED']}",
     ]
     if waves:
@@ -389,8 +396,10 @@ def main():
                      "لا تقسيم موجة1/موجة2 مخترع")
     lines += [
         f"- API/RLS الكلي: PASS {api_counts['PASS']}/37 · FAIL (app) "
-        f"{api_counts['FAIL (app)']} · FAIL (tool) "
-        f"{api_counts['FAIL (tool)']} · NOT TESTED "
+        f"{api_counts['FAIL (app)']} · FAIL (backend) "
+        f"{api_counts['FAIL (backend)']} · FAIL (tool) "
+        f"{api_counts['FAIL (tool)']} · FAIL (plan) "
+        f"{api_counts['FAIL (plan)']} · NOT TESTED "
         f"{api_counts['NOT TESTED']}",
         f"  - النصف المسموح: PASS **{allowed_counts['PASS']}/37** · "
         f"FAIL (app) {allowed_counts['FAIL (app)']} · FAIL (tool) "
@@ -416,7 +425,8 @@ def main():
         + ("" if screenshots else
            " — **لا لقطات؛ الفرز البصري غير ممكن ولا يُدّعى عكسه**"),
         "",
-        "- FAIL (app) = عطل تطبيق حقيقي؛ FAIL (tool) = أداة/خطة/رصد، "
+        "- FAIL (app) = عطل تطبيق؛ FAIL (backend) = رفض خلفية لعملية مشروعة؛ "
+        "FAIL (tool) = أداة/رصد؛ FAIL (plan) = توقع خطة خاطئ، "
         "لا يُحسب على التطبيق ولا يثبت سلامته.",
         "- قاعدة الحكم: مسار بلا ضغط أو بلا تحقق لا يُحسب PASS؛ "
         "الغائب/الممنوع = NOT TESTED بسبب.",

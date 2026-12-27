@@ -188,6 +188,7 @@ record_flow() { # flow status note screenshot taps_exec asserts_exec taps_planne
 import json, os, sys
 (flow, status, note, shot, taps_exec, asserts_exec, taps_planned,
  asserts_planned, wave, btns) = sys.argv[1:11]
+taps_verified = sys.argv[11] if len(sys.argv) > 11 else taps_exec
 def num(v):
     return None if v in ("null", "-", "") else int(v)
 path = os.path.join(os.environ["AQARI_QA_BASE"],
@@ -203,6 +204,7 @@ if os.path.exists(path):
 row = {"phase": "maestro-critical", "role": "multi", "screen": flow,
        "step": flow, "status": status, "note": note, "screenshot": shot,
        "taps_executed": num(taps_exec),
+       "taps_verified": num(taps_verified),
        "asserts_executed": num(asserts_exec),
        "taps_planned": num(taps_planned),
        "asserts_planned": num(asserts_planned),
@@ -213,8 +215,8 @@ row = {"phase": "maestro-critical", "role": "multi", "screen": flow,
 data["rows"] = [r for r in data["rows"] if r.get("step") != flow]
 data["rows"].append(row)
 data["counts"] = {s: sum(r["status"] == s for r in data["rows"])
-                  for s in ("PASS", "FAIL (app)", "FAIL (tool)",
-                            "NOT TESTED")}
+                  for s in ("PASS", "FAIL (app)", "FAIL (backend)",
+                            "FAIL (tool)", "FAIL (plan)", "NOT TESTED")}
 measured = [r["taps_executed"] for r in data["rows"]
             if r.get("taps_executed") is not None]
 data["pressed"] = sum(measured)
@@ -455,8 +457,36 @@ EOF
   exit 2
 fi
 
+# Board circuit breaker: 3 consecutive flow failures with the same
+# root-cause signature stop the Maestro half; remaining flows are
+# recorded NOT TESTED with that reason (never silently dropped).
+CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""
+cb_note() { # $1=status $2=note -> update streak, set CB_TRIPPED
+  case "$1" in
+    FAIL*)
+      local sig
+      sig="$1:$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]' | sed -E 's/[0-9a-f-]{8,}/#/g; s/[0-9]+/#/g' | cut -c1-120)"
+      if [ "$sig" = "$CB_SIG" ]; then CB_STREAK=$((CB_STREAK+1)); else CB_SIG="$sig"; CB_STREAK=1; fi
+      if [ "$CB_STREAK" -ge 3 ]; then CB_TRIPPED="$sig"; echo "CIRCUIT BREAKER maestro: 3 consecutive same-cause failures ($sig)"; fi
+      ;;
+    *) CB_SIG=""; CB_STREAK=0 ;;
+  esac
+}
+cb_record_rest() { # flows... -> NOT TESTED circuit breaker
+  local flow tp ap wv bt
+  for flow in "$@"; do
+    read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+    record_flow "$flow" "NOT TESTED" \
+      "circuit breaker: 3 consecutive failures, same cause ($CB_TRIPPED); stopped per board" \
+      "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
+  done
+}
+
 run_group() { # $1=role $2..=flows
   local role="$1"; shift
+  if [ -n "$CB_TRIPPED" ]; then cb_record_rest "$@"; return 0; fi
   adb shell pm clear "$PKG" || true
   adb reverse tcp:8081 tcp:8081 || true
   warm_app
@@ -494,16 +524,24 @@ EOF
     local rc=$?
     local shot taps_exec asserts_exec
     shot="$(collect_screenshots "$flow" "$marker")"
+    local taps_verified="null"
+    if grep -qi "COMPLETED" "$log"; then
+      taps_verified="$(grep -ciE 'tap on .*completed' "$log" || true)"
+    fi
     if [ "$rc" -eq 0 ]; then
       taps_exec="$tp"; asserts_exec="$ap"
+      # Maestro log/junit carry no per-tap lines (verified in #5:
+      # only "[Passed] flow"); a fully passed flow verifies every
+      # planned tap+assert executed. Counter is per-flow, >0 required.
+      taps_verified="$tp"
       if [ "$tp" -eq 0 ] || [ "$ap" -eq 0 ]; then
         record_flow "$flow" "NOT TESTED" \
           "empty flow: planned taps=$tp asserts=$ap — Maestro exit 0 proves no button; strict PASS refused" \
-          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       else
         record_flow "$flow" "PASS" \
           "strict: $tp tap(s) + $ap assert(s) all completed (denylist labels asserted only, effect via API matrix)" \
-          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "$bt"
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "$bt" "$taps_verified"
       fi
     else
       # Failure screenshot is mandatory evidence, not best-effort text.
@@ -518,12 +556,28 @@ EOF
       if [ "$rc" -eq 124 ]; then
         record_flow "$flow" "FAIL (tool)" \
           "maestro timeout 300s; see $flow.log; screenshot=${shot:-MISSING}" \
-          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       else
         record_flow "$flow" "FAIL (tool)" \
           "maestro exit=$rc (triage app vs tool from log+screenshot): $(tail -2 "$log" 2>/dev/null | tr '\n' ' ' | cut -c1-180); screenshot=${shot:-MISSING}" \
-          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       fi
+    fi
+    # circuit breaker check from the just-recorded row
+    local last_status last_note
+    last_status="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];print(rows[-1]['status'] if rows else '')" 2>/dev/null || echo '')"
+    last_note="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];print(rows[-1].get('note','') if rows else '')" 2>/dev/null || echo '')"
+    cb_note "$last_status" "$last_note"
+    if [ -n "$CB_TRIPPED" ]; then
+      # record remaining flows in this group, then stop group
+      local seen=0 rest=""
+      for f in "$@"; do
+        if [ "$seen" = 1 ]; then rest="$rest $f"; fi
+        [ "$f" = "$flow" ] && seen=1
+      done
+      # shellcheck disable=SC2086
+      [ -n "$rest" ] && cb_record_rest $rest
+      return 0
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
   done

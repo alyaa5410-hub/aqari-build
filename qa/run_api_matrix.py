@@ -13,12 +13,14 @@ an HTTP status:
               (for guard-only operations whose allowed state cannot be
               reached with tagged data, the guard rejection is the proof
               and the note says so explicitly).
-  FAIL (app)  denied attempt SUCCEEDED (authorization hole), or allowed
-              attempt was rejected by a server guard that should permit
-              it, or the DB effect contradicts the policy (e.g. deposit
-              forfeiture, payout before contract+2 witnesses).
-  FAIL (tool) transport/schema/tooling error that proves nothing about
-              the app (network, unknown column, missing table/RPC).
+  FAIL (app)  denied attempt SUCCEEDED (authorization hole), or the DB
+              effect contradicts the policy (e.g. deposit forfeiture,
+              payout before contract+2 witnesses).
+  FAIL (backend) allowed attempt was rejected by an RLS/server guard
+              that should permit the app's own legitimate operation.
+  FAIL (plan) the test plan itself is wrong (unknown column/table/RPC,
+              wrong argument/enum/constraint expectation).
+  FAIL (tool) transport/tooling error that proves nothing about the app.
   NOT TESTED  precondition absent (seed chain failed, state unreachable
               with tagged data, or environment is not staging).
 
@@ -34,6 +36,7 @@ import csv
 import datetime
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -167,6 +170,20 @@ def is_tool_error(status, body):
         "violates foreign key", "duplicate key", "unique constraint"))
 
 
+PLAN_MARKERS = ("column", "relation", "does not exist", "could not find",
+                "schema cache", "invalid input syntax", "null value",
+                "violates not-null", "violates check constraint",
+                "violates foreign key", "duplicate key",
+                "unique constraint", "pgrst202", "42883", "22p02")
+
+
+def fail_kind(note):
+    """Board triage: schema/name/constraint expectation = plan, else tool."""
+    text = (note or "").lower()
+    return "FAIL (plan)" if any(k in text for k in PLAN_MARKERS) \
+        else "FAIL (tool)"
+
+
 def rejected(status, body):
     """Server said no (RLS/guard/auth) — as opposed to tooling noise."""
     return status in (400, 401, 403, 404, 409, 422) \
@@ -201,8 +218,8 @@ class Matrix:
     def flush(self):
         OUT.mkdir(parents=True, exist_ok=True)
         counts = {s: sum(r["status"] == s for r in self.results)
-                  for s in ("PASS", "FAIL (app)", "FAIL (tool)",
-                            "NOT TESTED")}
+                  for s in ("PASS", "FAIL (app)", "FAIL (backend)", "FAIL (tool)",
+                            "FAIL (plan)", "NOT TESTED")}
         (OUT / "results.json").write_text(json.dumps(
             {"phase": "api-matrix", "role": "multi",
              "environment": "staging (تجريبي — لا يثبت الإنتاج)",
@@ -335,9 +352,9 @@ class Matrix:
         if a_out == "ok" and d_out in ("rejected", "na"):
             return "PASS", note
         if a_out == "rejected":
-            return "FAIL (app)", note + " — allowed actor rejected by guard"
+            return "FAIL (backend)", note + " — allowed actor rejected by guard"
         if a_out == "tool" or d_out == "tool":
-            return "FAIL (tool)", note
+            return fail_kind(note), note
         return "NOT TESTED", note
 
     def attempt(self, fn):
@@ -346,11 +363,83 @@ class Matrix:
         except Exception as e:  # noqa: BLE001
             return "tool", f"exception: {e}"
 
+    # -- board condition: schema check of the 37-op plan before running --
+    def schema_check(self):
+        """Read-only OpenAPI probe: every table/column/RPC the plan
+        names must exist in staging, else those ops are FAIL (plan)
+        with the missing name — never discovered mid-run as tool noise.
+        Returns {op_id: missing_reason}. Transport failure returns
+        {'*': reason} and the caller stops (NOT TESTED, no guessing)."""
+        tables = {
+            "listings": ["id", "owner_id", "title", "status", "images",
+                         "featured_until"],
+            "conversations": ["id", "listing_id", "buyer_id", "seller_id",
+                              "deal_id"],
+            "deals": ["id", "listing_id", "buyer_id", "seller_id", "stage"],
+            "messages": ["id", "conversation_id"],
+            "property_requests": ["id", "contact_phone"],
+            "premium_requests": ["id", "requester_id", "plan_id",
+                                 "status", "admin_notes"],
+            "office_registrations": ["id", "owner_id", "status"],
+            "profiles": ["id", "account_type", "is_admin", "is_lawyer",
+                         "trust_score"],
+            "app_notifications": ["id", "user_id", "type", "created_at"],
+            "financial_transactions": ["id", "deal_id"],
+            "escrow_disbursements": ["id"],
+            "exclusive_listing_agreements": ["id", "listing_id",
+                                             "seller_id"],
+        }
+        rpcs = ["fn_deal_set_meeting_link", "fn_deal_witnesses",
+                "fn_invite_witness", "fn_listing_exact_location",
+                "fn_meeting_confirm", "fn_moderate_user",
+                "fn_my_staff_roles", "fn_staff_grant",
+                "fn_txn_mark_forfeited", "fn_txn_release",
+                "fn_txn_submit_proof", "fn_txn_verify_checklist",
+                "fn_witness_mark_present"]
+        probe = Client("seller")
+        status, spec = probe._raw("GET", "/rest/v1/", auth=False)
+        if status != 200 or not isinstance(spec, dict):
+            return {"*": f"schema probe transport/status {status}"}
+        defs = spec.get("definitions") or {}
+        paths = spec.get("paths") or {}
+        missing = []
+        for table, cols in tables.items():
+            props = ((defs.get(table) or {}).get("properties") or {})
+            if not props:
+                missing.append(f"table {table}")
+                continue
+            missing += [f"column {table}.{c}" for c in cols
+                        if c not in props]
+        missing += [f"rpc {r}" for r in rpcs
+                    if f"/rpc/{r}" not in paths]
+        (OUT / "schema-check.json").write_text(json.dumps(
+            {"checked_tables": sorted(tables), "checked_rpcs": rpcs,
+             "missing": missing}, ensure_ascii=False, indent=1),
+            encoding="utf-8")
+        print(f"api schema-check: missing={missing}", flush=True)
+        return {"*missing*": "; ".join(missing)} if missing else {}
+
     # -- the 37 operations --
     def run(self):
         handlers = {f"API-{i:02d}": getattr(self, f"api_{i:02d}")
                     for i in range(1, 38)}
-        for row in self.rows:
+        schema = self.schema_check()
+        if "*" in schema:
+            for row in self.rows:
+                self.record(row, "NOT TESTED",
+                            f"schema check could not run: {schema['*']}")
+            return
+        if schema:
+            for row in self.rows:
+                self.record(row, "FAIL (plan)",
+                            "schema check before run: plan names missing "
+                            f"in staging: {schema['*missing*']}")
+            return
+        # Board circuit breaker: 3 consecutive failures with the same
+        # root-cause signature stop the run; the rest are NOT TESTED
+        # with that reason instead of repeating the same waste.
+        streak_sig, streak = None, 0
+        for idx, row in enumerate(self.rows):
             handler = handlers.get(row["id"])
             if handler is None:
                 self.record(row, "NOT TESTED", "no handler implemented")
@@ -358,8 +447,24 @@ class Matrix:
             try:
                 status, note = handler(row)
             except Exception as e:  # noqa: BLE001
-                status, note = "FAIL (tool)", f"handler exception: {e}"
+                status, note = fail_kind(str(e)), f"handler exception: {e}"
             self.record(row, status, note)
+            if status.startswith("FAIL"):
+                sig = status + ":" + re.sub(
+                    r"[0-9a-f-]{8,}|\d+", "#", (note or "").lower())[:120]
+                streak = streak + 1 if sig == streak_sig else 1
+                streak_sig = sig
+                if streak >= 3:
+                    for rest in self.rows[idx + 1:]:
+                        self.record(
+                            rest, "NOT TESTED",
+                            "circuit breaker: 3 consecutive failures, "
+                            f"same cause ({sig}); stopped per board")
+                    print("CIRCUIT BREAKER api-matrix: 3 consecutive "
+                          f"same-cause failures ({sig})", flush=True)
+                    return
+            else:
+                streak_sig, streak = None, 0
 
     def api_01(self, row):  # create listing, no photo -> placeholder
         listing = self.seed_listing()
@@ -448,7 +553,7 @@ class Matrix:
                                       f"request row read back={bool(rows)}"))
         if rejected(status, body):
             return self.verdict(row, ("rejected", f"{status} {err_text(body)}"))
-        return "FAIL (tool)", f"insert {status} {err_text(body)}"
+        return fail_kind(err_text(body)), f"insert {status} {err_text(body)}"
 
     def api_05(self, row):  # start conversation; self-chat denied
         deal = self.seed_conversation_deal()
@@ -543,7 +648,7 @@ class Matrix:
         if outcome == "rejected":
             return "PASS", f"guard rejected {what}: {note} (allowed-state half NOT TESTED)"
         if outcome == "tool":
-            return "FAIL (tool)", f"{what}: {note}"
+            return fail_kind(note), f"{what}: {note}"
         return "NOT TESTED", f"{what}: {note}"
 
     def _rpc_attempt(self, actor, name, args):
@@ -803,7 +908,7 @@ class Matrix:
                                       "premium request pending read back"))
         if rejected(status, body):
             return self.verdict(row, ("rejected", f"{status} {err_text(body)}"))
-        return "FAIL (tool)", f"insert {status} {err_text(body)}"
+        return fail_kind(err_text(body)), f"insert {status} {err_text(body)}"
 
     def api_28(self, row):  # approve own premium (denied)
         rid = self.seed.get("premium_request")
@@ -1168,7 +1273,7 @@ def main():
         return 0
     matrix.run()
     counts = {s: sum(r["status"] == s for r in matrix.results)
-              for s in ("PASS", "FAIL (app)", "FAIL (tool)", "NOT TESTED")}
+              for s in ("PASS", "FAIL (app)", "FAIL (backend)", "FAIL (tool)", "FAIL (plan)", "NOT TESTED")}
     print(f"api-matrix done: {counts} run_tag={RUN_TAG}")
     return 0
 
