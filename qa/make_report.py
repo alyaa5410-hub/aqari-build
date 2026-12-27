@@ -76,8 +76,23 @@ def resolve_commit(env=None):
 
 
 COMMIT = resolve_commit()
-APP_SHA = (os.environ.get("AQARI_QA_APP_SHA")
-           or os.environ.get("AQARI_QA_SOURCE_COMMIT", "unknown"))
+def _app_sha():
+    # qa/app-sha.txt is updated with every app sync into aqari-build;
+    # it wins over the workflow's declared default, which went stale
+    # (608c608 declared while the build already carried guest browsing).
+    for cand in (Path("qa/app-sha.txt"), BASE / "app-sha.txt"):
+        try:
+            m = re.search(r"[0-9a-f]{40}", cand.read_text(
+                encoding="utf-8"))
+            if m:
+                return m.group(0)
+        except Exception:
+            pass
+    return (os.environ.get("AQARI_QA_APP_SHA")
+            or os.environ.get("AQARI_QA_SOURCE_COMMIT", "unknown"))
+
+
+APP_SHA = _app_sha()
 TOOLS_SHA = os.environ.get("AQARI_QA_TOOLS_SHA") or COMMIT
 
 DENYLIST_NEVER = [
@@ -251,7 +266,24 @@ def main():
                            for s in STATUSES}
 
     # --- denominators -------------------------------------------------
-    journeys = [journey_rows[f] for f in EXPECTED_FLOWS]
+    rerun_flows = []
+    try:
+        rerun_flows = [ln.strip() for ln in Path(
+            "qa/rerun-flows.txt").read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+    except Exception:
+        rerun_flows = []
+    if rerun_flows:
+        # Rerun denominator: only the undecided flows rerun; PASS flows
+        # from #10 (gate, 01) are not repeated and not counted here.
+        journeys = [journey_rows.get(f) or {
+            "phase": "maestro-critical", "role": "multi", "screen": f,
+            "step": f, "status": "NOT TESTED",
+            "note": "rerun flow produced no result row",
+            "screenshot": "", "taps_executed": None, "wave": None,
+            "critical_buttons_pressed": []} for f in rerun_flows]
+    else:
+        journeys = [journey_rows[f] for f in EXPECTED_FLOWS]
     journey_counts = {s: sum(r["status"] == s for r in journeys)
                       for s in STATUSES}
     waves = {}
@@ -307,7 +339,8 @@ def main():
 
     denominators = {
         "inventory": INVENTORY,
-        "journeys": {"denominator": 25, "counts": journey_counts,
+        "journeys": {"denominator": len(journeys),
+                     "counts": journey_counts,
                      "strict_pass": journey_counts["PASS"],
                      "waves": waves, "wave_unmarked_flows": unmarked_wave},
         "api": {"denominator": 37, "counts": api_counts,
@@ -348,7 +381,7 @@ def main():
         pressed_line = f"**أزرار ضُغطت فعلًا: {pressed_measured}** (مقاس كاملًا)"
     else:
         pressed_line = (f"**أزرار ضُغطت فعلًا: ≥{pressed_measured}** "
-                        f"(قياس جزئي: {len(measured)}/25 مسارًا مقاسًا، "
+                        f"(قياس جزئي: {len(measured)}/{len(journeys)} مسارًا مقاسًا، "
                         f"{unmeasured_flows} غير مقاس)")
     lines = [
         "# عقاري — تقرير اختبار اليوم الواحد (مقامات منفصلة)",
@@ -373,7 +406,7 @@ def main():
         f"- الجرد المرجعي: **{INVENTORY['press_sites']} موقع ضغط / "
         f"{INVENTORY['unique']} فريد وظيفيًا / {INVENTORY['critical']} حرجًا**",
         f"- رحلات Maestro الحرجة (PASS صارم = ضغط+تحقق مثبتان): "
-        f"**{journey_counts['PASS']}/25** · FAIL (app) "
+        f"**{journey_counts['PASS']}/{len(journeys)}** · FAIL (app) "
         f"{journey_counts['FAIL (app)']} · FAIL (backend) "
         f"{journey_counts['FAIL (backend)']} · FAIL (tool) "
         f"{journey_counts['FAIL (tool)']} · FAIL (plan) "
@@ -476,7 +509,7 @@ def main():
               "الإنتاج»؛ لا تعميم على الإنتاج أو النسخة النهائية أو جهاز "
               "حقيقي."]
     (BASE / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"journeys strict PASS {journey_counts['PASS']}/25 "
+    print(f"journeys strict PASS {journey_counts['PASS']}/{len(journeys)} "
           f"api allowed {allowed_counts['PASS']}/37 "
           f"denied {denied_counts['PASS']}/37 "
           f"pressed={pressed_measured} complete={pressed_complete} "

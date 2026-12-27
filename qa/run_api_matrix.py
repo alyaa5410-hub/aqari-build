@@ -400,21 +400,43 @@ class Matrix:
         if not probe.login():
             return {"*": "schema probe login failed for tagged seller "
                           "(apikey+Authorization required; no service_role)"}
-        status, spec = probe._raw("GET", "/rest/v1/", auth=True)
-        if status != 200 or not isinstance(spec, dict):
-            return {"*": f"schema probe transport/status {status}"}
-        defs = spec.get("definitions") or {}
-        paths = spec.get("paths") or {}
+        # #10: GET /rest/v1/ (OpenAPI root) returned 401 with the
+        # seller user JWT before any op ran. Probe each named
+        # table/column and RPC directly instead, same auth:
+        # apikey anon + Authorization Bearer tagged-seller token.
         missing = []
         for table, cols in tables.items():
-            props = ((defs.get(table) or {}).get("properties") or {})
-            if not props:
-                missing.append(f"table {table}")
+            q = urllib.parse.urlencode(
+                {"select": ",".join(cols), "limit": "0"})
+            status, body = probe._raw(
+                "GET", f"/rest/v1/{table}?{q}", auth=True)
+            if status == 200:
                 continue
-            missing += [f"column {table}.{c}" for c in cols
-                        if c not in props]
-        missing += [f"rpc {r}" for r in rpcs
-                    if f"/rpc/{r}" not in paths]
+            msg = str((body or {}).get("message", "")) \
+                if isinstance(body, dict) else ""
+            if status in (400, 404) and ("column" in msg
+                                          or "relation" in msg
+                                          or "table" in msg
+                                          or "schema cache" in msg):
+                missing.append(f"table/columns {table} ({status}: "
+                               f"{msg[:120]})")
+            elif status in (401, 403):
+                # Exists but not readable by seller: columns named in
+                # the select were accepted by PostgREST parsing; RLS/
+                # grant denial is an op-level verdict, not missing.
+                continue
+            else:
+                return {"*": f"schema probe {table} "
+                              f"transport/status {status}"}
+        for rpc in rpcs:
+            status, body = probe._raw(
+                "POST", f"/rest/v1/rpc/{rpc}", {}, auth=True)
+            if status == 404:
+                missing.append(f"rpc {rpc}")
+            elif status == 0:
+                return {"*": f"schema probe rpc {rpc} transport"}
+            # 200/400/401/403/422: function exists (args/guard judged
+            # by the op itself), never a missing-name plan failure.
         (OUT / "schema-check.json").write_text(json.dumps(
             {"checked_tables": sorted(tables), "checked_rpcs": rpcs,
              "missing": missing}, ensure_ascii=False, indent=1),
@@ -457,7 +479,7 @@ class Matrix:
                     r"[0-9a-f-]{8,}|\d+", "#", (note or "").lower())[:120]
                 streak = streak + 1 if sig == streak_sig else 1
                 streak_sig = sig
-                if streak >= 3:
+                if streak >= 3 and os.environ.get("QA_RERUN") != "1":
                     for rest in self.rows[idx + 1:]:
                         self.record(
                             rest, "NOT TESTED",

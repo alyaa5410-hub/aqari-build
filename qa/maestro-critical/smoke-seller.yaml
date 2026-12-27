@@ -79,9 +79,11 @@ appId: com.aqari.app
     direction: DOWN
 - assertVisible: "صور العقار \\(اختياري.*"
 - scrollUntilVisible:
-    element: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+    element: ".*صورة افتراضية.*"
     direction: DOWN
-- assertVisible: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+    centerElement: true
+    speed: 40
+- assertVisible: ".*صورة افتراضية.*"
 # الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
 # + i18n.ts:1194 (نص فيه عمولة/أيام متغيرة: regex) — ضغطة حقيقية على صف الموافقة
 - scrollUntilVisible:

@@ -23,5 +23,28 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
+    centerElement: true
 - assertVisible: "${QA_LISTING_TITLE}"
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+# تفاصيل الإعلان مفتوحة للزائر بلا حساب (تصفح الزائر، قرار احمد 2026-12-27)
+- extendedWaitUntil:
+    visible: "${QA_LISTING_TITLE}"
+    timeout: 20000
+- assertVisible: "${QA_LISTING_TITLE}"
+- takeScreenshot: smoke-guest-listing
+# محاولة محمية: بدء محادثة بلا حساب لازم يطلب تسجيل الدخول
+# (app/listing/[id].tsx startConversation -> /auth/sign-in?returnTo=...)
+- scrollUntilVisible:
+    element: "ابدأ محادثة داخل المنصة"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: "ابدأ محادثة داخل المنصة"
+- extendedWaitUntil:
+    visible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+    timeout: 20000
+- assertVisible: "بوابتك لامتلاك واستثمار أرقى العقارات"
 - takeScreenshot: smoke-guest

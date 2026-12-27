@@ -55,6 +55,16 @@ set -u
 PKG="com.aqari.app"
 OUT="qa-output"
 FLOW_SET="${QA_FLOW_SET:-critical-25}"
+# Ahmed 2026-12-27: rerun ONLY the undecided flows listed in
+# qa/rerun-flows.txt (PASS flows are never repeated). The workflow has
+# no partial-selection input, so the list lives in qa/ and this runner
+# reads it; launching suite=critical-25 then runs the rerun list only.
+RERUN_FILE="qa/rerun-flows.txt"
+RERUN=0
+if [ "$FLOW_SET" = "critical-25" ] && [ -s "$RERUN_FILE" ]; then
+  RERUN=1; export QA_RERUN=1
+  echo "RERUN MODE: only flows in $RERUN_FILE; gate/01/buyer-smoke PASS not repeated"
+fi
 mkdir -p "$OUT/maestro-critical" "$OUT/api-matrix" "$OUT/preflight" \
   "$OUT/screenshots"
 export AQARI_QA_BASE="$PWD/$OUT"
@@ -353,6 +363,13 @@ warm_app() {
 # onboarding.heroTitle/startNow (app/onboarding.tsx, i18n onboarding.*),
 # signin.welcomeSubtitle/forgotPassword (app/auth/sign-in.tsx),
 # forgot.lead/backLink (app/auth/forgot-password.tsx:74,110-112).
+if [ "$RERUN" = 1 ]; then
+  # Gate already PASS in qa-one-day #10; Ahmed: PASS is not repeated.
+  # Env/roles/seed above are setup for the rerun, not a gate retest.
+  check maestro-preflight "NOT TESTED" "rerun: gate PASS in #10, not repeated (setup env/roles/seed only)"
+  check screenshot "NOT TESTED" "rerun: gate screenshot not repeated"
+  write_preflight_json "PASS" "rerun setup passed (env, roles, seed); gate already PASS in #10 and not repeated"
+else
 cat > "$OUT/preflight/preflight-flow.yaml" <<'YAML'
 appId: com.aqari.app
 ---
@@ -408,6 +425,7 @@ if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
 fi
 check screenshot PASS "non-empty screenshot saved: $pf_shot"
 write_preflight_json "PASS" "all preflight checks passed (env, roles, seed read-back, real Maestro tap+assert, screenshot)"
+fi
 echo "PREFLIGHT GATE PASSED"
 if [ "$FLOW_SET" = "preflight-only" ]; then
   echo "preflight-only mode (board decision): stopping after gate; Maestro 25 and API 37 NOT TESTED in this run"
@@ -457,6 +475,9 @@ fi
 # recorded NOT TESTED with that reason (never silently dropped).
 CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
 cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
+  # Ahmed 2026-12-27: in a rerun every flow is decided on its own;
+  # the breaker must not stop the remaining undecided flows.
+  [ "$RERUN" = 1 ] && return 0
   # Board #6: 3 consecutive flows with zero verified taps stop the
   # run regardless of cause signature (signature kept as diagnosis).
   if [ "$1" = "PASS" ] && [ "${3:-0}" != "0" ] && [ "${3:-null}" != "null" ]; then
@@ -583,8 +604,10 @@ EOF
         record_flow "$flow" "NOT TESTED" \
           "empty flow: planned taps=$tp asserts=$ap — Maestro exit 0 proves no button; strict PASS refused" \
           "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
-      elif [ "$FLOW_SET" = "smoke-3" ] && { [ "$flow" = "smoke-buyer" ] || [ "$flow" = "smoke-seller" ]; } \
-          && ! python3 qa/smoke_effects.py "${flow#smoke-}" > "$OUT/maestro-critical/$flow-effect.log" 2>&1; then
+      elif { [ "$FLOW_SET" = "smoke-3" ] || [ "$RERUN" = 1 ]; } \
+          && { [ "$flow" = "smoke-buyer" ] || [ "$flow" = "smoke-seller" ] \
+               || [ "$flow" = "04-seller-add-listing" ]; } \
+          && ! python3 qa/smoke_effects.py "$( [ "$flow" = "smoke-buyer" ] && echo buyer || echo seller )" > "$OUT/maestro-critical/$flow-effect.log" 2>&1; then
         record_flow "$flow" "FAIL (app)" \
           "UI completed but DB effect not proven: $(tail -1 "$OUT/maestro-critical/$flow-effect.log" 2>/dev/null)" \
           "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
@@ -692,6 +715,26 @@ EOF
   run_group seller smoke-seller
   capture_js_errors smoke-3
   echo "smoke-3 done (staging only; full run NOT started)"
+  exit 0
+fi
+if [ "$RERUN" = 1 ]; then
+  # Each undecided flow alone: run_group clears app data and signs in
+  # the flow's role fresh, so no session/screen leaks between flows
+  # (02/03 failed in #10 only because 01's session persisted).
+  while IFS= read -r flow || [ -n "$flow" ]; do
+    case "$flow" in ''|'#'*) continue;; esac
+    case "$flow" in
+      smoke-guest|02-auth-signup-otp|03-auth-password) role=guest;;
+      04-*|05-*|08-*|16-*|17-*) role=seller;;
+      06-*|07-*|09-*|10-*|11-*|12-*|13-*) role=buyer;;
+      14-*|15-*) role=lawyer;;
+      18-*|19-*|20-*|21-*|22-*|23-*|24-*|25-*) role=admin;;
+      *) echo "RERUN: unknown flow $flow skipped"; continue;;
+    esac
+    run_group "$role" "$flow"
+  done < "$RERUN_FILE"
+  capture_js_errors one-day
+  echo "qa-one-day rerun done (staging only; does not prove production)"
   exit 0
 fi
 run_group guest 01-auth-signin 02-auth-signup-otp 03-auth-password
