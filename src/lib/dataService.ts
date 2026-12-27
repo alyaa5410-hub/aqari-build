@@ -5835,12 +5835,21 @@ const num = input.idNumber.trim();
  * لن يتحدّث بعد تسجيل دخول لاحق لنفس الجلسة (نمط شائع من الأخطاء).
  */
 let liveSupabaseUserId = DEV_BYPASS_AUTH ? DEV_USER_ID : "";
-export function setSupabaseCurrentUserId(userId: string | null): void {
+/** الحساب المجهول (anonymous auth) له معرّف لكنه ليس حسابًا مسجلًا حقيقيًا
+ * (قرار المجلس 2026-12-27): يُعامل كزائر في اختيار الأعمدة والحماية. */
+let liveSupabaseIsAnonymous = false;
+export function setSupabaseCurrentUserId(userId: string | null, isAnonymous = false): void {
   if (DEV_BYPASS_AUTH) {
     liveSupabaseUserId = DEV_USER_ID;
+    liveSupabaseIsAnonymous = false;
     return;
   }
   liveSupabaseUserId = userId ?? "";
+  liveSupabaseIsAnonymous = Boolean(userId) && isAnonymous;
+}
+/** هل المشاهد حساب مسجل حقيقي؟ لا جلسة أو حساب مجهول = زائر. */
+export function isRegisteredViewer(userId: string, isAnonymous: boolean): boolean {
+  return Boolean(userId && userId.trim() !== "") && !isAnonymous;
 }
 
 /**
@@ -5917,12 +5926,20 @@ export function normalizeLegalDocMime(localUri: string, mime?: string | null, na
  * لمن حجز معاينة/المالك/الإدارة. select("*") هنا كان سيفشل أو يسرّب.
  */
 export const LISTING_PUBLIC_COLUMNS =
-  "id,owner_id,title,price,currency,purpose,property_type,city,district,approx_lat,approx_lng,bedrooms,bathrooms,area_sqm,images,cover_image,condition,office_id,status,featured_until,official_ad_reference,utilities_electricity,utilities_water,utilities_sewage,closed_reason,deed_status,deed_number,created_at";
+  "id,owner_id,title,price,currency,purpose,property_type,city,district,approx_lat,approx_lng,bedrooms,bathrooms,area_sqm,images,cover_image,condition,office_id,status,featured_until,official_ad_reference,utilities_electricity,utilities_water,utilities_sewage,closed_reason,deed_status,created_at";
+/** أعمدة الزائر بلا حساب: بلا owner_id (لا ربط باسم المالك) وبلا deed_number.
+ * الخادم يسحب صلاحية العمودين من anon أيضًا (20261225) — هذا ليس إخفاء واجهة. */
+export const LISTING_GUEST_COLUMNS =
+  "id,title,price,currency,purpose,property_type,city,district,approx_lat,approx_lng,bedrooms,bathrooms,area_sqm,images,cover_image,condition,office_id,status,featured_until,official_ad_reference,utilities_electricity,utilities_water,utilities_sewage,closed_reason,deed_status,created_at";
+/** اختيار أعمدة الإعلان يميّز المجهول: لا owner_id إلا لمسجل حقيقي. */
+export function listingColumnsForViewer(userId: string, isAnonymous: boolean): string {
+  return isRegisteredViewer(userId, isAnonymous) ? LISTING_PUBLIC_COLUMNS : LISTING_GUEST_COLUMNS;
+}
 
 function rowToListing(row: any): Listing {
   return {
     id: row.id,
-    ownerId: row.owner_id,
+    ownerId: row.owner_id ?? "",
     title: row.title,
     price: Number(row.price),
     currency: row.currency,
@@ -6684,7 +6701,8 @@ class SupabaseDataService implements DataService {
   }
 
   async listListings(): Promise<Listing[]> {
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).eq("status", "active");
+    const cols: string = listingColumnsForViewer(this.currentUserId, liveSupabaseIsAnonymous);
+    const { data, error } = await supabase.from("listings").select(cols).eq("status", "active");
     if (error) throw error;
     const rows = data ?? [];
     if (rows.length === 0) return [];
@@ -6743,13 +6761,16 @@ class SupabaseDataService implements DataService {
   }
 
   async getListing(id: string): Promise<Listing | null> {
-    const { data, error } = await supabase.from("listings").select(LISTING_PUBLIC_COLUMNS).eq("id", id).maybeSingle();
+    const cols: string = listingColumnsForViewer(this.currentUserId, liveSupabaseIsAnonymous);
+    const { data, error } = await supabase.from("listings").select(cols).eq("id", id).maybeSingle();
     if (error) throw error;
     if (!data) return null;
     const listing = rowToListing(data);
-    // الموقع الدقيق فقط لمن يستحقه خادميًا (حجز معاينة/مالك/إدارة).
-    if (!isBlankUuid(this.currentUserId)) {
+    // الموقع الدقيق ورقم الصك فقط لمن يستحقهما خادميًا (مالك/إدارة/حجز معاينة).
+    if (isRegisteredViewer(this.currentUserId, liveSupabaseIsAnonymous)) {
       listing.exactLocation = await this.getListingExactLocation(id).catch(() => null);
+      const { data: deed } = await supabase.rpc("fn_listing_deed_number", { p_listing_id: id });
+      listing.deedNumber = (deed as string | null) ?? null;
     }
     return listing;
   }
@@ -8180,7 +8201,7 @@ class SupabaseDataService implements DataService {
   async listOfficeListings(officeId: string): Promise<Listing[]> {
     const { data, error } = await supabase
       .from("listings")
-      .select(LISTING_PUBLIC_COLUMNS)
+      .select(listingColumnsForViewer(this.currentUserId, liveSupabaseIsAnonymous) as string)
       .eq("office_id", officeId)
       .eq("status", "active");
     if (error) throw error;

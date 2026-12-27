@@ -30,6 +30,7 @@ import { DEV_BYPASS_AUTH } from "../src/lib/devBypass";
 import { IS_CONFIG_ERROR, IS_MOCK_MODE } from "../src/lib/appConfig";
 import { useT } from "../src/lib/i18n";
 import { shouldShowUnverifiedOnTimeout } from "../src/lib/startupGate";
+import { isPublicRoute } from "../src/lib/guestGate";
 import { initMonitoring } from "../src/lib/monitoring";
 import { ErrorBoundary } from "../src/components/ErrorBoundary";
 
@@ -120,6 +121,7 @@ export default function RootLayout() {
   // مسار الشاهد (ضيف بلا حساب يوقّع عبر رابط دعوة 128-bit) — لا يخضع لبوابة
   // المصادقة: لا ندخّله إلى onboarding ولا نبقيه تحت السبلاش.
   const onWitnessRoute = current === "witness";
+  const onPublicRoute = isPublicRoute(segments);
   verifyStateRef.current = { authChecked, setupChecked, accountStatus, onWitness: onWitnessRoute };
 
   // الشاشات المسموح بها لكل حالة — أي شاشة خارجها تبقى طبقة السبلاش
@@ -132,7 +134,7 @@ export default function RootLayout() {
     ? setupChecked &&
       (accountSetupDone || onAccountSetupScreen || onRestrictedScreen || onWitnessRoute ||
         (current === "auth" && onRecoveryScreen))
-    : inPreAuthGroup || onWitnessRoute;
+    : inPreAuthGroup || onWitnessRoute || onPublicRoute;
 
   // شبكة أمان: مهما حدث، لا يبقى المستخدم على السبلاش إلى الأبد (لمنع أي
   // حالة جمود غير متوقعة). كانت المهلة مشروطة باكتمال الأسس (fontsLoaded &&
@@ -289,7 +291,7 @@ export default function RootLayout() {
         if (cancelled) return;
       }
 
-      setSupabaseCurrentUserId(session?.user?.id ?? null);
+      setSupabaseCurrentUserId(session?.user?.id ?? null, Boolean(session?.user?.is_anonymous));
       setSessionUserId(session?.user?.id ?? null);
       setHasSession(Boolean(session));
       // تسجيل رمز Push لهذا الجهاز (المرحلة 4ب) — يتخطى بصمت إن لم تكتمل
@@ -374,8 +376,8 @@ export default function RootLayout() {
     if (!isSupabaseConfigured || !authChecked) return;
     if (!rootNavigationState?.key) return;
 
-    if (!hasSession && !inPreAuthGroup && !onWitnessRoute) {
-      router.replace("/onboarding");
+    if (!hasSession && !inPreAuthGroup && !onWitnessRoute && !onPublicRoute) {
+      router.replace("/auth/sign-in");
       return;
     }
     // قرار واحد: أثناء التحميل لا تحويل، الناقص فعلًا للبطاقة، والمكتمل

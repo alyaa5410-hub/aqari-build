@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { getDataService } from "./dataService";
 import { notifyAlert } from "./dialogs";
+import { useRouter } from "expo-router";
 
 /** حالة المفضلة + تبديلها مع معالجة فشل ظاهرة — كانت قلوب البحث وصفحة
  * المكتب مرسومة بلا handler فلا تفعل شيئًا. */
 export function useFavorites() {
   const svc = getDataService();
+  const router = useRouter();
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -26,6 +28,7 @@ export function useFavorites() {
 
   const toggleFavorite = useCallback(
     async (listingId: string) => {
+      if (!svc.currentUserId) { router.push("/auth/sign-in"); return; }
       try {
         const nowFavorited = await svc.toggleFavorite(svc.currentUserId, listingId);
         setFavoriteIds((prev) => {

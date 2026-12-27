@@ -200,7 +200,7 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   useEffect(() => {
     if (!listing) return;
     const svc = getDataService();
-    if (listing.ownerId === svc.currentUserId) return;
+    if (!svc.currentUserId || listing.ownerId === svc.currentUserId) return;
     svc.findDealForListingAndUser(listing.id, svc.currentUserId, listing.ownerId).then(setDeal);
   }, [listing?.id]);
 
@@ -210,7 +210,7 @@ const [canWhatsappOwner, setCanWhatsappOwner] = useState(false);
   // للـ effect نفسه.
   const policyForEffect = getDisclosurePolicy(deal?.stage ?? "browsing", Boolean(deal?.viewingConfirmedAt));
   useEffect(() => {
-    if (!listing || !policyForEffect.canSeeFullOwnerName || ownerProfile) return;
+    if (!listing || !listing.ownerId || !policyForEffect.canSeeFullOwnerName || ownerProfile) return;
     getDataService().getProfile(listing.ownerId).then(setOwnerProfile);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing?.id, policyForEffect.canSeeFullOwnerName]);
@@ -270,6 +270,7 @@ const isOwnListing = listing.ownerId === svc.currentUserId;
   const displayLocation = exactRevealed ? listing.exactLocation : listing.approxLocation ?? null;
 
   const startConversation = async () => {
+    if (!getDataService().currentUserId) { router.push(`/auth/sign-in?returnTo=/listing/${listing.id}` as never); return; }
     try {
       const conv = await svc.getOrCreateConversation(listing.id, svc.currentUserId, listing.ownerId);
       const newDeal = await svc.getOrCreateDealForConversation(conv.id, listing.id, svc.currentUserId, listing.ownerId);
@@ -288,6 +289,7 @@ const isOwnListing = listing.ownerId === svc.currentUserId;
 
   const openWhatsApp = () => {
     if (!listing) return;
+    if (!getDataService().currentUserId) { router.push(`/auth/sign-in?returnTo=/listing/${listing.id}` as never); return; }
     const number = toWhatsAppNumber(whatsappNumber);
     if (!number) return;
     getDataService().recordWhatsAppLead(listing.id, "buyer").catch(() => {});
@@ -346,6 +348,7 @@ const openWhatsAppToOwner = async () => {
   };
 
   const submitReport = async (reason: (typeof REPORT_REASONS)[number]["key"]) => {
+    if (!getDataService().currentUserId) { router.push(`/auth/sign-in?returnTo=/listing/${listing.id}` as never); return; }
     try {
       await svc.reportListing({ listingId: listing.id, reportedBy: svc.currentUserId, reason });
       notifyAlert(t("common.opDone", { action: t("listing.reportButton") }), t("listing.reportSentMsg"));

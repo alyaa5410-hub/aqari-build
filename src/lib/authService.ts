@@ -525,7 +525,7 @@ export function onAuthStateChange(callback: (userId: string | null) => void) {
 
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     const userId = session?.user?.id ?? null;
-    setSupabaseCurrentUserId(userId); // يُحدَّث فورًا حتى تقرأه dataService بشكل صحيح لأي عملية لاحقة
+    setSupabaseCurrentUserId(userId, Boolean(session?.user?.is_anonymous)); // المجهول ليس مسجلًا (قرار المجلس) حتى تقرأه dataService بشكل صحيح لأي عملية لاحقة
     if (userId) claimPendingOffice(userId).catch(() => {});
     if (session?.user) claimRoyaOffice(session.user).catch(() => {});
     if (session?.user?.email) getDataService().syncProfileEmail(session.user.email).catch(() => {});

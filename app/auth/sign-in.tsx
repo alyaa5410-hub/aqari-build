@@ -11,7 +11,7 @@ import {
   Platform,
   ActivityIndicator,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -20,6 +20,7 @@ import { signInWithEmail, signInWithOAuth, type OAuthProvider } from "../../src/
 import { useAppLanguage, useIsArabic } from "../../src/lib/language";
 import { useT } from "../../src/lib/i18n";
 import { humanErrorMessage } from "../../src/components/humanError";
+import { safeReturnTo } from "../../src/lib/guestGate";
 
 /**
  * شاشة تسجيل الدخول — تطابق تصميم stitch_ (2).zip (code.html / screen.png):
@@ -71,6 +72,7 @@ function GoogleIcon() {
 
 export default function SignInScreen() {
   const router = useRouter();
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
   const insets = useSafeAreaInsets();
   const [lang, toggleLang] = useAppLanguage();
   const isEn = lang === "en";
@@ -106,7 +108,7 @@ export default function SignInScreen() {
     setSubmitting(true);
     try {
       await signInWithEmail(identifier.trim(), password, rememberMe);
-      router.replace("/(tabs)");
+      router.replace(safeReturnTo(returnTo) as never);
     } catch (e: any) {
       setStatus({ kind: "error", text: humanErrorMessage(e, t, t("signin.signInFailedMsg")) });
     } finally {

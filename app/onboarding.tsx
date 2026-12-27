@@ -62,6 +62,7 @@ export default function OnboardingScreen() {
   }, [splashOpacity, splashScale]);
 
   const goToSignIn = () => router.replace("/auth/sign-in");
+  const goBrowse = () => router.replace("/(tabs)");
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -84,7 +85,7 @@ export default function OnboardingScreen() {
         </View>
         <Pressable
           style={({ pressed }) => [styles.skipButton, pressed && { opacity: 0.7 }]}
-          onPress={goToSignIn}
+          onPress={goBrowse}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={t("onboarding.skip")}
