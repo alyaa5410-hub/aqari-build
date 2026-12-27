@@ -345,29 +345,72 @@ class Matrix:
         return missing
 
     # -- seed chain: tagged listing -> conversation -> deal --
+
+    def _seed_keep_listing_ids(self):
+        keep = set()
+        def walk(v):
+            if isinstance(v, dict):
+                if v.get("id") and ("title" in v or "owner_id" in v):
+                    keep.add(v["id"])
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    walk(x)
+        walk(self.seed.get("listing"))
+        for k, v in self.seed.items():
+            if isinstance(v, dict) and isinstance(v.get("listing"), dict):
+                walk(v["listing"])
+        return keep
+
+    def close_old_tagged_listings(self, seller):
+        """Close every active listing of the tagged seller except
+        this process's own seed/chains, before creating a new one.
+
+        Root cause #19: the old close query matched title like
+        QA20261224% only, but seed_listing titles are QA-<ts> and
+        Maestro flow 04 titles are 'QA ...', so they accumulated
+        to the free-plan cap of 10 again. The seller is a tagged
+        staging-only account: all its active listings are QA
+        leftovers. Called from EVERY active-listing creation path
+        (seed_listing and _create_active_listing), not one path.
+        Returns (closed, remaining_active)."""
+        keep = self._seed_keep_listing_ids()
+        closed = 0
+        for _attempt in range(2):
+            _, old = seller.get(
+                "listings",
+                f"owner_id=eq.{seller.uid}&status=eq.active"
+                "&select=id,title&limit=100")
+            rows = [r for r in old if isinstance(old, list)
+                    and r.get("id") not in keep]
+            if not rows:
+                break
+            for row in rows:
+                st, _ = seller.update(
+                    "listings", f"id=eq.{row['id']}",
+                    {"status": "closed"})
+                if st in (200, 201, 204):
+                    closed += 1
+        _, left = seller.get(
+            "listings",
+            f"owner_id=eq.{seller.uid}&status=eq.active"
+            "&select=id&limit=100")
+        remaining = len(left) if isinstance(left, list) else -1
+        self.seed["old_tagged_closed"] = closed
+        self.seed["seller_active_remaining"] = remaining
+        return closed, remaining
+
     def seed_listing(self):
         if "listing" in self.seed:
             return self.seed["listing"]
         seller = self.client("seller")
         if not seller:
             return None
-        # qa-one-day #11 root cause: every run seeded a fresh active
-        # listing and never cleaned up, so the tagged seller reached
-        # the free-plan cap of 10 active listings
-        # (fn_guard_free_listing_limit) and activation of the next
-        # seed was rejected, returning empty ids. Close this seller's
-        # older tagged active listings first; they are QA leftovers.
-        _, old = seller.get(
-            "listings",
-            f"owner_id=eq.{seller.uid}&status=eq.active"
-            f"&title=like.{TAG}%25&select=id&limit=50")
-        closed = 0
-        for row in old if isinstance(old, list) else []:
-            st, _ = seller.update("listings", f"id=eq.{row['id']}",
-                                  {"status": "closed"})
-            if st in (200, 201, 204):
-                closed += 1
-        self.seed["old_tagged_closed"] = closed
+        # Close ALL older active listings of the tagged seller
+        # first (#11 cap, #19 title-pattern miss): see
+        # close_old_tagged_listings.
+        self.close_old_tagged_listings(seller)
         status, body = seller.insert("listings", {
             "owner_id": seller.uid,
             # Short unique title: listing cards truncate long titles
@@ -481,6 +524,9 @@ class Matrix:
         seller = self.client("seller")
         if not seller:
             return None, "seller login failed"
+        # Same cap guard as seed_listing (#19): chains create
+        # active listings too and must not accumulate either.
+        self.close_old_tagged_listings(seller)
         status, body = seller.insert("listings", {
             "owner_id": seller.uid,
             "title": f"{RUN_TAG} {label}",

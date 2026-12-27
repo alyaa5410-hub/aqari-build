@@ -617,7 +617,10 @@ echo "starting full run"
 # listings first, so the free-listing limit cannot block it) and
 # verify again. The API half runs after Maestro with its own seed
 # chain, so neither half can starve or stop the other (#11).
-if [ "$FLOW_SET" != "smoke-3" ]; then
+# #19: guest-only proof (SKIP_SEED) needs no seed; this gate was
+# not skipped, demanded QA_LISTING_ID/TITLE, reseeded, hit the
+# free-listing cap and stopped 02 before its first tap.
+if [ "$FLOW_SET" != "smoke-3" ] && [ "$SKIP_SEED" != 1 ]; then
   if ! python3 qa/seed_one_day.py --verify-env > "$OUT/seed-verify.log" 2>&1; then
     echo "seed verify failed, seeding fresh once:"; cat "$OUT/seed-verify.log"
     python3 qa/seed_one_day.py --preflight > "$OUT/seed-reseed.log" 2>&1 || true
