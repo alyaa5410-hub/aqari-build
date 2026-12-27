@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0]
+        shard: [0, 1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -169,7 +169,7 @@ jobs:
         env:
           QA_FLOW_SET: ${{ inputs.flow_set }}
           QA_SHARD_INDEX: ${{ matrix.shard }}
-          QA_SHARD_COUNT: "2"
+          QA_SHARD_COUNT: "3"
           QA_SUPABASE_ANON_KEY: ${{ secrets.QA_STAGING_SUPABASE_ANON_KEY }}
           QA_STAGING_REF: ${{ secrets.QA_STAGING_REF }}
           QA_SELLER_EMAIL: ${{ secrets.QA_SELLER_EMAIL }}
