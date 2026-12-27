@@ -20,8 +20,13 @@ appId: com.aqari.app
 # (~94% height); scrollUntilVisible cannot center it because the
 # page barely scrolls, and the edge tap did not navigate. Swipe
 # the page up first so the link moves to mid-screen, then tap.
-# Board 2026-12-27: no swipe (overshoot/bounce); scrollUntilVisible
-# centerElement + tapOn text + assertVisible distinctive text only.
+# Board 2026-12-27 after #21 diag: the a11y node is the whole
+# sentence «ليس لديك حساب؟ إنشاء حساب» bounds [63,2230][1017,2284]
+# on 1080x2400, clickable=false; the actual gold link «إنشاء حساب»
+# is the left part of the sentence (measured from diag-before.png:
+# x ~33-46%, y ~94%). TapOn text hits the sentence center (540,2257)
+# = non-link part, proven no-navigation in #18/#20/#21. Tap the
+# measured link position instead; assertVisible below proves it.
 - scrollUntilVisible:
     element: ".*إنشاء حساب.*"
     direction: DOWN
@@ -29,7 +34,7 @@ appId: com.aqari.app
     speed: 20
     timeout: 15000
 - tapOn:
-    text: ".*إنشاء حساب.*"
+    point: "40%,94%"
 # Transition proof must be signup-only text: «إنشاء حساب» also
 # exists on sign-in, so waiting for it proved nothing (#18).
 - extendedWaitUntil:

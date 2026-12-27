@@ -611,47 +611,8 @@ if [ "$FLOW_SET" = "preflight-only" ]; then
 fi
 echo "starting full run"
 
-# ---- Board diag (2026-12-27, after #20): bounds + one ADB tap ----
-# Diagnostic only, never PASS. Runs once when flow 02 is in the rerun
-# list: read bounds of «إنشاء حساب» on sign-in vs screen size, tap its
-# center via ADB, record whether signup («باحث عن عقار») appears.
-if [ "$RERUN" = 1 ] && echo " $FLOW_LIST " | grep -q ' 02-auth-signup-otp '; then
-  echo "DIAG signup-tap: starting (board, diagnostic only)"
-  adb shell pm clear "$PKG" || true
-  warm_app
-  sleep 3
-  adb shell uiautomator dump /sdcard/diag-before.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/diag-before.xml "$OUT/diag-before.xml" >/dev/null 2>&1 || true
-  adb exec-out screencap -p > "$OUT/diag-before.png" 2>/dev/null || true
-  DIAG_TAP="$(python3 - "$OUT/diag-before.xml" <<'PYEOF'
-import re,sys
-try: xml=open(sys.argv[1],encoding='utf-8',errors='ignore').read()
-except Exception: xml=''
-best=None
-for m in re.finditer(r'text="([^"]*إنشاء حساب[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',xml):
-    x1,y1,x2,y2=map(int,m.groups()[1:])
-    if best is None or (x2-x1)*(y2-y1)>(best[2]-best[0])*(best[3]-best[1]): best=(x1,y1,x2,y2,m.group(1))
-if best:
-    x1,y1,x2,y2,t=best
-    print(f"{(x1+x2)//2} {(y1+y2)//2} bounds=[{x1},{y1}][{x2},{y2}] text={t}")
-PYEOF
-)"
-  echo "DIAG signup-tap: wm size: $(adb shell wm size 2>/dev/null | tr -d '\r')"
-  echo "DIAG signup-tap: element: ${DIAG_TAP:-NOT FOUND in dump}"
-  if [ -n "$DIAG_TAP" ]; then
-    set -- $DIAG_TAP
-    adb shell input tap "$1" "$2" || true
-    sleep 4
-  fi
-  adb shell uiautomator dump /sdcard/diag-after.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/diag-after.xml "$OUT/diag-after.xml" >/dev/null 2>&1 || true
-  adb exec-out screencap -p > "$OUT/diag-after.png" 2>/dev/null || true
-  if grep -q 'باحث عن عقار' "$OUT/diag-after.xml" 2>/dev/null; then
-    echo "DIAG signup-tap RESULT: ADB tap NAVIGATED to signup (tool/scroll problem)"
-  else
-    echo "DIAG signup-tap RESULT: ADB tap did NOT navigate (possible app overlay/safe-area)"
-  fi
-fi
+# Board diag after #20 done in #21 (center tap proven non-link);
+# removed so the 21-flow rerun spends no time on it.
 
 # ---- Maestro half first, with its own verified seed ---------------
 # Verify the seeded listing is still active in staging DB right
