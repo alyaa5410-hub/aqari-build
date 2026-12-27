@@ -10,13 +10,7 @@ appId: com.aqari.app
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
-- tapOn:
-    text: "حسابي"
-- waitForAnimationToEnd:
-    timeout: 5000
-# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
-- assertVisible: "حسابي"
+# qa-testid-25: redundant profile leg dropped; deep link below remains.
 - openLink: aqari://deal/${QA_ASSIGN_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 2000
@@ -24,10 +18,14 @@ appId: com.aqari.app
 
 # زر تعيين محامٍ عند غياب محامٍ app/deal/[dealId].tsx:939-945 + i18n.ts:1703,1707
 - scrollUntilVisible:
-    element: "تعيين محامٍ"
+    element:
+      id: "qa-deal-assign-lawyer"
     direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 15000
 - tapOn:
-    text: "تعيين محامٍ"
+    id: "qa-deal-assign-lawyer"
 - waitForAnimationToEnd:
     timeout: 5000
 # عنوان شاشة التعيين app/lawyer/assign/[dealId].tsx:148 + i18n.ts:1976

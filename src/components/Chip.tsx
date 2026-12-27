@@ -17,13 +17,15 @@ interface Props {
    * داخل المكوّن: يبقى Chip مكسور المعرفة عن العودة للقاعدة.
    */
   badge?: number;
+  testID?: string;
 }
 
-export function Chip({ label, active, onPress, badge }: Props) {
+export function Chip({ label, active, onPress, badge, testID }: Props) {
   const isArabic = useIsArabic();
   const badgeText = formatApprovalBadge(badge);
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? "button" : undefined}

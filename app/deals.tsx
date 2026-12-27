@@ -104,7 +104,7 @@ export default function DealsScreen() {
 
   return (
     <View style={styles.screen}>
-      <Text style={styles.header}>{t("profile.myDeals")}</Text>
+      <Text testID="qa-deals-title" style={styles.header}>{t("profile.myDeals")}</Text>
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
         contentContainerStyle={styles.list}

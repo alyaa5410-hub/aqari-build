@@ -193,7 +193,7 @@ export default function OfferScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>{t("offer.title")}</Text>
+        <Text testID="qa-offer-title" style={styles.title}>{t("offer.title")}</Text>
         <Text style={styles.subtitle}>{listing.title}</Text>
         <Text style={styles.askingPrice}>{t("offer.askingPrice", { price: formatPrice(listing.price, listing.currency) })}</Text>
 

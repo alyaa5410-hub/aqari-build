@@ -1236,7 +1236,7 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
   );
 
   return (
-    <View style={styles.screen}>
+    <View testID="qa-admin-screen" style={styles.screen}>
       {profile?.isAdmin ? (
       <ScrollView
         horizontal
@@ -1244,20 +1244,20 @@ setPlatformBank(await svc.platformBankAccount().catch(() => null));
         contentContainerStyle={styles.segmentRow}
         style={[styles.segmentScroll, { paddingTop: insets.top + spacing.sm }]}
       >
-        <Chip label={t("admin.tabFlags")} active={section === "flags"} onPress={() => setSection("flags")} badge={counts.openFlags} />
-        <Chip label={t("admin.tabReported")} active={section === "reported"} onPress={() => setSection("reported")} />
-        <Chip label={t("admin.tabUsers")} active={section === "users"} onPress={() => setSection("users")} />
-        <Chip label={t("admin.tabOffices")} active={section === "offices"} onPress={() => setSection("offices")} />
-        <Chip label={t("admin.tabListings")} active={section === "listings"} onPress={() => setSection("listings")} />
-        <Chip label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
-        <Chip label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
-        <Chip label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
-        <Chip label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
-        <Chip label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
-        <Chip label={t("admin.tabStaff")} active={section === "staff"} onPress={() => setSection("staff")} />
-        <Chip label={t("admin.tabMeetings")} active={section === "meetings"} onPress={() => setSection("meetings")} />
-        <Chip label={t("admin.tabSupport")} active={section === "support"} onPress={() => setSection("support")} badge={supportQueue.length} />
-        <Chip label={t("drawer.requestProperty")} active={section === "requests"} onPress={() => setSection("requests")} badge={propertyRequests.length} />
+        <Chip testID="qa-admin-tab-flags" label={t("admin.tabFlags")} active={section === "flags"} onPress={() => setSection("flags")} badge={counts.openFlags} />
+        <Chip testID="qa-admin-tab-reported" label={t("admin.tabReported")} active={section === "reported"} onPress={() => setSection("reported")} />
+        <Chip testID="qa-admin-tab-users" label={t("admin.tabUsers")} active={section === "users"} onPress={() => setSection("users")} />
+        <Chip testID="qa-admin-tab-offices" label={t("admin.tabOffices")} active={section === "offices"} onPress={() => setSection("offices")} />
+        <Chip testID="qa-admin-tab-listings" label={t("admin.tabListings")} active={section === "listings"} onPress={() => setSection("listings")} />
+        <Chip testID="qa-admin-tab-registrations" label={t("admin.tabRegistrations")} active={section === "registrations"} onPress={() => setSection("registrations")} badge={counts.officeRegistrations} />
+        <Chip testID="qa-admin-tab-lawyers" label={t("admin.tabLawyers")} active={section === "lawyers"} onPress={() => setSection("lawyers")} badge={counts.lawyerVerifications} />
+        <Chip testID="qa-admin-tab-premium" label={t("admin.tabPremium")} active={section === "premium"} onPress={() => setSection("premium")} badge={counts.premiumRequests} />
+        <Chip testID="qa-admin-tab-financial" label={t("admin.tabFinancial")} active={section === "financial"} onPress={() => setSection("financial")} badge={counts.cancellationContested} />
+        <Chip testID="qa-admin-tab-payouts" label={t("admin.tabPayouts") || t("admin.svcFinancial")} active={section === "payouts"} onPress={() => setSection("payouts")} />
+        <Chip testID="qa-admin-tab-staff" label={t("admin.tabStaff")} active={section === "staff"} onPress={() => setSection("staff")} />
+        <Chip testID="qa-admin-tab-meetings" label={t("admin.tabMeetings")} active={section === "meetings"} onPress={() => setSection("meetings")} />
+        <Chip testID="qa-admin-tab-support" label={t("admin.tabSupport")} active={section === "support"} onPress={() => setSection("support")} badge={supportQueue.length} />
+        <Chip testID="qa-admin-tab-requests" label={t("drawer.requestProperty")} active={section === "requests"} onPress={() => setSection("requests")} badge={propertyRequests.length} />
       </ScrollView>
       ) : null}
 

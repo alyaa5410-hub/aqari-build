@@ -834,7 +834,7 @@ export default function PremiumScreen() {
           ترقية لغير باقة المكتب المؤسسي بدل أدوات شكلية. */}
       {!loading && isSignedIn ? (
         <View style={styles.entryCard}>
-          <Pressable style={styles.entryRow} onPress={() => router.push("/support")} accessibilityRole="button" accessibilityLabel={t("premium.supportEntry")}>
+          <Pressable testID="qa-premium-support-entry" style={styles.entryRow} onPress={() => router.push("/support")} accessibilityRole="button" accessibilityLabel={t("premium.supportEntry")}>
             <Ionicons name="chatbubbles-outline" size={22} color={colors.secondary} />
             <View style={styles.entryText}>
               <Text style={styles.entryTitle}>{t("premium.supportEntry")}</Text>

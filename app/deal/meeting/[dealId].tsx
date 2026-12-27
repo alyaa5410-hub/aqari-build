@@ -103,7 +103,7 @@ export default function DealMeetingScreen() {
           <View style={styles.successIcon}>
             <Ionicons name="videocam-off-outline" size={44} color={colors.onSurfaceVariant} />
           </View>
-          <Text style={styles.header}>{t("meeting.title")}</Text>
+          <Text testID="qa-meeting-title" style={styles.header}>{t("meeting.title")}</Text>
           <Text style={styles.hint}>{error ?? t("meeting.requiredMsg")}</Text>
           <Pressable style={styles.primaryButton} onPress={() => router.back()}>
             <Text style={styles.primaryButtonText}>{t("videocall.closeButton")}</Text>
@@ -118,7 +118,7 @@ export default function DealMeetingScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.topbar}>
-        <Text style={styles.topbarTitle} numberOfLines={1}>
+        <Text testID="qa-meeting-title" style={styles.topbarTitle} numberOfLines={1}>
           {t("meeting.title")}
         </Text>
         <Pressable style={styles.iframeBtn} onPress={shareLink}>

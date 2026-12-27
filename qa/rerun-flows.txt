@@ -1,22 +1,2 @@
-# Board after #23: 20 undecided only (03 PASS not repeated),
-# 2 balanced shards round-robin.
-02-auth-signup-otp
-04-seller-add-listing
-05-seller-edit-my-listings
-06-buyer-request-property
-07-buyer-offer
 08-deal-parties
-09-deal-payments
-10-deal-meeting-video
-12-contract
-13-witness
-14-lawyer-assign-review
-15-lawyer-verify
-16-premium
-18-admin-part1
 19-admin-part2
-20-admin-part3
-21-admin-part4
-22-admin-part5
-23-admin-part6
-25-admin-part8

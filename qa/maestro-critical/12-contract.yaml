@@ -11,22 +11,31 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 # تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+# qa-testid-25: selective testID
 - tapOn:
-    text: "حسابي"
+    id: "qa-tab-profile"
 - waitForAnimationToEnd:
     timeout: 5000
 # رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
 - scrollUntilVisible:
-    element: "صفقاتي"
+    element:
+      id: "qa-profile-my-deals"
     direction: DOWN
     centerElement: true
-    speed: 20
-    timeout: 15000
+    visibilityPercentage: 100
+    speed: 10
+    timeout: 30000
 - tapOn:
-    text: "صفقاتي"
+    id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
     timeout: 5000
 # عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
+- extendedWaitUntil:
+    visible:
+      id: "qa-deals-title"
+    timeout: 15000
+- assertVisible:
+    id: "qa-deals-title"
 - assertVisible: "صفقاتي"
 # فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
 - scrollUntilVisible:

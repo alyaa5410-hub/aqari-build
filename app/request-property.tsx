@@ -171,7 +171,7 @@ export default function RequestPropertyScreen() {
       <View style={styles.row}>
         <View style={{ flex: 1 }}>
           <Text style={styles.label}>{t("requestproperty.city")}</Text>
-          <TextInput value={city} onChangeText={setCity} style={styles.input} textAlign={isArabic ? "right" : "left"} />
+          <TextInput testID="qa-request-city-input" value={city} onChangeText={setCity} style={styles.input} textAlign={isArabic ? "right" : "left"} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.label}>{t("requestproperty.district")}</Text>
@@ -228,7 +228,7 @@ export default function RequestPropertyScreen() {
       />
 
       <Text style={styles.label}>{t("requestproperty.contactPhone")}</Text>
-      <TextInput value={contactPhone} onChangeText={setContactPhone} style={styles.input} textAlign={isArabic ? "right" : "left"} keyboardType="phone-pad" />
+      <TextInput testID="qa-request-contact-phone-input" value={contactPhone} onChangeText={setContactPhone} style={styles.input} textAlign={isArabic ? "right" : "left"} keyboardType="phone-pad" />
 
       <PrimaryButton label={t("requestproperty.submit")} onPress={submit} loading={submitting} style={{ marginTop: spacing.md }} />
 

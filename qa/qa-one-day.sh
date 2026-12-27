@@ -844,7 +844,7 @@ if [ -z "${QA_SELLER_EMAIL:-}" ] || [ -z "${QA_SELLER_PASSWORD:-}" ]; then
   export QA_SELLER_EMAIL="${QA_SELLER_EMAIL:-}" QA_SELLER_PASSWORD="${QA_SELLER_PASSWORD:-}"
 fi
 export QA_NEW_LISTING_TITLE="${QA_NEW_LISTING_TITLE:-QA إعلان بلا صور $(date +%s)}"
-export QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-qa-signup-$(date +%s)@example.invalid}"
+export QA_SIGNUP_EMAIL="${QA_SIGNUP_EMAIL:-qa20261227.signup$(date +%s)@gmail.com}"
 export QA_SIGNUP_PASSWORD="${QA_SIGNUP_PASSWORD:-QaSignup12345}"
 export QA_SIGNUP_NAME="${QA_SIGNUP_NAME:-QA Signup}"
 export QA_REQUEST_CITY="${QA_REQUEST_CITY:-الخرطوم}"

@@ -21,11 +21,14 @@ appId: com.aqari.app
     timeout: 5000
 # أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137
 - extendedWaitUntil:
-    visible: "عنوان الإعلان.*"
+    visible:
+      id: "qa-add-listing-title-input"
     timeout: 15000
+- assertVisible:
+    id: "qa-add-listing-title-input"
 - assertVisible: "عنوان الإعلان.*"
 - tapOn:
-    below: "عنوان الإعلان.*"
+    id: "qa-add-listing-title-input"
 - eraseText
 - inputText: ${QA_NEW_LISTING_TITLE}
 - hideKeyboard

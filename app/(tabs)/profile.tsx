@@ -460,7 +460,7 @@ export default function ProfileScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.header}>{t("tabs.profile")}</Text>
+      <Text testID="qa-profile-title" style={styles.header}>{t("tabs.profile")}</Text>
 
       {profileLoading && !profile ? (
         <Text style={styles.hint}>{t("common.loading")}</Text>
@@ -936,7 +936,7 @@ export default function ProfileScreen() {
       )}
 
       {profile?.isAdmin && (
-        <Pressable style={styles.linkRow} onPress={() => router.push("/admin")}>
+        <Pressable testID="qa-profile-admin-panel" style={styles.linkRow} onPress={() => router.push("/admin")}>
           <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
 
           <Text style={styles.linkText}>{t("profile.adminPanel")}</Text>
@@ -951,13 +951,13 @@ export default function ProfileScreen() {
         </Pressable>
       )}
 
-      <Pressable style={styles.linkRow} onPress={() => router.push("/my-listings")}>
+      <Pressable testID="qa-profile-my-listings" style={styles.linkRow} onPress={() => router.push("/my-listings")}>
           <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
 
           <Text style={styles.linkText}>{t("profile.myListings")}</Text>
       </Pressable>
 
-      <Pressable style={styles.linkRow} onPress={() => router.push("/deals")}>
+      <Pressable testID="qa-profile-my-deals" style={styles.linkRow} onPress={() => router.push("/deals")}>
           <Ionicons name="chevron-back" size={16} color={colors.onSurfaceVariant} />
 
           <Text style={styles.linkText}>{t("profile.myDeals")}</Text>

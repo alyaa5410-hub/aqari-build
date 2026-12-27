@@ -553,6 +553,7 @@ export default function ChatScreen() {
       {isBuyer && deal?.stage === "viewing_requested" && (
         <View style={styles.actionsRow}>
           <PrimaryButton
+            testID="qa-chat-submit-offer"
             label={t("chat.submitOffer")}
             onPress={() => deal && router.push(`/offer/${deal.id}`)}
           />
@@ -597,6 +598,7 @@ export default function ChatScreen() {
             <>
               <Text style={styles.statusText}>{t("chat.offerAcceptedStatus")}</Text>
               <PrimaryButton
+                testID="qa-chat-assign-lawyer"
                 label={t("chat.assignLawyer")}
                 variant="outline"
                 onPress={() => router.push(`/lawyer/assign/${deal.id}`)}

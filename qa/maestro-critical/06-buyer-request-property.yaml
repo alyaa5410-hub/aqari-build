@@ -23,7 +23,8 @@ appId: com.aqari.app
 # المدينة إلزامية app/request-property.tsx:173-177 + i18n.ts:1292 (بلا placeholder: below)
 - assertVisible: "المدينة *"
 - scrollUntilVisible:
-    element: "المدينة *"
+    element:
+      id: "qa-request-city-input"
     direction: DOWN
     centerElement: true
     visibilityPercentage: 100
@@ -31,18 +32,19 @@ appId: com.aqari.app
     timeout: 15000
 - assertVisible: "المدينة *"
 - tapOn:
-    point: "75%,36%"  # city input, right column RTL (#16 below-selector hit neighbourhood)
+    id: "qa-request-city-input"
 - inputText: ${QA_REQUEST_CITY}
 - hideKeyboard
 # رقم التواصل إلزامي app/request-property.tsx:230-237 + i18n.ts:1300
 - scrollUntilVisible:
-    element: "رقم التواصل *"
+    element:
+      id: "qa-request-contact-phone-input"
     direction: DOWN
     centerElement: true
     speed: 20
     timeout: 15000
 - tapOn:
-    below: "رقم التواصل *"
+    id: "qa-request-contact-phone-input"
 - inputText: ${QA_REQUEST_PHONE}
 - hideKeyboard
 # زر الإرسال app/request-property.tsx:233 (submit i18n.ts:1301) — ضغطة حقيقية

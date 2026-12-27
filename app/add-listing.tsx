@@ -549,7 +549,7 @@ export default function AddListingScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {draftRestored ? <Text style={styles.helperText}>{t("addlisting.draftRestored")}</Text> : null}
         <Field label={t("addlisting.titleLabel")}>
-          <TextInput value={title} onChangeText={setTitle} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.titlePlaceholder")} placeholderTextColor={colors.outline} />
+          <TextInput testID="qa-add-listing-title-input" value={title} onChangeText={setTitle} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.titlePlaceholder")} placeholderTextColor={colors.outline} />
         </Field>
 
         <Field label={t("addlisting.purposeLabel")}>

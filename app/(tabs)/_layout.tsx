@@ -38,6 +38,7 @@ function CustomTabBar({ state, navigation, styles }: any) {
     const isFocused = state.index === route.index;
     return (
       <Pressable
+        testID={`qa-tab-${tab.name}`}
         key={tab.name}
         onPress={() => {
           const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });

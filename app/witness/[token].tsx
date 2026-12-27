@@ -169,7 +169,7 @@ export default function WitnessGuestScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.header}>{t("witness.screenTitle")}</Text>
+      <Text testID="qa-witness-title" style={styles.header}>{t("witness.screenTitle")}</Text>
       <View style={styles.card}>
         <Text style={styles.inviteText}>{t("witness.invitation", { name: invite.fullName })}</Text>
         {invite.nationality ? (

@@ -304,7 +304,7 @@ export default function MyListingsScreen() {
         const status = statusLabel(item);
         const isBusy = busyId === item.id;
         return (
-          <Pressable style={styles.card} onPress={() => router.push(`/listing/${item.id}`)}>
+          <Pressable testID={`qa-my-listing-card-${item.id}`} style={styles.card} onPress={() => router.push(`/listing/${item.id}`)}>
             <View style={styles.cardHeader}>
               <View style={[styles.badge, TONE_STYLES[status.tone].badge]}>
                 <Text style={[styles.badgeText, TONE_STYLES[status.tone].text]}>{status.text}</Text>

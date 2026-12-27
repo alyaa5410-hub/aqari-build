@@ -9,9 +9,10 @@ interface Props {
   disabled?: boolean;
   loading?: boolean;
   style?: ViewStyle;
+  testID?: string;
 }
 
-export function PrimaryButton({ label, onPress, variant = "primary", disabled, loading, style }: Props) {
+export function PrimaryButton({ label, onPress, variant = "primary", disabled, loading, style, testID }: Props) {
   const bg =
     variant === "primary" ? colors.primary : variant === "secondary" ? colors.secondary : "transparent";
   const textColor = variant === "outline" ? colors.onSurface : colors.onPrimary;
@@ -19,6 +20,7 @@ export function PrimaryButton({ label, onPress, variant = "primary", disabled, l
 
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"

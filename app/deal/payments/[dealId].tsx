@@ -795,6 +795,7 @@ export default function DealPaymentsScreen() {
                 );
               })()}
               <TextInput
+                testID="qa-payment-amount-input"
                 style={styles.input}
                 keyboardType="numeric"
                 placeholder={t("pays.amountLabel", { currency })}

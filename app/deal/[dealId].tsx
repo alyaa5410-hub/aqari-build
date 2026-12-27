@@ -939,7 +939,7 @@ export default function DealDetailScreen() {
           {isParticipantFlag &&
             deal.stage === "offer_accepted" &&
             (!lawyer || lawyer.status === "rejected" || lawyer.status === "expired") && (
-              <Pressable style={styles.primaryButton} onPress={() => router.push(`/lawyer/assign/${deal.id}`)}>
+              <Pressable testID="qa-deal-assign-lawyer" style={styles.primaryButton} onPress={() => router.push(`/lawyer/assign/${deal.id}`)}>
                 <Text style={styles.primaryButtonText}>{lawyer ? t("deal.assignAnotherLawyer") : t("deal.assignLawyer")}</Text>
               </Pressable>
             )}
@@ -1021,7 +1021,7 @@ export default function DealDetailScreen() {
           <View style={styles.card}>
             <View style={styles.meetingHead}>
               <Ionicons name="videocam-outline" size={18} color={deal.meetingHeld ? colors.secondary : colors.onSurfaceVariant} />
-              <Text style={styles.cardTitle}>{t("meeting.title")}</Text>
+              <Text testID="qa-deal-meeting-title" style={styles.cardTitle}>{t("meeting.title")}</Text>
             </View>
             <Text style={styles.hint}>{t("meeting.requiredMsg")}</Text>
             <View style={styles.meetingStatus}>

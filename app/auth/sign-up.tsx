@@ -212,11 +212,12 @@ export default function SignUpScreen() {
       <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.fullNameLabel")}</Text>
-          <TextInput value={fullName} onChangeText={setFullName} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholderTextColor={colors.outline} autoComplete="name" textContentType="name" autoCapitalize="words" editable={!submitting && !oauthLoading} />
+          <TextInput testID="qa-signup-name-input" value={fullName} onChangeText={setFullName} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholderTextColor={colors.outline} autoComplete="name" textContentType="name" autoCapitalize="words" editable={!submitting && !oauthLoading} />
         </View>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.emailLabel")}</Text>
           <TextInput
+            testID="qa-signup-email-input"
             value={email}
             onChangeText={setEmail}
             style={styles.input}
@@ -232,7 +233,7 @@ export default function SignUpScreen() {
         </View>
         <View>
           <Text style={styles.fieldLabel}>{t("signup.passwordLabel")}</Text>
-          <TextInput value={password} onChangeText={setPassword} style={styles.input} textAlign={isArabic ? "right" : "left"} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholderTextColor={colors.outline} editable={!submitting && !oauthLoading} returnKeyType="done" onSubmitEditing={submit} />
+          <TextInput testID="qa-signup-password-input" value={password} onChangeText={setPassword} style={styles.input} textAlign={isArabic ? "right" : "left"} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholderTextColor={colors.outline} editable={!submitting && !oauthLoading} returnKeyType="done" onSubmitEditing={submit} />
         </View>
       </View>
 

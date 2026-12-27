@@ -48,29 +48,31 @@ appId: com.aqari.app
 # (app/auth/sign-up.tsx:214,218,234) — TODO-SELECTIVE-TESTID: نستهدف الحقل أسفل تسميته
 # بمحدد Maestro النسبي below؛ إن فشل في أول تشغيل فهذا دليل testID انتقائي لهذه الحقول فقط.
 - tapOn:
-    below: "الاسم الكامل / اسم المسؤول"
+    id: "qa-signup-name-input"
 - inputText: ${QA_SIGNUP_NAME}
 - hideKeyboard
 # #23: keyboard covered the email field and below-selector failed.
 # Center the label first (keyboard closed), then tap its field.
 - scrollUntilVisible:
-    element: "البريد الإلكتروني"
+    element:
+      id: "qa-signup-email-input"
     direction: DOWN
     centerElement: true
     speed: 20
     timeout: 15000
 - tapOn:
-    below: "البريد الإلكتروني"
+    id: "qa-signup-email-input"
 - inputText: ${QA_SIGNUP_EMAIL}
 - hideKeyboard
 - scrollUntilVisible:
-    element: "كلمة المرور"
+    element:
+      id: "qa-signup-password-input"
     direction: DOWN
     centerElement: true
     speed: 20
     timeout: 15000
 - tapOn:
-    below: "كلمة المرور"
+    id: "qa-signup-password-input"
 - inputText: ${QA_SIGNUP_PASSWORD}
 - hideKeyboard
 # زر «متابعة» app/auth/sign-up.tsx:252 + i18n.ts:1040 — إرسال تسجيل حقيقي
