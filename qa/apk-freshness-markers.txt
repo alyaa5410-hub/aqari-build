@@ -1,0 +1,7 @@
+# Strings that exist only in current app code (guest browsing,
+# merged 2026-12-27 in aqari main 7b2b0e5). qa-one-day.sh refuses
+# a cached APK whose JS bundle lacks any of these and rebuilds
+# from the checkout instead (qa-one-day #12: stale cache).
+# Update this file in the same push as any app-code change.
+returnTo=/listing/
+^/listing/[A-Za-z0-9-]+$

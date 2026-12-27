@@ -296,7 +296,18 @@ def main():
                            for s in STATUSES}}
     unmarked_wave = sum(1 for r in journeys if r.get("wave") not in (1, 2))
 
-    api_list = [api_rows[op] for op in EXPECTED_API]
+    # API rerun denominator: only undecided ops in qa/api-rerun.txt;
+    # PASS ops from #12 are not repeated and not counted here.
+    api_rerun = []
+    try:
+        api_rerun = [ln.strip() for ln in Path(
+            "qa/api-rerun.txt").read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+    except Exception:
+        api_rerun = []
+    api_ops = [op for op in api_rerun if op in EXPECTED_API] \
+        or EXPECTED_API
+    api_list = [api_rows[op] for op in api_ops]
     api_counts = {s: sum(r["status"] == s for r in api_list)
                   for s in STATUSES}
     halves = [api_halves(r) for r in api_list]
@@ -343,9 +354,11 @@ def main():
                      "counts": journey_counts,
                      "strict_pass": journey_counts["PASS"],
                      "waves": waves, "wave_unmarked_flows": unmarked_wave},
-        "api": {"denominator": 37, "counts": api_counts,
-                "allowed": {"denominator": 37, "counts": allowed_counts},
-                "denied": {"denominator": 37, "counts": denied_counts},
+        "api": {"denominator": len(api_ops), "counts": api_counts,
+                "allowed": {"denominator": len(api_ops),
+                            "counts": allowed_counts},
+                "denied": {"denominator": len(api_ops),
+                           "counts": denied_counts},
                 "unstructured_half_rows": unstructured_halves},
         "pressed": {"measured_taps": pressed_measured,
                     "complete": pressed_complete,

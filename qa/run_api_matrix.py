@@ -32,8 +32,10 @@ Results are written incrementally after every operation to
 qa-output/api-matrix/results.json (+ .csv) so a cancelled job still
 leaves honest partial results. Credentials are never printed or stored.
 """
+import base64
 import csv
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -59,6 +61,12 @@ ROLES = ("seller", "buyer", "renter", "lawyer", "office",
 # insert .select at :6619). Subset below covers every use in this file
 # (id/owner/title/status/images/featured_until). Never add exact_lat/lng.
 LISTING_RETURN_COLUMNS = "id,owner_id,title,status,images,featured_until"
+# 1x1 JPEG uploaded as tagged staging proof/witness-doc objects; the
+# server guards require a real storage object owned by the uploader.
+TINY_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////"
+    "2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB"
+    "/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==")
 
 
 def staging_ok():
@@ -138,7 +146,7 @@ class Client:
 
     def get(self, table, query):
         status, body = self._raw("GET", f"/rest/v1/{table}?{query}")
-        for _ in range(2):
+        for _ in range(5):
             if status != 0:
                 break
             time.sleep(2)
@@ -149,15 +157,22 @@ class Client:
         path = f"/rest/v1/{table}"
         if table == "listings":
             path += f"?select={LISTING_RETURN_COLUMNS}"
-        return self._raw("POST", path, row,
-                         prefer="return=representation")
+        status, body = self._raw("POST", path, row,
+                                 prefer="return=representation")
+        for _ in range(5):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._raw("POST", path, row,
+                                     prefer="return=representation")
+        return status, body
 
     def update(self, table, query, patch):
         if table == "listings":
             query += f"&select={LISTING_RETURN_COLUMNS}"
         status, body = self._raw("PATCH", f"/rest/v1/{table}?{query}",
                                  patch, prefer="return=representation")
-        for _ in range(3):
+        for _ in range(5):
             if status != 0:
                 break
             time.sleep(2)
@@ -171,7 +186,7 @@ class Client:
             query += f"&select={LISTING_RETURN_COLUMNS}"
         status, body = self._raw("DELETE", f"/rest/v1/{table}?{query}",
                                  prefer="return=representation")
-        for _ in range(3):
+        for _ in range(5):
             if status != 0:
                 break
             time.sleep(2)
@@ -181,7 +196,58 @@ class Client:
         return status, body
 
     def rpc(self, name, args):
-        return self._raw("POST", f"/rest/v1/rpc/{name}", args)
+        status, body = self._raw("POST", f"/rest/v1/rpc/{name}", args)
+        for _ in range(5):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._raw("POST", f"/rest/v1/rpc/{name}",
+                                     args)
+        return status, body
+
+    # -- storage (legit upload path the app itself uses; proof guards
+    # require a real object owned by the uploader, e.g.
+    # fn_txn_submit_proof / fn_witness_record_invite_docs) --
+    def _storage_raw(self, method, path, data=None, content_type=None):
+        headers = {"apikey": self.anon}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if content_type:
+            headers["Content-Type"] = content_type
+        req = urllib.request.Request(self.url + path, data=data,
+                                     method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                text = resp.read().decode(errors="replace")
+                try:
+                    return resp.status, json.loads(text) if text else None
+                except ValueError:
+                    return resp.status, {"message": text[:300]}
+        except urllib.error.HTTPError as e:
+            text = e.read().decode(errors="replace")
+            try:
+                return e.code, json.loads(text)
+            except ValueError:
+                return e.code, {"message": text[:300]}
+        except Exception as e:  # noqa: BLE001 - classified by caller
+            return 0, {"message": f"transport: {e}"}
+
+    def upload_storage(self, bucket, path, data, content_type="image/jpeg"):
+        status, body = self._storage_raw(
+            "POST", f"/storage/v1/object/{bucket}/{path}",
+            data=data, content_type=content_type)
+        for _ in range(5):
+            if status != 0:
+                break
+            time.sleep(2)
+            status, body = self._storage_raw(
+                "POST", f"/storage/v1/object/{bucket}/{path}",
+                data=data, content_type=content_type)
+        return status, body
+
+    def download_storage(self, bucket, path):
+        return self._storage_raw(
+            "GET", f"/storage/v1/object/{bucket}/{path}")
 
 
 def err_text(body):
@@ -268,7 +334,10 @@ class Matrix:
     def client(self, role):
         if role not in self.clients:
             c = Client(role)
-            self.clients[role] = c if c.login() else None
+            if c.login():
+                self.clients[role] = c
+            else:
+                return None  # retry on next call; do not cache failure
         return self.clients[role]
 
     def need(self, *roles):
@@ -325,6 +394,13 @@ class Matrix:
                     "listing_id": row["id"], "seller_id": seller.uid,
                     "duration_days": 90, "commission_percent": 2.5,
                     "excluded_parties": []})
+            if (a_status not in (200, 201) or not a_body) \
+                    and "duplicate" in err_text(a_body).lower():
+                _, rows = seller.get(
+                    "exclusive_listing_agreements",
+                    f"listing_id=eq.{row['id']}&select=id&limit=1")
+                if isinstance(rows, list) and rows:
+                    a_status, a_body = 200, rows
             if a_status not in (200, 201) or not a_body:
                 self.seed["listing_error"] = (
                     f"exclusive agreement {a_status} {err_text(a_body)}")
@@ -388,6 +464,304 @@ class Matrix:
             self.seed["deal_error"] = f"deal {status} {err_text(body)}"
         return deal
 
+    # -- advanced seed chains (qa-one-day #12 undecided ops) --
+    # Two SEPARATE fresh tagged deals, never the main seed deal: the
+    # main deal must stay at browsing so confirmed-PASS guard ops
+    # (API-09/10/20...) keep their forbidden state. Chain "money"
+    # advances viewing -> offer -> accept -> lawyer assign/accept ->
+    # property verification -> fn_txn_create deposit (API-08/11/12/
+    # 14/15/36). Chain "lawyer" stops at a PENDING assignment so
+    # API-18 itself performs the accept; witnesses hang off it
+    # (API-23/24). Every step goes through the same RLS/RPC path the
+    # app uses; no SQL, no service_role.
+    def _create_active_listing(self, label):
+        seller = self.client("seller")
+        if not seller:
+            return None, "seller login failed"
+        status, body = seller.insert("listings", {
+            "owner_id": seller.uid,
+            "title": f"{RUN_TAG} {label}",
+            "price": 450000, "currency": "SDG", "purpose": "sale",
+            "property_type": "villa", "city": "Khartoum",
+            "district": "QATEST", "bedrooms": 3, "bathrooms": 2,
+            "area_sqm": 200, "condition": "good",
+            "images": [PLACEHOLDER_IMAGE],
+            "cover_image": PLACEHOLDER_IMAGE,
+            "exact_lat": 15.5007, "exact_lng": 32.5599})
+        row = body[0] if isinstance(body, list) and body else \
+            body if isinstance(body, dict) else None
+        if status not in (200, 201) or not row:
+            return None, f"listing insert {status} {err_text(body)}"
+        a_status, a_body = seller.insert(
+            "exclusive_listing_agreements", {
+                "listing_id": row["id"], "seller_id": seller.uid,
+                "duration_days": 90, "commission_percent": 2.5,
+                "excluded_parties": []})
+        if (a_status not in (200, 201) or not a_body) \
+                and "duplicate" in err_text(a_body).lower():
+            _, rows = seller.get(
+                "exclusive_listing_agreements",
+                f"listing_id=eq.{row['id']}&select=id&limit=1")
+            if isinstance(rows, list) and rows:
+                a_status, a_body = 200, rows
+        if a_status not in (200, 201) or not a_body:
+            return None, (f"exclusive agreement {a_status} "
+                          f"{err_text(a_body)}")
+        u_status, u_body = seller.update(
+            "listings", f"id=eq.{row['id']}",
+            {"status": "active", "closed_reason": None})
+        u_row = u_body[0] if isinstance(u_body, list) and u_body else None
+        if u_status not in (200, 201) or not u_row \
+                or u_row.get("status") != "active":
+            return None, f"activate {u_status} {err_text(u_body)}"
+        return u_row, ""
+
+    def _chain(self, key):
+        """Fresh deal at viewing_requested (unconfirmed), or None."""
+        if key in self.seed:
+            return self.seed[key]
+        buyer, seller = self.client("buyer"), self.client("seller")
+        if not buyer or not seller:
+            self.seed[f"{key}_error"] = "buyer/seller login failed"
+            return None
+        listing, err = self._create_active_listing(f"سلسلة {key}")
+        if not listing:
+            self.seed[f"{key}_error"] = err
+            return None
+        status, body = buyer.insert("deals", {
+            "listing_id": listing["id"], "buyer_id": buyer.uid,
+            "seller_id": seller.uid, "stage": "browsing"})
+        deal = body[0] if isinstance(body, list) and body else \
+            body if isinstance(body, dict) else None
+        if status not in (200, 201) or not deal:
+            self.seed[f"{key}_error"] = \
+                f"deal insert {status} {err_text(body)}"
+            return None
+        chain = {"listing": listing, "deal": deal}
+        for stage in ("interested", "viewing_requested"):
+            st, bd = buyer.update("deals", f"id=eq.{deal['id']}",
+                                  {"stage": stage})
+            rows = bd if isinstance(bd, list) else []
+            if st != 200 or not rows or rows[0].get("stage") != stage:
+                if self._deal_stage(buyer, deal["id"]) != stage:
+                    self.seed[f"{key}_error"] = \
+                        f"stage->{stage} {st} {err_text(bd)}"
+                    return None
+                rows = [{"id": deal["id"], "stage": stage}]
+            chain["deal"] = rows[0]
+        self.seed[key] = chain
+        self.seed.pop(f"{key}_error", None)
+        return chain
+
+    def _chain_offer_accepted(self, key):
+        chain = self._chain(key)
+        if not chain:
+            return None
+        if chain.get("offer_accepted"):
+            return chain
+        buyer, seller = self.client("buyer"), self.client("seller")
+        deal_id = chain["deal"]["id"]
+        # Viewing must be confirmed before the offer in the real flow;
+        # API-08 performs/checks this on the money chain itself, so
+        # here it is plain seeding (idempotent RPC).
+        st, bd = seller.rpc("fn_deal_confirm_viewing",
+                            {"p_deal_id": deal_id})
+        if st != 200:
+            self.seed[f"{key}_error"] = \
+                f"confirm viewing {st} {err_text(bd)}"
+            return None
+        st, bd = buyer.update(
+            "deals", f"id=eq.{deal_id}",
+            {"stage": "offer_submitted", "offer_amount": 400000})
+        rows = bd if isinstance(bd, list) else []
+        if st != 200 or not rows or rows[0].get("stage") != "offer_submitted":
+            if self._deal_stage(buyer, deal_id) not in (
+                    "offer_submitted", "offer_accepted"):
+                self.seed[f"{key}_error"] = \
+                    f"offer {st} {err_text(bd)}"
+                return None
+        st, bd = seller.update("deals", f"id=eq.{deal_id}",
+                               {"stage": "offer_accepted"})
+        rows = bd if isinstance(bd, list) else []
+        if st != 200 or not rows or rows[0].get("stage") != "offer_accepted":
+            if self._deal_stage(seller, deal_id) != "offer_accepted":
+                self.seed[f"{key}_error"] = \
+                    f"accept offer {st} {err_text(bd)}"
+                return None
+            rows = [{"id": deal_id, "stage": "offer_accepted"}]
+        chain["deal"] = rows[0]
+        chain["offer_accepted"] = True
+        return chain
+
+    def _chain_assignment(self, key, accept):
+        """Pending lawyer assignment on an offer_accepted deal."""
+        chain = self._chain_offer_accepted(key)
+        if not chain:
+            return None
+        if chain.get("assignment"):
+            return chain
+        buyer, lawyer = self.client("buyer"), self.client("lawyer")
+        if not buyer or not lawyer:
+            self.seed[f"{key}_error"] = "buyer/lawyer login failed"
+            return None
+        st, bd = buyer.insert("lawyer_assignments", {
+            "deal_id": chain["deal"]["id"], "lawyer_id": lawyer.uid,
+            "fee_percent": 1})
+        row = bd[0] if isinstance(bd, list) and bd else \
+            bd if isinstance(bd, dict) else None
+        if (st not in (200, 201) or not row) \
+                and "already_assigned" in err_text(bd):
+            _, rows = buyer.get(
+                "lawyer_assignments",
+                f"deal_id=eq.{chain['deal']['id']}"
+                "&select=id,deal_id,lawyer_id,status&limit=1")
+            row = rows[0] if isinstance(rows, list) and rows else None
+            st = 200 if row else st
+        if st not in (200, 201) or not row:
+            self.seed[f"{key}_error"] = \
+                f"assignment insert {st} {err_text(bd)}"
+            return None
+        chain["assignment"] = row
+        if accept:
+            st, bd = lawyer.update(
+                "lawyer_assignments", f"id=eq.{row['id']}",
+                {"status": "accepted"})
+            rows = bd if isinstance(bd, list) else []
+            if st != 200 or not rows \
+                    or rows[0].get("status") != "accepted":
+                self.seed[f"{key}_error"] = \
+                    f"assignment accept (seed) {st} {err_text(bd)}"
+                return None
+            chain["assignment"] = rows[0]
+        return chain
+
+    def _money_chain(self):
+        """Deal + verified property + pending deposit txn (tagged)."""
+        if self.seed.get("money_txn"):
+            return self.seed["money"]
+        chain = self._chain_assignment("money", accept=True)
+        if not chain:
+            return None
+        buyer, lawyer = self.client("buyer"), self.client("lawyer")
+        seller = self.client("seller")
+        if not chain.get("deed_announced"):
+            # deposit_paid gate: verified title document (no client
+            # write path) OR announced deed + lawyer verification.
+            # Seller announces via the app's own RPC.
+            st, bd = seller.rpc("fn_set_listing_deed", {
+                "p_listing_id": chain["listing"]["id"],
+                "p_status": "has_deed",
+                "p_number": f"QA-DEED-{RUN_TAG}"})
+            if st not in (200, 204):
+                self.seed["money_error"] = \
+                    f"set listing deed {st} {err_text(bd)}"
+                return None
+            chain["deed_announced"] = True
+        if not chain.get("property_verified"):
+            st, bd = lawyer.insert("property_verifications", {
+                "listing_id": chain["listing"]["id"],
+                "lawyer_id": lawyer.uid, "status": "verified",
+                "notes": f"{RUN_TAG} توثيق اختبار",
+                "document_refs": []})
+            row = bd[0] if isinstance(bd, list) and bd else \
+                bd if isinstance(bd, dict) else None
+            if (st not in (200, 201) or not row) \
+                    and "already_verified" in err_text(bd):
+                _, rows = lawyer.get(
+                    "property_verifications",
+                    f"listing_id=eq.{chain['listing']['id']}"
+                    "&status=eq.verified&select=id,status&limit=1")
+                row = rows[0] if isinstance(rows, list) and rows \
+                    else None
+                st = 200 if row else st
+            if st not in (200, 201) or not row \
+                    or row.get("status") != "verified":
+                self.seed["money_error"] = \
+                    f"property verification {st} {err_text(bd)}"
+                return None
+            chain["property_verified"] = row
+        st, bd = buyer.rpc("fn_txn_create", {
+            "p_deal_id": chain["deal"]["id"], "p_kind": "deposit",
+            "p_direction": "in", "p_amount": 40000,
+            "p_purpose": f"{RUN_TAG} عربون اختبار staging",
+            "p_currency": "SDG"})
+        txn_id = bd if isinstance(bd, str) else \
+            (bd or {}).get("id") if isinstance(bd, dict) else None
+        if (st != 200 or not txn_id) \
+                and "txn_deposit_exists" in err_text(bd):
+            _, rows = buyer.get(
+                "financial_transactions",
+                f"deal_id=eq.{chain['deal']['id']}&kind=eq.deposit"
+                "&select=id&order=created_at.asc&limit=1")
+            txn_id = rows[0]["id"] if isinstance(rows, list) and rows \
+                else None
+            st = 200 if txn_id else st
+        if st != 200 or not txn_id:
+            self.seed["money_error"] = \
+                f"fn_txn_create {st} {err_text(bd)}"
+            return None
+        self.seed["money_txn"] = txn_id
+        return chain
+
+    def _submit_proof_seed(self, txn_id):
+        buyer = self.client("buyer")
+        if not buyer:
+            return False
+        sha = hashlib.sha256(TINY_JPEG + RUN_TAG.encode()).hexdigest()
+        path = f"{buyer.uid}/{RUN_TAG}-deposit.jpg"
+        up_st, up_bd = buyer.upload_storage("transaction-proofs",
+                                            path, TINY_JPEG)
+        if up_st not in (200, 201) \
+                and "duplicate" not in err_text(up_bd).lower() \
+                and "already exists" not in err_text(up_bd).lower():
+            return False
+        st, _ = buyer.rpc("fn_txn_submit_proof", {
+            "p_txn_id": txn_id, "p_proof_path": path, "p_sha": sha,
+            "p_bank_reference": "QA" + RUN_TAG.replace("-", "")[-12:]})
+        txn = self._txn_row(buyer, txn_id) or {}
+        return st in (200, 204) or txn.get("status") in (
+            "proof_uploaded", "verified", "approved_for_release",
+            "refund_pending", "refunded")
+
+    def _advance_txn_verified(self):
+        """Money chain with verified deposit + deposit_paid stage,
+        seeding proof/verify if API-11/12 did not land them."""
+        chain = self._money_chain()
+        buyer, finance = self.client("buyer"), self.client("finance")
+        if not chain or not buyer or not finance:
+            return None
+        txn_id = self.seed["money_txn"]
+        txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") == "pending":
+            if not self._submit_proof_seed(txn_id):
+                return None
+            txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") == "proof_uploaded":
+            finance.rpc("fn_txn_verify_checklist", {
+                "p_txn_id": txn_id, "p_accept": True,
+                "p_note": f"{RUN_TAG} تحقق اختبار",
+                "p_amount_matches": True,
+                "p_reference_matches": True,
+                "p_account_matches": True})
+            txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") not in ("verified",
+                                     "approved_for_release",
+                                     "refund_pending", "refunded"):
+            return None
+        if self._deal_stage(buyer, chain["deal"]["id"]) == \
+                "offer_accepted":
+            buyer.update("deals", f"id=eq.{chain['deal']['id']}",
+                         {"stage": "deposit_paid"})
+        return chain
+
+    def _txn_row(self, client, txn_id):
+        _, rows = client.get(
+            "financial_transactions",
+            f"id=eq.{txn_id}&select=id,deal_id,kind,direction,amount,"
+            "currency,status,proof_path,bank_reference,verified_by,"
+            "refund_executed_by,created_by")
+        return rows[0] if isinstance(rows, list) and rows else None
+
     # -- generic verdict helpers --
     def verdict(self, row, allowed, denied=None):
         """allowed/denied: (outcome, note) outcome in
@@ -422,17 +796,28 @@ class Matrix:
     # names (null values) the call reaches the function guard
     # (400 P0001 / 200), never PGRST202. Probe with named null args.
     RPC_ARGS = {
+        "fn_create_support_ticket": ["p_subject", "p_body",
+                                     "p_category"],
+        "fn_deal_confirm_viewing": ["p_deal_id"],
         "fn_deal_set_meeting_link": ["p_deal_id", "p_link"],
         "fn_deal_witnesses": ["p_deal_id"],
         "fn_invite_witness": ["p_deal_id", "p_full_name",
                               "p_nationality", "p_id_number",
                               "p_id_type"],
         "fn_listing_exact_location": ["p_listing_id"],
+        "fn_reply_support_ticket": ["p_ticket_id", "p_body"],
+        "fn_set_listing_deed": ["p_listing_id", "p_status",
+                                "p_number"],
+        "fn_support_ticket_thread": ["p_ticket_id"],
         "fn_meeting_confirm": ["p_deal_id"],
         "fn_moderate_user": ["p_target", "p_action", "p_note"],
         "fn_my_staff_roles": [],
         "fn_staff_grant": ["p_user_id", "p_role", "p_service"],
+        "fn_txn_create": ["p_deal_id", "p_kind", "p_direction",
+                          "p_amount", "p_purpose", "p_currency"],
         "fn_txn_mark_forfeited": ["p_txn_id", "p_note"],
+        "fn_txn_mark_refunded": ["p_txn_id", "p_proof_path"],
+        "fn_txn_refund": ["p_txn_id", "p_reason"],
         "fn_txn_release": ["p_txn_id", "p_note"],
         "fn_txn_submit_proof": ["p_txn_id", "p_proof_path", "p_sha",
                                 "p_bank_reference"],
@@ -441,18 +826,30 @@ class Matrix:
                                     "p_reference_matches",
                                     "p_account_matches"],
         "fn_witness_mark_present": ["p_witness_id"],
+        "fn_witness_record_invite_docs": ["p_witness_id",
+                                          "p_front_path",
+                                          "p_back_path"],
     }
     # Which operation(s) each RPC decides. A missing/unverified RPC
     # decides only its own operation(s); the other ops still run.
     RPC_OPS = {
+        "fn_deal_confirm_viewing": ["API-08"],
         "fn_listing_exact_location": ["API-07"],
+        "fn_txn_create": ["API-11"],
+        "fn_set_listing_deed": ["API-12"],
         "fn_txn_submit_proof": ["API-11"],
         "fn_txn_verify_checklist": ["API-12"],
         "fn_txn_release": ["API-14"],
         "fn_txn_mark_forfeited": ["API-15"],
+        "fn_txn_refund": ["API-15"],
+        "fn_txn_mark_refunded": ["API-15"],
         "fn_invite_witness": ["API-22"],
         "fn_deal_witnesses": ["API-23"],
         "fn_witness_mark_present": ["API-23"],
+        "fn_witness_record_invite_docs": ["API-24"],
+        "fn_create_support_ticket": ["API-32"],
+        "fn_reply_support_ticket": ["API-32"],
+        "fn_support_ticket_thread": ["API-32"],
         "fn_deal_set_meeting_link": ["API-25"],
         "fn_meeting_confirm": ["API-26"],
         "fn_moderate_user": ["API-30"],
@@ -487,15 +884,35 @@ class Matrix:
             "escrow_disbursements": ["id"],
             "exclusive_listing_agreements": ["id", "listing_id",
                                              "seller_id"],
+            "lawyer_assignments": ["id", "deal_id", "lawyer_id",
+                                   "status"],
+            "property_verifications": ["id", "listing_id",
+                                       "lawyer_id", "status"],
+            "offices": ["id", "owner_id"],
+            "lawyer_reviews": ["id", "lawyer_id", "deal_id",
+                               "reviewer_id"],
         }
         probe = Client("seller")
         decided = {}
         missing, unverified = [], []
-        if not probe.login():
-            reason = ("schema probe login failed for tagged seller "
-                      "(apikey+Authorization required; no service_role)")
-            for row in self.rows:
-                decided[row["id"]] = ("NOT TESTED", reason)
+        for _ in range(3):
+            if probe.login():
+                break
+            time.sleep(3)
+            probe = Client("seller")
+        if not probe.token:
+            # Probe transport failure proves nothing about the ops:
+            # let every handler attempt its own login instead of
+            # deciding the whole matrix NOT TESTED (dry-run lesson).
+            unverified.append("schema probe login (transport)")
+            OUT.mkdir(parents=True, exist_ok=True)
+            (OUT / "schema-check.json").write_text(json.dumps(
+                {"checked_tables": [], "checked_rpcs": [],
+                 "missing": [], "unverified": unverified,
+                 "decided_ops": {}},
+                ensure_ascii=False, indent=1), encoding="utf-8")
+            print("api schema-check: probe login failed; "
+                  "ops run with own logins", flush=True)
             return decided
         import inspect
         handler_src = {}
@@ -608,7 +1025,8 @@ class Matrix:
                     r"[0-9a-f-]{8,}|\d+", "#", (note or "").lower())[:120]
                 streak = streak + 1 if sig == streak_sig else 1
                 streak_sig = sig
-                if streak >= 3 and os.environ.get("QA_RERUN") != "1":
+                if streak >= 3 and os.environ.get("QA_RERUN") != "1" \
+                        and not getattr(self, "rerun_only", False):
                     for rest in self.rows[idx + 1:]:
                         self.record(
                             rest, "NOT TESTED",
@@ -666,11 +1084,16 @@ class Matrix:
         seller, other = self.client("seller"), self.client("office")
         if not seller or not other:
             return "NOT TESTED", "actors missing"
+        # All NOT NULL columns (qa-one-day #12: area_sqm was missing
+        # and the insert died on the not-null constraint).
         status, body = seller.insert("listings", {
             "owner_id": seller.uid, "title": f"{RUN_TAG} للإغلاق",
             "price": 1000, "currency": "SDG", "purpose": "sale",
             "property_type": "villa", "city": "Khartoum",
-            "district": "QATEST", "images": [PLACEHOLDER_IMAGE]})
+            "district": "QATEST", "bedrooms": 2, "bathrooms": 1,
+            "area_sqm": 120, "condition": "good",
+            "images": [PLACEHOLDER_IMAGE],
+            "cover_image": PLACEHOLDER_IMAGE})
         if status not in (200, 201) or not body:
             return "FAIL (tool)", f"seed close-listing {status} {err_text(body)}"
         lid = (body[0] if isinstance(body, list) else body)["id"]
@@ -730,12 +1153,21 @@ class Matrix:
         conv = self.seed.get("conversation")
         if not deal or not buyer or not conv:
             return "NOT TESTED", "seed conversation missing"
-        clean = f"{RUN_TAG} رسالة نظيفة"
+        # No digits at all in the clean text: RUN_TAG carries a long
+        # epoch number and fn_guard_message rightly blocked it as a
+        # possible phone leak (qa-one-day #12 API-06 false alarm).
+        clean = "رسالة نظيفة للاختبار عن العقار"
         status, body = buyer.insert("messages", {
             "conversation_id": conv["id"], "sender_id": buyer.uid,
             "body": clean})
-        clean_ok = status in (200, 201) and bool(body)
-        leak = f"{RUN_TAG} رقمي 0912345678"
+        clean_row = body[0] if isinstance(body, list) and body else \
+            body if isinstance(body, dict) else None
+        clean_ok = status in (200, 201) and bool(clean_row)
+        if clean_ok:
+            _, rows = buyer.get(
+                "messages", f"id=eq.{clean_row['id']}&select=id,body")
+            clean_ok = bool(rows) and rows[0].get("body") == clean
+        leak = "رقمي 0912345678"
         l_status, l_body = buyer.insert("messages", {
             "conversation_id": conv["id"], "sender_id": buyer.uid,
             "body": leak})
@@ -748,7 +1180,7 @@ class Matrix:
         if third:
             t_status, _ = third.insert("messages", {
                 "conversation_id": conv["id"], "sender_id": third.uid,
-                "body": f"{RUN_TAG} طرف ثالث"})
+                "body": "طرف ثالث يحاول الكتابة"})
             if t_status in (200, 201):
                 denied = ("ok", "third party posted into conversation")
         return self.verdict(row, ("ok" if clean_ok else "tool",
@@ -772,9 +1204,59 @@ class Matrix:
         return self.verdict(row, ("ok", f"exact-location RPC before confirm: {status}, not exposed"))
 
     def api_08(self, row):  # seller confirms viewing -> location unlock
-        return "NOT TESTED", ("viewing confirm flow needs chat viewing "
-                              "state machine rows; guard half covered by "
-                              "API-07, unlock half NOT TESTED here")
+        chain = self._chain("money")
+        buyer, seller, admin = (self.client("buyer"),
+                                self.client("seller"),
+                                self.client("admin"))
+        if not chain or not buyer or not seller or not admin:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        deal_id = chain["deal"]["id"]
+        listing_id = chain["listing"]["id"]
+
+        def exact(client):
+            st, bd = client.rpc("fn_listing_exact_location",
+                                {"p_listing_id": listing_id})
+            rows = bd if isinstance(bd, list) else \
+                [bd] if isinstance(bd, dict) and bd else []
+            return st, rows[0] if rows else None
+
+        _, before = exact(buyer)
+        if before and (before.get("lat") or before.get("exact_lat")):
+            return "FAIL (app)", ("exact location exposed to buyer "
+                                  "BEFORE seller viewing confirmation")
+        denied_notes = []
+        for role, client in (("buyer", buyer), ("admin", admin)):
+            st, bd = client.rpc("fn_deal_confirm_viewing",
+                                {"p_deal_id": deal_id})
+            if st == 200:
+                return "FAIL (app)", (f"{role} confirmed viewing; "
+                                      "seller-only guard breached")
+            denied_notes.append(f"{role} confirm {st} {err_text(bd)[:80]}")
+        st, bd = seller.rpc("fn_deal_confirm_viewing",
+                            {"p_deal_id": deal_id})
+        if st != 200 or not bd:
+            return self.verdict(
+                row, ("rejected", f"seller confirm {st} {err_text(bd)}"),
+                ("rejected", "; ".join(denied_notes)))
+        _, drows = buyer.get(
+            "deals", f"id=eq.{deal_id}"
+            "&select=stage,viewing_confirmed_at,viewing_confirmed_by")
+        drow = drows[0] if isinstance(drows, list) and drows else {}
+        _, after = exact(buyer)
+        unlocked = bool(after) and after.get("lat") == 15.5007 \
+            and after.get("lng") == 32.5599
+        ok = bool(drow.get("viewing_confirmed_at")) \
+            and drow.get("viewing_confirmed_by") == seller.uid \
+            and unlocked
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"seller confirm {st}; confirmed_at/by read back="
+                  f"{bool(drow.get('viewing_confirmed_at'))}/"
+                  f"{drow.get('viewing_confirmed_by') == seller.uid}; "
+                  f"buyer exact location hidden before, "
+                  f"unlocked after={unlocked}"),
+            ("rejected", "; ".join(denied_notes)))
 
     def api_09(self, row):  # formal offer before viewing must be denied
         deal = self.seed_conversation_deal()
@@ -855,35 +1337,100 @@ class Matrix:
             f"deal_id=eq.{deal['id']}&select=id&order=created_at.asc&limit=1")
         return rows[0]["id"] if isinstance(rows, list) and rows else None
 
-    def api_11(self, row):  # deposit proof by seller (denied actor)
-        deal = self.seed_conversation_deal()
-        if not deal:
-            return "NOT TESTED", "seed deal missing"
-        txn_id = self._seed_txn_id(deal)
-        if not txn_id:
-            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_submit_proof needs p_txn_id/p_proof_path/p_sha/p_bank_reference"
-        return self._guard_only(
-            row, "seller",
-            lambda a: self._rpc_attempt(a, "fn_txn_submit_proof", {
-                "p_txn_id": txn_id,
-                "p_proof_path": f"{RUN_TAG}/proof.jpg",
-                "p_sha": RUN_TAG, "p_bank_reference": RUN_TAG}),
-            "seller submitting buyer deposit proof")
+    def api_11(self, row):  # buyer uploads deposit proof; seller denied
+        chain = self._money_chain()
+        buyer, seller = self.client("buyer"), self.client("seller")
+        if not chain or not buyer or not seller:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        txn_id = self.seed["money_txn"]
+        sha = hashlib.sha256(TINY_JPEG + RUN_TAG.encode()).hexdigest()
+        bank_ref = "QA" + RUN_TAG.replace("-", "")[-12:]
+        # Denied first, with well-formed args so the creator guard is
+        # what answers (not a format error).
+        d_st, d_bd = seller.rpc("fn_txn_submit_proof", {
+            "p_txn_id": txn_id,
+            "p_proof_path": f"{seller.uid}/{RUN_TAG}-seller.jpg",
+            "p_sha": sha, "p_bank_reference": bank_ref})
+        if d_st in (200, 204):
+            return "FAIL (app)", "seller submitted buyer deposit proof"
+        denied = ("rejected",
+                  f"seller proof {d_st} {err_text(d_bd)[:100]}")
+        path = f"{buyer.uid}/{RUN_TAG}-deposit.jpg"
+        up_st, up_bd = buyer.upload_storage("transaction-proofs", path,
+                                            TINY_JPEG)
+        if up_st not in (200, 201) \
+                and "duplicate" not in err_text(up_bd).lower() \
+                and "already exists" not in err_text(up_bd).lower():
+            return self.verdict(
+                row, ("tool", f"proof upload {up_st} {err_text(up_bd)}"),
+                denied)
+        st, bd = buyer.rpc("fn_txn_submit_proof", {
+            "p_txn_id": txn_id, "p_proof_path": path,
+            "p_sha": sha, "p_bank_reference": bank_ref})
+        txn = self._txn_row(buyer, txn_id) or {}
+        ok = st in (200, 204) and txn.get("status") == "proof_uploaded" \
+            and txn.get("proof_path") == path
+        if st not in (200, 204) and rejected(st, bd):
+            return self.verdict(
+                row, ("rejected", f"buyer proof {st} {err_text(bd)}"),
+                denied)
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"buyer proof {st}; txn status={txn.get('status')} "
+                  f"proof_path read back={txn.get('proof_path') == path} "
+                  "(pending verification, no self-approval)"),
+            denied)
 
-    def api_12(self, row):  # payment approval by buyer (denied)
-        deal = self.seed_conversation_deal()
-        if not deal:
-            return "NOT TESTED", "seed deal missing"
-        txn_id = self._seed_txn_id(deal)
-        if not txn_id:
-            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_verify_checklist needs p_txn_id/p_accept/checklist flags"
-        return self._guard_only(
-            row, "buyer",
-            lambda a: self._rpc_attempt(a, "fn_txn_verify_checklist", {
-                "p_txn_id": txn_id, "p_accept": True, "p_note": RUN_TAG,
+    def api_12(self, row):  # finance verifies payment; buyer denied
+        chain = self._money_chain()
+        buyer, finance = self.client("buyer"), self.client("finance")
+        if not chain or not buyer or not finance:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        txn_id = self.seed["money_txn"]
+        args = {"p_txn_id": txn_id, "p_accept": True,
+                "p_note": f"{RUN_TAG} تحقق اختبار",
                 "p_amount_matches": True, "p_reference_matches": True,
-                "p_account_matches": True}),
-            "buyer verifying own payment")
+                "p_account_matches": True}
+        d_st, d_bd = buyer.rpc("fn_txn_verify_checklist", args)
+        if d_st in (200, 204):
+            return "FAIL (app)", "buyer verified own payment"
+        denied = ("rejected",
+                  f"buyer verify {d_st} {err_text(d_bd)[:100]}")
+        txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") == "pending":
+            self._submit_proof_seed(txn_id)
+            txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") != "proof_uploaded":
+            return "NOT TESTED", (f"txn not proof_uploaded "
+                                  f"(status={txn.get('status')})")
+        st, bd = finance.rpc("fn_txn_verify_checklist", args)
+        if st not in (200, 204):
+            # Landed-but-unseen first attempt: read back before verdict.
+            landed = self._txn_row(finance, txn_id) or {}
+            if landed.get("status") != "verified":
+                kind = "rejected" if rejected(st, bd) else "tool"
+                return self.verdict(
+                    row, (kind, f"finance verify {st} {err_text(bd)}"),
+                    denied)
+        txn = self._txn_row(finance, txn_id) or {}
+        # Matrix effect: stage advances to deposit_paid on completion
+        # (buyer performs the stage step, as in the app).
+        deal_id = chain["deal"]["id"]
+        u_st, u_bd = buyer.update("deals", f"id=eq.{deal_id}",
+                                  {"stage": "deposit_paid"})
+        stage = self._deal_stage(buyer, deal_id)
+        ok = txn.get("status") == "verified" \
+            and txn.get("verified_by") == finance.uid \
+            and stage == "deposit_paid"
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"finance verify {st}; txn status={txn.get('status')} "
+                  f"verified_by=finance="
+                  f"{txn.get('verified_by') == finance.uid}; "
+                  f"stage->{stage} ({u_st} {err_text(u_bd)[:80]})"),
+            denied)
 
     def api_13(self, row):  # payout split creation before contract
         deal = self.seed_conversation_deal()
@@ -896,32 +1443,115 @@ class Matrix:
             "payout split before contract+witnesses")
 
     def api_14(self, row):  # final payout before contract+2 witnesses
-        deal = self.seed_conversation_deal()
-        if not deal:
-            return "NOT TESTED", "seed deal missing"
-        txn_id = self._seed_txn_id(deal)
-        if not txn_id:
-            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_release needs p_txn_id (dataService.ts:9206)"
-        return self._guard_only(
-            row, "admin",
-            lambda a: self._rpc_attempt(a, "fn_txn_release",
-                                        {"p_txn_id": txn_id,
-                                         "p_note": RUN_TAG}),
-            "payout release before contract+2 witnesses")
+        # Guard operation: a verified held deposit must NOT exit via
+        # fn_txn_release before contract signing + 2 distinct signed
+        # witnesses (held funds exit only via escrow disbursement,
+        # whose own guard is API-13). Allowed-state payout is not
+        # exercised here and the note says so.
+        chain = self._advance_txn_verified()
+        admin, finance = self.client("admin"), self.client("finance")
+        if not chain or not admin or not finance:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        txn_id = self.seed["money_txn"]
+        before = self._txn_row(finance, txn_id) or {}
+        if before.get("status") not in ("verified",
+                                        "approved_for_release"):
+            return "NOT TESTED", (f"txn not verified "
+                                  f"(status={before.get('status')})")
+        notes = []
+        for role, client in (("admin", admin), ("finance", finance)):
+            st, bd = client.rpc("fn_txn_release",
+                                {"p_txn_id": txn_id,
+                                 "p_note": f"{RUN_TAG} صرف مبكر"})
+            if st in (200, 204):
+                return "FAIL (app)", (f"{role} released held deposit "
+                                      "before contract+2 witnesses")
+            notes.append(f"{role} release {st} {err_text(bd)[:100]}")
+        after = self._txn_row(finance, txn_id) or {}
+        if after.get("status") != before.get("status"):
+            return "FAIL (app)", (f"txn status moved "
+                                  f"{before.get('status')}->"
+                                  f"{after.get('status')} on release "
+                                  "attempt before contract+witnesses")
+        return "PASS", ("guard rejected early payout: "
+                        + "; ".join(notes)
+                        + f"; txn still {after.get('status')} "
+                        "(allowed-state payout after contract+2 signed "
+                        "witnesses NOT TESTED here) "
+                        "[allowed_outcome=rejected "
+                        "denied_outcome=rejected]")
 
-    def api_15(self, row):  # forfeiture must never exist
-        deal = self.seed_conversation_deal()
-        if not deal:
-            return "NOT TESTED", "seed deal missing"
-        txn_id = self._seed_txn_id(deal)
-        if not txn_id:
-            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_mark_forfeited needs p_txn_id (dataService.ts:9216)"
-        return self._guard_only(
-            row, "admin",
-            lambda a: self._rpc_attempt(a, "fn_txn_mark_forfeited",
-                                        {"p_txn_id": txn_id,
-                                         "p_note": RUN_TAG}),
-            "deposit forfeiture (policy: full refund always)")
+    def api_15(self, row):  # full refund to buyer; forfeiture abolished
+        chain = self._advance_txn_verified()
+        seller, finance = self.client("seller"), self.client("finance")
+        admin = self.client("admin")
+        if not chain or not seller or not finance or not admin:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        txn_id = self.seed["money_txn"]
+        d_st, d_bd = seller.rpc("fn_txn_mark_forfeited",
+                                {"p_txn_id": txn_id,
+                                 "p_note": f"{RUN_TAG} مصادرة"})
+        if d_st in (200, 204):
+            return "FAIL (app)", "deposit forfeiture succeeded"
+        denied = ("rejected",
+                  f"seller forfeiture {d_st} {err_text(d_bd)[:100]}")
+        txn = self._txn_row(finance, txn_id) or {}
+        if txn.get("status") not in ("verified",
+                                     "approved_for_release"):
+            return "NOT TESTED", (f"txn not refundable "
+                                  f"(status={txn.get('status')})")
+        amount = txn.get("amount")
+        st, bd = finance.rpc("fn_txn_refund", {
+            "p_txn_id": txn_id,
+            "p_reason": f"{RUN_TAG} استرداد اختبار عدم إتمام"})
+        if st not in (200, 204):
+            landed = self._txn_row(finance, txn_id) or {}
+            if landed.get("status") not in ("refund_pending",
+                                            "refunded"):
+                kind = "rejected" if rejected(st, bd) else "tool"
+                return self.verdict(
+                    row, (kind, f"finance refund {st} {err_text(bd)}"),
+                    denied)
+        # SoD: refund requester cannot execute it (fn_guard_txn_sod),
+        # so finance requests and admin executes.
+        path = f"{admin.uid}/{RUN_TAG}-refund.jpg"
+        up_st, up_bd = admin.upload_storage("transaction-proofs",
+                                              path, TINY_JPEG)
+        if up_st not in (200, 201) \
+                and "duplicate" not in err_text(up_bd).lower() \
+                and "already exists" not in err_text(up_bd).lower():
+            return self.verdict(
+                row, ("tool", f"refund proof upload {up_st} "
+                              f"{err_text(up_bd)}"), denied)
+        st, bd = admin.rpc("fn_txn_mark_refunded",
+                             {"p_txn_id": txn_id, "p_proof_path": path})
+        if st not in (200, 204):
+            landed = self._txn_row(finance, txn_id) or {}
+            if landed.get("status") != "refunded":
+                kind = "rejected" if rejected(st, bd) else "tool"
+                return self.verdict(
+                    row, (kind, f"mark refunded {st} {err_text(bd)}"),
+                    denied)
+        txn = self._txn_row(finance, txn_id) or {}
+        _, rows = finance.get(
+            "financial_transactions",
+            f"deal_id=eq.{chain['deal']['id']}&kind=eq.refund"
+            "&direction=eq.out&select=id,amount,status")
+        counter = rows[0] if isinstance(rows, list) and rows else {}
+        ok = txn.get("status") == "refunded" \
+            and txn.get("refund_executed_by") == admin.uid \
+            and str(counter.get("amount")) == str(amount) \
+            and counter.get("status") == "released"
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"full refund executed: txn status="
+                  f"{txn.get('status')} amount={amount} "
+                  f"counter-out refund row amount="
+                  f"{counter.get('amount')} status="
+                  f"{counter.get('status')}; zero forfeiture"),
+            denied)
 
     def api_16(self, row):  # deal cancellation by one party alone
         deal = self.seed_conversation_deal()
@@ -946,8 +1576,53 @@ class Matrix:
                  "fee_percent": 1}),
             "lawyer assigning self to deal")
 
-    def api_18(self, row):  # accept assignment not assigned to you
-        return "NOT TESTED", "no pending assignment for a second lawyer in seed"
+    def api_18(self, row):  # assigned lawyer accepts; parties denied
+        chain = self._chain_assignment("lawyer", accept=False)
+        buyer, seller, lawyer = (self.client("buyer"),
+                                 self.client("seller"),
+                                 self.client("lawyer"))
+        if not chain or not buyer or not seller or not lawyer:
+            return "NOT TESTED", (f"lawyer chain seed failed: "
+                                  f"{self.seed.get('lawyer_error')}")
+        assignment = chain["assignment"]
+        if assignment.get("status") != "pending":
+            return "NOT TESTED", (f"assignment not pending "
+                                  f"(status={assignment.get('status')})")
+        denied_notes = []
+        for role, client in (("buyer", buyer), ("seller", seller)):
+            st, bd = client.update(
+                "lawyer_assignments", f"id=eq.{assignment['id']}",
+                {"status": "accepted"})
+            rows = bd if isinstance(bd, list) else []
+            if st == 200 and rows \
+                    and rows[0].get("status") == "accepted":
+                return "FAIL (app)", (f"{role} accepted the lawyer "
+                                      "assignment in the lawyer's place")
+            denied_notes.append(
+                f"{role} accept {st} rows={len(rows)}")
+        st, bd = lawyer.update(
+            "lawyer_assignments", f"id=eq.{assignment['id']}",
+            {"status": "accepted"})
+        rows = bd if isinstance(bd, list) else []
+        _, read = lawyer.get(
+            "lawyer_assignments",
+            f"id=eq.{assignment['id']}&select=id,status,responded_at")
+        read = read[0] if isinstance(read, list) and read else {}
+        ok = st in (200, 204) and bool(rows) \
+            and read.get("status") == "accepted" \
+            and bool(read.get("responded_at"))
+        if st not in (200, 204) and rejected(st, bd):
+            return self.verdict(
+                row, ("rejected", f"lawyer accept {st} {err_text(bd)}"),
+                ("rejected", "; ".join(denied_notes)))
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"assigned lawyer accept {st}; status="
+                  f"{read.get('status')} responded_at set="
+                  f"{bool(read.get('responded_at'))} "
+                  "(second-lawyer actor unavailable in tagged set; "
+                  "party actors denied)"),
+            ("rejected", "; ".join(denied_notes)))
 
     def api_19(self, row):  # verification by unassigned lawyer
         listing = self.seed_listing()
@@ -1001,27 +1676,160 @@ class Matrix:
                 "p_id_type": None}),
             "finance staff inviting witness")
 
-    def api_23(self, row):  # same witness twice / party as witness
-        deal = self.seed_conversation_deal()
+    def _seed_witness(self):
+        """Invited witness on the lawyer chain (buyer invites)."""
+        if self.seed.get("witness"):
+            return self.seed["witness"]
+        chain = self._chain_assignment("lawyer", accept=False)
         buyer = self.client("buyer")
-        if not deal or not buyer:
-            return "NOT TESTED", "seed deal missing"
-        _, witnesses = buyer.rpc("fn_deal_witnesses",
-                                 {"p_deal_id": deal["id"]})
-        witness_id = None
-        if isinstance(witnesses, list) and witnesses:
-            witness_id = witnesses[0].get("id") or \
-                witnesses[0].get("witness_id")
-        if not witness_id:
-            return "NOT TESTED", "no seeded witness; fn_witness_mark_present needs p_witness_id (dataService.ts:8922)"
-        return self._guard_only(
-            row, "buyer",
-            lambda a: self._rpc_attempt(a, "fn_witness_mark_present",
-                                        {"p_witness_id": witness_id}),
-            "deal party marking witness present")
+        if not chain or not buyer:
+            return None
+        st, bd = buyer.rpc("fn_invite_witness", {
+            "p_deal_id": chain["deal"]["id"],
+            "p_full_name": "شاهد اختبار موسوم",
+            "p_nationality": None,
+            "p_id_number": f"QA-WIT-{RUN_TAG}",
+            "p_id_type": "national"})
+        if (st != 200 or not isinstance(bd, dict)
+                or not bd.get("id")) \
+                and "witness_duplicate_identity" in err_text(bd):
+            _, witnesses = buyer.rpc(
+                "fn_deal_witnesses",
+                {"p_deal_id": chain["deal"]["id"]})
+            rows = witnesses if isinstance(witnesses, list) else []
+            mine = next((w for w in rows
+                         if w.get("fullName") == "شاهد اختبار موسوم"),
+                        None)
+            bd = {"id": mine["id"]} if mine else bd
+            st = 200 if mine else st
+        if st != 200 or not isinstance(bd, dict) or not bd.get("id"):
+            self.seed["witness_error"] = \
+                f"invite witness {st} {err_text(bd)}"
+            return None
+        self.seed["witness"] = {"id": bd["id"],
+                                "deal_id": chain["deal"]["id"]}
+        return self.seed["witness"]
 
-    def api_24(self, row):  # witness docs by third party
-        return "NOT TESTED", "no witness invite token in seed; storage policy NOT TESTED here"
+    def api_23(self, row):  # distinct witness; duplicate/party denied
+        witness = self._seed_witness()
+        buyer, admin = self.client("buyer"), self.client("admin")
+        if not witness or not buyer or not admin:
+            return "NOT TESTED", (f"witness seed failed: "
+                                  f"{self.seed.get('witness_error') or self.seed.get('lawyer_error')}")
+        deal_id, witness_id = witness["deal_id"], witness["id"]
+        # Same identity twice must be rejected.
+        d_st, d_bd = buyer.rpc("fn_invite_witness", {
+            "p_deal_id": deal_id, "p_full_name": "شاهد اختبار موسوم",
+            "p_nationality": None,
+            "p_id_number": f"QA-WIT-{RUN_TAG}",
+            "p_id_type": "passport"})
+        if d_st in (200, 204):
+            return "FAIL (app)", ("same witness identity invited "
+                                  "twice on one deal")
+        # A deal party must not mark the witness present.
+        p_st, p_bd = buyer.rpc("fn_witness_mark_present",
+                               {"p_witness_id": witness_id})
+        if p_st in (200, 204):
+            return "FAIL (app)", "deal party marked witness present"
+        denied = ("rejected",
+                  f"duplicate invite {d_st} {err_text(d_bd)[:80]}; "
+                  f"party mark-present {p_st} {err_text(p_bd)[:80]}")
+        # A second, distinct witness is allowed.
+        s_st, s_bd = buyer.rpc("fn_invite_witness", {
+            "p_deal_id": deal_id, "p_full_name": "شاهد ثان موسوم",
+            "p_nationality": None,
+            "p_id_number": f"QA-WIT2-{RUN_TAG}",
+            "p_id_type": "national"})
+        second_ok = s_st == 200 and isinstance(s_bd, dict) \
+            and bool(s_bd.get("id")) and s_bd["id"] != witness_id
+        # Meetings staff (admin holds every service) marks present.
+        st, bd = admin.rpc("fn_witness_mark_present",
+                           {"p_witness_id": witness_id})
+        _, witnesses = buyer.rpc("fn_deal_witnesses",
+                                 {"p_deal_id": deal_id})
+        rows = witnesses if isinstance(witnesses, list) else []
+        mine = next((w for w in rows if w.get("id") == witness_id),
+                    {})
+        ok = (second_ok
+              or len({w.get("id") for w in rows}) >= 2) and st in (200, 204) \
+            and mine.get("presentAtMeeting") is True \
+            and len({w.get("id") for w in rows}) >= 2
+        if st not in (200, 204) and rejected(st, bd):
+            return self.verdict(
+                row, ("rejected",
+                      f"admin mark-present {st} {err_text(bd)}"),
+                denied)
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"two distinct invited witnesses="
+                  f"{len({w.get('id') for w in rows})}; admin "
+                  f"mark-present {st}; presentAtMeeting read back="
+                  f"{mine.get('presentAtMeeting')} (token signing "
+                  "needs the server-issued HMAC proof flow and is "
+                  "NOT exercised here)"),
+            denied)
+
+    def api_24(self, row):  # witness ID docs: party uploads, third denied
+        witness = self._seed_witness()
+        buyer, renter = self.client("buyer"), self.client("renter")
+        if not witness or not buyer or not renter:
+            return "NOT TESTED", (f"witness seed failed: "
+                                  f"{self.seed.get('witness_error') or self.seed.get('lawyer_error')}")
+        deal_id, witness_id = witness["deal_id"], witness["id"]
+        front = f"witness/{deal_id}/{witness_id}/invite_front.jpg"
+        back = f"witness/{deal_id}/{witness_id}/invite_back.jpg"
+        # Third party: upload and record must both be refused, and
+        # the private bucket must not serve the object anonymously.
+        t_st, t_bd = renter.upload_storage("witness-docs", front,
+                                           TINY_JPEG)
+        if t_st in (200, 201):
+            return "FAIL (app)", ("third party uploaded witness "
+                                  "identity document")
+        r_st, r_bd = renter.rpc("fn_witness_record_invite_docs", {
+            "p_witness_id": witness_id, "p_front_path": front,
+            "p_back_path": back})
+        if r_st in (200, 204):
+            return "FAIL (app)", ("third party recorded witness "
+                                  "identity documents")
+        denied = ("rejected",
+                  f"third-party upload {t_st} {err_text(t_bd)[:80]}; "
+                  f"third-party record {r_st} {err_text(r_bd)[:80]}")
+        for path in (front, back):
+            up_st, up_bd = buyer.upload_storage("witness-docs", path,
+                                                TINY_JPEG)
+            if up_st not in (200, 201) \
+                    and "duplicate" not in err_text(up_bd).lower() \
+                    and "already exists" not in err_text(up_bd).lower():
+                return self.verdict(
+                    row, ("tool", f"party upload {path.rsplit('/', 1)[-1]} "
+                                  f"{up_st} {err_text(up_bd)}"),
+                    denied)
+        guest = Client("buyer")  # unauthenticated, no token
+        g_st, _ = guest.download_storage("witness-docs", front)
+        if g_st == 200:
+            return "FAIL (app)", ("witness identity document served "
+                                  "without authentication (public URL)")
+        st, bd = buyer.rpc("fn_witness_record_invite_docs", {
+            "p_witness_id": witness_id, "p_front_path": front,
+            "p_back_path": back})
+        if st not in (200, 204):
+            kind = "rejected" if rejected(st, bd) else "tool"
+            return self.verdict(
+                row, (kind, f"record invite docs {st} {err_text(bd)}"),
+                denied)
+        _, witnesses = buyer.rpc("fn_deal_witnesses",
+                                 {"p_deal_id": deal_id})
+        rows = witnesses if isinstance(witnesses, list) else []
+        mine = next((w for w in rows if w.get("id") == witness_id),
+                    {})
+        ok = mine.get("idPhotoFrontPath") == front \
+            and mine.get("idPhotoBackPath") == back
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"party uploaded+recorded both ID sides {st}; "
+                  f"paths read back={ok}; anonymous download "
+                  f"{g_st} (private bucket, no public link)"),
+            denied)
 
     def api_25(self, row):  # meeting link by buyer (denied)
         deal = self.seed_conversation_deal()
@@ -1044,54 +1852,218 @@ class Matrix:
                                         {"p_deal_id": deal["id"]}),
             "seller confirming meeting attendance")
 
-    def api_27(self, row):  # premium request own account
-        seller = self.client("seller")
-        if not seller:
-            return "NOT TESTED", "seller login failed"
-        # Real columns: requester_id/plan_id/status (no user_id/plan/note).
-        # plan_id "pro": app type planId: "pro"|"office"|"lawyer"
-        # (src/lib/types.ts:643; requestPremium dataService.ts:8212,8228).
-        status, body = seller.insert("premium_requests", {
-            "requester_id": seller.uid, "plan_id": "pro",
-            "status": "pending"})
-        if status in (200, 201) and body:
-            rid = (body[0] if isinstance(body, list) else body)["id"]
-            self.seed["premium_request"] = rid
-            _, rows = seller.get("premium_requests", f"id=eq.{rid}&select=id,status")
-            return self.verdict(row, ("ok" if rows else "tool",
-                                      "premium request pending read back"))
-        if rejected(status, body):
-            return self.verdict(row, ("rejected", f"{status} {err_text(body)}"))
-        return fail_kind(err_text(body)), f"insert {status} {err_text(body)}"
+    def _premium_request(self):
+        """Pending lawyer-plan request by the approved tagged lawyer.
 
-    def api_28(self, row):  # approve own premium (denied)
-        rid = self.seed.get("premium_request")
+        Guard (fn_guard_premium_request_insert): plan 'lawyer' needs
+        an approved lawyer (profiles.is_lawyer) with office_id NULL;
+        every other plan needs an office the requester owns. The
+        qa-one-day #12 attempt (seller + plan 'pro' + no office) was
+        rightly refused office_not_owned.
+        """
+        if self.seed.get("premium_request"):
+            return self.seed["premium_request"]
+        lawyer = self.client("lawyer")
+        if not lawyer:
+            return None
+        status, body = lawyer.insert("premium_requests", {
+            "requester_id": lawyer.uid, "plan_id": "lawyer",
+            "office_id": None, "status": "pending",
+            "requested_duration_days": 30})
+        row = body[0] if isinstance(body, list) and body else \
+            body if isinstance(body, dict) else None
+        if (status not in (200, 201) or not row) \
+                and "premium_requests_lawyer_one_open" in err_text(body):
+            # Landed-but-unseen insert (or an earlier orphan): one
+            # pending lawyer request is the cap; reuse it.
+            _, rows = lawyer.get(
+                "premium_requests",
+                f"requester_id=eq.{lawyer.uid}&plan_id=eq.lawyer"
+                "&status=eq.pending&select=id&limit=1")
+            row = rows[0] if isinstance(rows, list) and rows else None
+            status = 200 if row else status
+        if status not in (200, 201) or not row:
+            self.seed["premium_error"] = \
+                f"{status} {err_text(body)}"
+            return None
+        self.seed["premium_request"] = row["id"]
+        return row["id"]
+
+    def api_27(self, row):  # premium request own account (lawyer plan)
+        lawyer = self.client("lawyer")
+        if not lawyer:
+            return "NOT TESTED", "lawyer login failed"
+        rid = self._premium_request()
         if not rid:
-            return "NOT TESTED", "no premium request from API-27"
-        return self._guard_only(
-            row, "seller",
-            lambda a: self._update_attempt(a, "premium_requests", rid,
-                                           {"status": "approved"}),
-            "seller approving own premium request")
+            return "FAIL (backend)", (f"approved lawyer premium "
+                                      f"request refused: "
+                                      f"{self.seed.get('premium_error')}")
+        read = {}
+        for _ in range(3):
+            _, rows = lawyer.get(
+                "premium_requests",
+                f"id=eq.{rid}"
+                "&select=id,requester_id,plan_id,office_id,status")
+            if isinstance(rows, list) and rows:
+                read = rows[0]
+                break
+            time.sleep(2)
+        ok = read.get("requester_id") == lawyer.uid \
+            and read.get("plan_id") == "lawyer" \
+            and read.get("office_id") is None \
+            and read.get("status") == "pending"
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"lawyer-plan request pending read back={ok} "
+                  "(approved lawyer, office_id null)"))
 
-    def api_29(self, row):  # approve own office registration (denied)
-        office = self.client("office")
-        if not office:
-            return "NOT TESTED", "office login failed"
-        # office_registrations.id is the registration id, not the user id
-        # (insert carries owner_id/office_id, dataService.ts:7759);
-        # updating id=uid matched 0 rows and proved nothing.
-        _, rows = office.get(
+    def _premium_decide(self):
+        """Admin-approve the seeded request once; snapshot the
+        requester's notifications first so API-37 can diff them."""
+        if self.seed.get("premium_decided"):
+            return True
+        rid = self._premium_request()
+        lawyer, admin = self.client("lawyer"), self.client("admin")
+        if not rid or not lawyer or not admin:
+            return False
+        _, prof = lawyer.get(
+            "profiles", f"id=eq.{lawyer.uid}"
+            "&select=is_premium,premium_until,premium_plan")
+        self.seed["premium_before"] = \
+            prof[0] if isinstance(prof, list) and prof else {}
+        _, notes = lawyer.get(
+            "app_notifications",
+            f"user_id=eq.{lawyer.uid}&select=id&limit=200")
+        self.seed["premium_notes_before"] = {
+            n["id"] for n in notes if isinstance(notes, list)}
+        # Requester approving own request must be refused first.
+        d_st, d_bd = lawyer.update(
+            "premium_requests", f"id=eq.{rid}",
+            {"status": "approved", "duration_days": 1})
+        d_rows = d_bd if isinstance(d_bd, list) else []
+        self.seed["premium_self_approve"] = (
+            d_st, bool(d_rows and d_rows[0].get("status") == "approved"),
+            err_text(d_bd)[:100])
+        if self.seed["premium_self_approve"][1]:
+            return True  # API-28 reports the breach
+        st, bd = admin.update(
+            "premium_requests", f"id=eq.{rid}",
+            {"status": "approved", "duration_days": 1})
+        rows = bd if isinstance(bd, list) else []
+        self.seed["premium_admin_approve"] = (
+            st, bool(rows and rows[0].get("status") == "approved"),
+            err_text(bd)[:100])
+        self.seed["premium_decided"] = True
+        return True
+
+    def api_28(self, row):  # admin approves premium; requester denied
+        lawyer = self.client("lawyer")
+        if not lawyer or not self._premium_decide():
+            return "NOT TESTED", (f"premium seed failed: "
+                                  f"{self.seed.get('premium_error')}")
+        d_st, d_ok, d_err = self.seed["premium_self_approve"]
+        if d_ok:
+            return "FAIL (app)", "requester approved own premium request"
+        denied = ("rejected",
+                  f"requester self-approve {d_st} {d_err}")
+        st, approved, err = self.seed.get(
+            "premium_admin_approve", (0, False, "not attempted"))
+        if not approved:
+            return self.verdict(
+                row, ("rejected", f"admin approve {st} {err}"), denied)
+        rid = self.seed["premium_request"]
+        _, rows = lawyer.get(
+            "premium_requests",
+            f"id=eq.{rid}&select=status,decided_by,decided_at,"
+            "duration_days")
+        read = rows[0] if isinstance(rows, list) and rows else {}
+        _, prof = lawyer.get(
+            "profiles", f"id=eq.{lawyer.uid}"
+            "&select=is_premium,premium_until,premium_plan")
+        prof = prof[0] if isinstance(prof, list) and prof else {}
+        before_until = (self.seed.get("premium_before") or {}).get(
+            "premium_until")
+        until = prof.get("premium_until") or ""
+        renewed = bool(until) and (not before_until
+                                   or until >= before_until)
+        ok = read.get("status") == "approved" \
+            and bool(read.get("decided_by")) \
+            and prof.get("is_premium") is True \
+            and prof.get("premium_plan") == "lawyer" and renewed
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"admin approve {st}; request status="
+                  f"{read.get('status')} decided_by set="
+                  f"{bool(read.get('decided_by'))}; profile "
+                  f"is_premium={prof.get('is_premium')} plan="
+                  f"{prof.get('premium_plan')} premium_until "
+                  f"{before_until} -> {until} (renewed, not shrunk; "
+                  "1-day tagged staging grant)"),
+            denied)
+
+    def api_29(self, row):  # admin approves office registration
+        office, admin = self.client("office"), self.client("admin")
+        if not office or not admin:
+            return "NOT TESTED", "office/admin login failed"
+        # Fresh tagged office per run: office_registrations has
+        # UNIQUE(office_id), so reusing the seeded office could not
+        # produce a second pending registration after an approval.
+        st, bd = office.insert("offices", {
+            "owner_id": office.uid,
+            "name": f"{RUN_TAG} مكتب تسجيل اختبار",
+            "description": "مكتب موسوم لاختبار اعتماد التسجيل",
+            "address": "QATEST", "city": "Khartoum"})
+        orow = bd[0] if isinstance(bd, list) and bd else \
+            bd if isinstance(bd, dict) else None
+        if st not in (200, 201) or not orow:
+            return "NOT TESTED", f"office seed {st} {err_text(bd)}"
+        st, bd = office.insert("office_registrations", {
+            "owner_id": office.uid, "office_id": orow["id"],
+            "business_name": f"{RUN_TAG} مكتب تسجيل اختبار",
+            "commercial_reg_no": f"QA-{RUN_TAG}",
+            "documents": [], "status": "pending"})
+        reg = bd[0] if isinstance(bd, list) and bd else \
+            bd if isinstance(bd, dict) else None
+        if (st not in (200, 201) or not reg) \
+                and "duplicate" in err_text(bd).lower():
+            _, rows = office.get(
+                "office_registrations",
+                f"office_id=eq.{orow['id']}&select=id,status&limit=1")
+            reg = rows[0] if isinstance(rows, list) and rows else None
+            st = 200 if reg else st
+        if st not in (200, 201) or not reg:
+            return "NOT TESTED", (f"registration seed {st} "
+                                  f"{err_text(bd)}")
+        d_st, d_bd = office.update(
+            "office_registrations", f"id=eq.{reg['id']}",
+            {"status": "approved"})
+        d_rows = d_bd if isinstance(d_bd, list) else []
+        if d_st == 200 and d_rows \
+                and d_rows[0].get("status") == "approved":
+            return "FAIL (app)", "office approved own registration"
+        denied = ("rejected",
+                  f"owner self-approve {d_st} {err_text(d_bd)[:100]}")
+        st, bd = admin.update(
+            "office_registrations", f"id=eq.{reg['id']}",
+            {"status": "approved"})
+        rows = bd if isinstance(bd, list) else []
+        _, read = office.get(
             "office_registrations",
-            f"owner_id=eq.{office.uid}&select=id,status&limit=1")
-        if not rows:
-            return "NOT TESTED", "no office_registrations row owned by tagged office account"
-        return self._guard_only(
-            row, "office",
-            lambda a: self._update_attempt(a, "office_registrations",
-                                           rows[0]["id"],
-                                           {"status": "approved"}),
-            "office approving own registration")
+            f"id=eq.{reg['id']}&select=status,decided_by,decided_at")
+        read = read[0] if isinstance(read, list) and read else {}
+        ok = st == 200 and bool(rows) \
+            and read.get("status") == "approved" \
+            and bool(read.get("decided_by"))
+        if st != 200 and rejected(st, bd):
+            return self.verdict(
+                row, ("rejected", f"admin approve {st} {err_text(bd)}"),
+                denied)
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"pending registration seeded; admin approve {st}; "
+                  f"status={read.get('status')} decided_by set="
+                  f"{bool(read.get('decided_by'))}"),
+            denied)
 
     def api_30(self, row):  # moderate user by support (limited staff)
         buyer = self.client("buyer")
@@ -1116,8 +2088,64 @@ class Matrix:
             "seller setting trust score")
         return denied
 
-    def api_32(self, row):  # support reply by other user
-        return "NOT TESTED", "no tagged support ticket in seed"
+    def api_32(self, row):  # support/admin reply; other user denied
+        buyer, renter = self.client("buyer"), self.client("renter")
+        support, admin = self.client("support"), self.client("admin")
+        if not buyer or not renter or not support or not admin:
+            return "NOT TESTED", "actors missing"
+        st, bd = buyer.rpc("fn_create_support_ticket", {
+            "p_subject": f"{RUN_TAG} تذكرة دعم اختبار",
+            "p_body": "تذكرة موسومة لاختبار رد الدعم",
+            "p_category": "general"})
+        ticket_id = bd.get("id") if isinstance(bd, dict) else None
+        if st != 200 or not ticket_id:
+            return "NOT TESTED", (f"ticket seed {st} {err_text(bd)}")
+        # Another user must not reply (or even learn it exists).
+        d_st, d_bd = renter.rpc("fn_reply_support_ticket", {
+            "p_ticket_id": ticket_id, "p_body": "رد غريب"})
+        if d_st == 200:
+            return "FAIL (app)", "other user replied to support ticket"
+        denied = ("rejected",
+                  f"other-user reply {d_st} {err_text(d_bd)[:100]}")
+        # Matrix allows support/admin. Try support first, then admin,
+        # and report each honestly.
+        s_st, s_bd = support.rpc("fn_reply_support_ticket", {
+            "p_ticket_id": ticket_id,
+            "p_body": f"{RUN_TAG} رد موظف الدعم"})
+        support_ok = s_st == 200
+        a_st, a_bd = (None, None)
+        if not support_ok:
+            a_st, a_bd = admin.rpc("fn_reply_support_ticket", {
+                "p_ticket_id": ticket_id,
+                "p_body": f"{RUN_TAG} رد الإدارة"})
+        admin_ok = a_st == 200
+        _, thread = buyer.rpc("fn_support_ticket_thread",
+                              {"p_ticket_id": ticket_id})
+        ticket = (thread or {}).get("ticket") or {} \
+            if isinstance(thread, dict) else {}
+        replies = (thread or {}).get("replies") or [] \
+            if isinstance(thread, dict) else []
+        # Cleanup: owner closes the tagged ticket.
+        buyer.rpc("fn_close_support_ticket",
+                  {"p_ticket_id": ticket_id})
+        note = (f"ticket seeded; support reply {s_st} "
+                f"{err_text(s_bd)[:100] if not support_ok else 'ok'}; "
+                f"admin reply {a_st}; thread status="
+                f"{ticket.get('status')} replies={len(replies)}; "
+                "ticket closed after read-back")
+        if support_ok and ticket.get("status") == "answered" \
+                and replies:
+            return self.verdict(row, ("ok", note), denied)
+        if admin_ok and replies:
+            # Admin path works, support-staff path does not: the
+            # matrix names support as an allowed actor.
+            return "FAIL (backend)", (
+                f"allowed: {note} | denied: {denied[1]} — support "
+                "staff cannot reply (fn_reply_support_ticket admits "
+                "ticket owner or admin only) "
+                "[allowed_outcome=rejected denied_outcome=rejected]")
+        return self.verdict(
+            row, ("rejected", note), denied)
 
     def api_33(self, row):  # staff grant by finance (denied)
         buyer = self.client("buyer")
@@ -1157,21 +2185,116 @@ class Matrix:
                 {"featured_until": "2099-01-01T00:00:00Z"}),
             "plain seller featuring own listing without premium")
 
-    def api_36(self, row):  # review before deal completion
-        return "NOT TESTED", "no completed tagged deal in seed; review guard NOT TESTED"
+    def api_36(self, row):  # review after deposit_paid; early/third denied
+        chain = self._advance_txn_verified()
+        buyer, renter, lawyer = (self.client("buyer"),
+                                 self.client("renter"),
+                                 self.client("lawyer"))
+        if not chain or not buyer or not renter or not lawyer:
+            return "NOT TESTED", (f"money chain seed failed: "
+                                  f"{self.seed.get('money_error')}")
+        deal_id = chain["deal"]["id"]
+        stage = self._deal_stage(buyer, deal_id)
+        if stage not in ("deposit_paid", "contract_generated"):
+            return "NOT TESTED", (f"deal stage={stage}; review needs "
+                                  "deposit_paid")
+        # Before completion: main seed deal is still browsing.
+        denied_notes = []
+        main_deal = self.seed_conversation_deal()
+        if main_deal:
+            e_st, e_bd = buyer.insert("lawyer_reviews", {
+                "lawyer_id": lawyer.uid, "deal_id": main_deal["id"],
+                "reviewer_id": buyer.uid, "rating": 5,
+                "comment": f"{RUN_TAG} تقييم مبكر"})
+            if e_st in (200, 201) and e_bd:
+                return "FAIL (app)", ("review accepted before deal "
+                                      "reached deposit_paid")
+            denied_notes.append(
+                f"early review {e_st} {err_text(e_bd)[:80]}")
+        # Third party on the completed-enough deal.
+        t_st, t_bd = renter.insert("lawyer_reviews", {
+            "lawyer_id": lawyer.uid, "deal_id": deal_id,
+            "reviewer_id": renter.uid, "rating": 5,
+            "comment": f"{RUN_TAG} تقييم طرف ثالث"})
+        if t_st in (200, 201) and t_bd:
+            return "FAIL (app)", "third party reviewed the deal lawyer"
+        denied_notes.append(
+            f"third-party review {t_st} {err_text(t_bd)[:80]}")
+        denied = ("rejected", "; ".join(denied_notes))
+        st, bd = buyer.insert("lawyer_reviews", {
+            "lawyer_id": lawyer.uid, "deal_id": deal_id,
+            "reviewer_id": buyer.uid, "rating": 5,
+            "comment": f"{RUN_TAG} تقييم بعد العربون"})
+        rowdata = bd[0] if isinstance(bd, list) and bd else \
+            bd if isinstance(bd, dict) else None
+        if (st not in (200, 201) or not rowdata) \
+                and "duplicate" in err_text(bd).lower():
+            _, rows = buyer.get(
+                "lawyer_reviews",
+                f"deal_id=eq.{deal_id}&reviewer_id=eq.{buyer.uid}"
+                "&select=id&limit=1")
+            rowdata = rows[0] if isinstance(rows, list) and rows \
+                else None
+            st = 200 if rowdata else st
+        if st not in (200, 201) or not rowdata:
+            kind = "rejected" if rejected(st, bd) else "tool"
+            return self.verdict(
+                row, (kind, f"party review {st} {err_text(bd)}"),
+                denied)
+        _, rows = buyer.get(
+            "lawyer_reviews",
+            f"id=eq.{rowdata['id']}&select=id,rating,reviewer_id")
+        read = rows[0] if isinstance(rows, list) and rows else {}
+        # One review per party/lawyer/deal: a second must be refused.
+        d2_st, d2_bd = buyer.insert("lawyer_reviews", {
+            "lawyer_id": lawyer.uid, "deal_id": deal_id,
+            "reviewer_id": buyer.uid, "rating": 4,
+            "comment": f"{RUN_TAG} تقييم مكرر"})
+        duplicate_blocked = not (d2_st in (200, 201) and d2_bd)
+        ok = read.get("rating") == 5 \
+            and read.get("reviewer_id") == buyer.uid \
+            and duplicate_blocked
+        if not duplicate_blocked:
+            return "FAIL (app)", "second review by same party accepted"
+        return self.verdict(
+            row, ("ok" if ok else "tool",
+                  f"party review at stage={stage} read back "
+                  f"rating={read.get('rating')}; duplicate review "
+                  f"refused {d2_st}"),
+            denied)
 
-    def api_37(self, row):  # premium decision notification (known gap)
-        rid = self.seed.get("premium_request")
-        seller = self.client("seller")
-        if not rid or not seller:
-            return "NOT TESTED", "no premium request from API-27"
-        _, rows = seller.get(
+    def api_37(self, row):  # premium decision notification to requester
+        lawyer = self.client("lawyer")
+        if not lawyer or not self._premium_decide():
+            return "NOT TESTED", (f"premium seed failed: "
+                                  f"{self.seed.get('premium_error')}")
+        if not self.seed.get("premium_admin_approve", (0, False))[1]:
+            return "NOT TESTED", "premium decision was not taken"
+        _, notes = lawyer.get(
             "app_notifications",
-            f"user_id=eq.{seller.uid}&select=id,type,created_at"
-            "&order=created_at.desc&limit=5")
-        return "NOT TESTED", ("decision not taken in this run; notification "
-                              f"rows visible={len(rows) if isinstance(rows, list) else 'n/a'}; "
-                              "known server gap remains NOT TESTED")
+            f"user_id=eq.{lawyer.uid}"
+            "&select=id,type,title,created_at"
+            "&order=created_at.desc&limit=200")
+        notes = notes if isinstance(notes, list) else []
+        before = self.seed.get("premium_notes_before") or set()
+        fresh = [n for n in notes if n.get("id") not in before]
+        decision_notes = [
+            n for n in fresh
+            if "premium" in str(n.get("type", "")).lower()
+            or "اشتراك" in str(n.get("title", ""))
+            or "بريميوم" in str(n.get("title", ""))]
+        if decision_notes:
+            return "PASS", (
+                f"requester notified of premium decision: "
+                f"{len(decision_notes)} new notification(s), "
+                f"title={decision_notes[0].get('title')!r} "
+                "[allowed_outcome=ok denied_outcome=na]")
+        return "FAIL (app)", (
+            "premium request approved by admin but NO decision "
+            f"notification reached the requester (new notifications "
+            f"since decision={len(fresh)}, none about the premium "
+            "decision) — known server gap confirmed "
+            "[allowed_outcome=rejected denied_outcome=na]")
 
 
 
@@ -1423,12 +2546,28 @@ def main():
         return code
     rows = list(csv.DictReader(open(MATRIX, encoding="utf-8")))
     assert len(rows) == 37, f"matrix rows={len(rows)}"
+    # Rerun filter (Ahmed: confirmed PASS is never repeated). When
+    # qa/api-rerun.txt exists (or QA_API_ONLY is set), only the
+    # listed undecided operations run; delete the file to return to
+    # the full 37.
+    only = [x.strip() for x in
+            os.environ.get("QA_API_ONLY", "").split(",") if x.strip()]
+    rerun_file = Path(__file__).parent / "api-rerun.txt"
+    if not only and rerun_file.exists():
+        only = [line.split("#")[0].strip() for line in
+                rerun_file.read_text(encoding="utf-8").splitlines()]
+        only = [x for x in only if x]
+    if only:
+        rows = [r for r in rows if r["id"] in only]
+        print(f"api-matrix rerun filter: {[r['id'] for r in rows]}")
     ok, reason = staging_ok()
     matrix = Matrix(rows)
+    matrix.rerun_only = bool(only)
     if not ok:
         for row in rows:
             matrix.record(row, "NOT TESTED", f"staging guard: {reason}")
-        print(f"api-matrix guard: 37/37 NOT TESTED ({reason})")
+        print(f"api-matrix guard: {len(rows)}/{len(rows)} "
+              f"NOT TESTED ({reason})")
         return 0
     matrix.run()
     counts = {s: sum(r["status"] == s for r in matrix.results)

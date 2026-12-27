@@ -395,6 +395,86 @@ if [ "$SEED_OK" != 1 ]; then
   maestro_half_failed "$SEED_REASON"
 fi
 
+# ---- APK freshness (qa-one-day #12 root cause) --------------------
+# The workflow APK cache key hashes package-lock/package.json/
+# app.json/assets only — NOT app/** or src/** — while the release
+# APK bundles the JS. After guest browsing merged (app/src only),
+# #12 restored a pre-guest APK in 4 minutes and the guest flow hit
+# sign-in instead of home. Never press buttons on a stale build:
+# the JS bundle inside the APK must contain every marker in
+# qa/apk-freshness-markers.txt (strings that exist only in current
+# app code; update that file in the same push as any app change).
+# Missing marker = rebuild the release APK here from this checkout,
+# then re-check. A fresh build that still lacks a marker (Hermes
+# string encoding) proceeds with a warning: it is fresh by
+# construction. The workflow cache key itself still needs app/src
+# added via the browser; this gate makes a stale cache harmless.
+apk_fresh() {
+  python3 - <<'PY'
+import sys, zipfile
+markers = [ln.strip() for ln in
+           open("qa/apk-freshness-markers.txt", encoding="utf-8")
+           if ln.strip() and not ln.startswith("#")]
+try:
+    z = zipfile.ZipFile("aqari-emulator.apk")
+    names = [n for n in z.namelist()
+             if n.endswith("index.android.bundle")]
+    if not names:
+        print("APK_FRESHNESS: no JS bundle in APK"); sys.exit(1)
+    bundle = z.read(names[0])
+except Exception as e:
+    print(f"APK_FRESHNESS: cannot read APK: {e}"); sys.exit(1)
+missing = [m for m in markers
+           if m.encode() not in bundle
+           and m.encode("utf-16-le") not in bundle]
+if missing:
+    print(f"APK_FRESHNESS: STALE, bundle missing markers {missing}")
+    sys.exit(1)
+print(f"APK_FRESHNESS: fresh, {len(markers)} marker(s) in bundle")
+PY
+}
+# Source hash of the app code in this checkout, logged for the
+# report so the tested source is provable, not declared.
+python3 - <<'PY' > "$OUT/apk-source-hash.txt" || true
+import hashlib, pathlib
+h = hashlib.sha256()
+for root in ("app", "src"):
+    for p in sorted(pathlib.Path(root).rglob("*")):
+        if p.is_file():
+            h.update(str(p).encode()); h.update(p.read_bytes())
+print(h.hexdigest())
+PY
+echo "APK source hash (app+src in checkout): $(cat "$OUT/apk-source-hash.txt" 2>/dev/null)"
+if ! apk_fresh; then
+  echo "APK_FRESHNESS: rebuilding release APK from this checkout (stale cache refused)"
+  [ -d node_modules ] || npm install --no-audit --no-fund --prefer-offline
+  npx expo prebuild --platform android --non-interactive
+  ( cd android && chmod +x gradlew && \
+    EXPO_PUBLIC_SUPABASE_URL="$QA_SUPABASE_URL" \
+    EXPO_PUBLIC_SUPABASE_ANON_KEY="$QA_SUPABASE_ANON_KEY" \
+    EXPO_PUBLIC_ALLOW_MOCK_DATA="false" \
+    ./gradlew assembleRelease --no-daemon -x lint \
+      -PreactNativeArchitectures=x86_64 \
+      "-Dorg.gradle.workers.max=4" -Dorg.gradle.parallel=true \
+      -Pandroid.cmake.sharedLibsParallelism=2 --max-workers=4 ) \
+    > "$OUT/apk-rebuild.log" 2>&1
+  rebuild_rc=$?
+  fresh_apk="$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)"
+  if [ "$rebuild_rc" -ne 0 ] || [ -z "$fresh_apk" ]; then
+    tail -30 "$OUT/apk-rebuild.log" || true
+    maestro_half_failed "APK freshness: cached APK stale (guest markers missing) and rebuild failed rc=$rebuild_rc; refusing to press buttons on a stale build; API half still runs"
+  fi
+  cp "$fresh_apk" aqari-emulator.apk
+  if apk_fresh; then
+    check build-type PASS "APK rebuilt from this checkout; guest markers present in JS bundle"
+  else
+    echo "APK_FRESHNESS: WARNING rebuilt APK still lacks a marker (encoding?); proceeding, build is fresh by construction"
+    check build-type PASS "APK rebuilt from this checkout (marker re-check inconclusive, see log)"
+  fi
+else
+  check build-type PASS "cached APK JS bundle contains current-code markers (freshness gate)"
+fi
+
 # ---- emulator setup (needed for gate d/e, before any full flow) -----
 adb wait-for-device
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -772,7 +852,12 @@ if [ "$RERUN" = 1 ]; then
   # Each undecided flow alone: run_group clears app data and signs in
   # the flow's role fresh, so no session/screen leaks between flows
   # (02/03 failed in #10 only because 01's session persisted).
-  while IFS= read -r flow || [ -n "$flow" ]; do
+  # qa-one-day #12 root cause: the loop read the flow list from
+  # stdin, and a child inside run_group (adb/maestro/qa_lib)
+  # consumed the rest of stdin, so the loop ended after the first
+  # flow (smoke-guest) and 02-25 never ran, silently. Read the
+  # list on fd 3 and give every flow /dev/null as stdin.
+  while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
     case "$flow" in
       smoke-guest|02-auth-signup-otp|03-auth-password) role=guest;;
@@ -782,8 +867,25 @@ if [ "$RERUN" = 1 ]; then
       18-*|19-*|20-*|21-*|22-*|23-*|24-*|25-*) role=admin;;
       *) echo "RERUN: unknown flow $flow skipped"; continue;;
     esac
-    run_group "$role" "$flow"
-  done < "$RERUN_FILE"
+    run_group "$role" "$flow" </dev/null
+  done 3< "$RERUN_FILE"
+  # Completeness gate: every listed flow must have a result row.
+  # A missing row is recorded NOT TESTED with reason, never dropped
+  # silently (Ahmed: complete test decides every flow on its own).
+  for flow in $FLOW_LIST; do
+    if ! python3 -c "
+import json,sys
+rows=json.load(open('$OUT/maestro-critical/results.json'))['rows']
+sys.exit(0 if any(r.get('step')=='$flow' for r in rows) else 1)
+" 2>/dev/null; then
+      read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+      record_flow "$flow" "NOT TESTED" \
+        "rerun completeness gate: flow produced no result row (runner bug); recorded, not dropped" \
+        "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
+    fi
+  done
   capture_js_errors one-day
   echo "Maestro rerun half done; API half next (independent seed)"
   run_api_half
