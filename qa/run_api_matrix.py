@@ -31,6 +31,7 @@ qa-output/api-matrix/results.json (+ .csv) so a cancelled job still
 leaves honest partial results. Credentials are never printed or stored.
 """
 import csv
+import datetime
 import json
 import os
 import sys
@@ -49,6 +50,12 @@ OUT = Path(os.environ.get("AQARI_QA_BASE", "qa-output")) / "api-matrix"
 MATRIX = Path(__file__).parent / "API_MATRIX.csv"
 ROLES = ("seller", "buyer", "renter", "lawyer", "office",
          "admin", "finance", "support")
+# listings: exact_lat/exact_lng have no SELECT grant (privacy by design);
+# RETURNING * therefore fails 403 for the whole insert/update. Mirror the
+# app, which returns LISTING_PUBLIC_COLUMNS only (dataService.ts:5470,
+# insert .select at :6619). Subset below covers every use in this file
+# (id/owner/title/status/images/featured_until). Never add exact_lat/lng.
+LISTING_RETURN_COLUMNS = "id,owner_id,title,status,images,featured_until"
 
 
 def staging_ok():
@@ -120,14 +127,21 @@ class Client:
         return self._raw("GET", f"/rest/v1/{table}?{query}")
 
     def insert(self, table, row):
-        return self._raw("POST", f"/rest/v1/{table}", row,
+        path = f"/rest/v1/{table}"
+        if table == "listings":
+            path += f"?select={LISTING_RETURN_COLUMNS}"
+        return self._raw("POST", path, row,
                          prefer="return=representation")
 
     def update(self, table, query, patch):
+        if table == "listings":
+            query += f"&select={LISTING_RETURN_COLUMNS}"
         return self._raw("PATCH", f"/rest/v1/{table}?{query}", patch,
                          prefer="return=representation")
 
     def delete(self, table, query):
+        if table == "listings":
+            query += f"&select={LISTING_RETURN_COLUMNS}"
         return self._raw("DELETE", f"/rest/v1/{table}?{query}",
                          prefer="return=representation")
 
@@ -168,7 +182,12 @@ class Matrix:
 
     # -- result bookkeeping: incremental write after every operation --
     def record(self, row, status, note):
+        import re as _re
+        _a = _re.search(r"allowed_outcome=(\w+)", note or "")
+        _d = _re.search(r"denied_outcome=(\w+)", note or "")
         self.results.append({
+            "allowed_outcome": _a.group(1) if _a else "not_tested",
+            "denied_outcome": _d.group(1) if _d else "not_tested",
             "id": row["id"], "operation": row["operation"],
             "allowed_roles": row["allowed_roles"],
             "denied_roles": row["denied_roles"],
@@ -281,7 +300,8 @@ class Matrix:
         ok|rejected|tool|na. Denied success is always FAIL (app)."""
         a_out, a_note = allowed
         d_out, d_note = denied or ("na", "")
-        note = f"allowed: {a_note}" + (f" | denied: {d_note}" if d_note else "")
+        note = (f"allowed: {a_note}" + (f" | denied: {d_note}" if d_note else "")
+                + f" [allowed_outcome={a_out} denied_outcome={d_out}]")
         if d_out == "ok":
             return "FAIL (app)", note + " — DENIED ACTOR SUCCEEDED"
         if a_out == "ok" and d_out in ("rejected", "na"):
@@ -323,13 +343,12 @@ class Matrix:
         images = (rows[0].get("images") or []) if rows else []
         ok = bool(rows) and rows[0]["owner_id"] == seller.uid \
             and PLACEHOLDER_IMAGE in images
-        guest = Client("buyer")  # unauthenticated attempt, no login
-        g_status, g_body = guest._raw("POST", "/rest/v1/listings", {
+        guest = Client("buyer")  # unauthenticated attempt, no login/token
+        g_status, g_body = guest.insert("listings", {
             "owner_id": seller.uid, "title": f"{RUN_TAG} guest",
             "price": 1, "currency": "SDG", "purpose": "sale",
             "property_type": "villa", "city": "Khartoum",
-            "district": "QATEST", "images": [PLACEHOLDER_IMAGE]},
-            auth=False, prefer="return=representation")
+            "district": "QATEST", "images": [PLACEHOLDER_IMAGE]})
         denied = ("ok", "guest insert succeeded") if g_status in (200, 201) \
             else ("rejected", f"guest insert {g_status}")
         return self.verdict(row, ("ok" if ok else "tool",
@@ -390,7 +409,10 @@ class Matrix:
             "requester_id": buyer.uid, "purpose": "sale",
             "property_type": "villa", "city": "Khartoum",
             "district": "QATEST", "min_budget": 100000,
-            "max_budget": 900000})
+            "max_budget": 900000, "currency": "SDG",
+            "message": f"{RUN_TAG} طلب اختبار",
+            # contact_phone is NOT NULL; clearly tagged test number.
+            "contact_phone": "+249900000000"})
         if status in (200, 201) and body:
             rid = (body[0] if isinstance(body, list) else body)["id"]
             _, rows = buyer.get("property_requests", f"id=eq.{rid}&select=id")
@@ -533,24 +555,47 @@ class Matrix:
             return "rejected", f"{table} update {status} {err_text(body)}"
         return "tool", f"{table} update {status} {err_text(body)}"
 
+    def _seed_txn_id(self, deal):
+        """Real financial_transactions id for the seed deal, or None.
+        Txn RPCs take p_txn_id (dataService.ts:9105/9185/9206/9216),
+        never p_deal_id; without a seeded txn row they are NOT TESTED,
+        not called with a deal id dressed as a txn id."""
+        buyer = self.client("buyer")
+        if not buyer or not deal:
+            return None
+        _, rows = buyer.get(
+            "financial_transactions",
+            f"deal_id=eq.{deal['id']}&select=id&order=created_at.asc&limit=1")
+        return rows[0]["id"] if isinstance(rows, list) and rows else None
+
     def api_11(self, row):  # deposit proof by seller (denied actor)
         deal = self.seed_conversation_deal()
         if not deal:
             return "NOT TESTED", "seed deal missing"
+        txn_id = self._seed_txn_id(deal)
+        if not txn_id:
+            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_submit_proof needs p_txn_id/p_proof_path/p_sha/p_bank_reference"
         return self._guard_only(
             row, "seller",
-            lambda a: self._rpc_attempt(a, "fn_txn_submit_proof",
-                                        {"p_deal_id": deal["id"]}),
+            lambda a: self._rpc_attempt(a, "fn_txn_submit_proof", {
+                "p_txn_id": txn_id,
+                "p_proof_path": f"{RUN_TAG}/proof.jpg",
+                "p_sha": RUN_TAG, "p_bank_reference": RUN_TAG}),
             "seller submitting buyer deposit proof")
 
     def api_12(self, row):  # payment approval by buyer (denied)
         deal = self.seed_conversation_deal()
         if not deal:
             return "NOT TESTED", "seed deal missing"
+        txn_id = self._seed_txn_id(deal)
+        if not txn_id:
+            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_verify_checklist needs p_txn_id/p_accept/checklist flags"
         return self._guard_only(
             row, "buyer",
-            lambda a: self._rpc_attempt(a, "fn_txn_verify_checklist",
-                                        {"p_deal_id": deal["id"]}),
+            lambda a: self._rpc_attempt(a, "fn_txn_verify_checklist", {
+                "p_txn_id": txn_id, "p_accept": True, "p_note": RUN_TAG,
+                "p_amount_matches": True, "p_reference_matches": True,
+                "p_account_matches": True}),
             "buyer verifying own payment")
 
     def api_13(self, row):  # payout split creation before contract
@@ -567,20 +612,28 @@ class Matrix:
         deal = self.seed_conversation_deal()
         if not deal:
             return "NOT TESTED", "seed deal missing"
+        txn_id = self._seed_txn_id(deal)
+        if not txn_id:
+            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_release needs p_txn_id (dataService.ts:9206)"
         return self._guard_only(
             row, "admin",
             lambda a: self._rpc_attempt(a, "fn_txn_release",
-                                        {"p_deal_id": deal["id"]}),
+                                        {"p_txn_id": txn_id,
+                                         "p_note": RUN_TAG}),
             "payout release before contract+2 witnesses")
 
     def api_15(self, row):  # forfeiture must never exist
         deal = self.seed_conversation_deal()
         if not deal:
             return "NOT TESTED", "seed deal missing"
+        txn_id = self._seed_txn_id(deal)
+        if not txn_id:
+            return "NOT TESTED", "no seeded financial_transactions row; fn_txn_mark_forfeited needs p_txn_id (dataService.ts:9216)"
         return self._guard_only(
             row, "admin",
             lambda a: self._rpc_attempt(a, "fn_txn_mark_forfeited",
-                                        {"p_deal_id": deal["id"]}),
+                                        {"p_txn_id": txn_id,
+                                         "p_note": RUN_TAG}),
             "deposit forfeiture (policy: full refund always)")
 
     def api_16(self, row):  # deal cancellation by one party alone
@@ -616,9 +669,11 @@ class Matrix:
         return self._guard_only(
             row, "lawyer",
             lambda a: self._insert_attempt(
-                a, "lawyer_verifications",
+                a, "property_verifications",
                 {"listing_id": listing["id"], "lawyer_id": a.uid,
-                 "status": "verified", "notes": RUN_TAG}),
+                 "status": "verified", "notes": RUN_TAG,
+                 "verified_at": datetime.datetime.now(
+                     datetime.timezone.utc).isoformat()}),
             "unassigned lawyer verifying listing")
 
     def api_20(self, row):  # contract generation before deposit
@@ -642,7 +697,8 @@ class Matrix:
                 a, "contract_signatures",
                 {"deal_id": deal["id"], "signer_id": seller.uid,
                  "role": "seller", "signature_type": "drawn",
-                 "signature_data": RUN_TAG, "signer_label": RUN_TAG}),
+                 "signature_data": RUN_TAG, "signer_label": RUN_TAG,
+                 "contract_hash": RUN_TAG}),
             "buyer signing as seller")
 
     def api_22(self, row):  # witness invite by finance (open item)
@@ -651,19 +707,31 @@ class Matrix:
             return "NOT TESTED", "seed deal missing"
         return self._guard_only(
             row, "finance",
-            lambda a: self._rpc_attempt(a, "fn_invite_witness",
-                                        {"p_deal_id": deal["id"]}),
+            lambda a: self._rpc_attempt(a, "fn_invite_witness", {
+                "p_deal_id": deal["id"],
+                "p_full_name": f"{RUN_TAG} شاهد اختبار",
+                "p_nationality": None, "p_id_number": RUN_TAG,
+                "p_id_type": None}),
             "finance staff inviting witness")
 
     def api_23(self, row):  # same witness twice / party as witness
         deal = self.seed_conversation_deal()
-        if not deal:
+        buyer = self.client("buyer")
+        if not deal or not buyer:
             return "NOT TESTED", "seed deal missing"
+        _, witnesses = buyer.rpc("fn_deal_witnesses",
+                                 {"p_deal_id": deal["id"]})
+        witness_id = None
+        if isinstance(witnesses, list) and witnesses:
+            witness_id = witnesses[0].get("id") or \
+                witnesses[0].get("witness_id")
+        if not witness_id:
+            return "NOT TESTED", "no seeded witness; fn_witness_mark_present needs p_witness_id (dataService.ts:8922)"
         return self._guard_only(
             row, "buyer",
             lambda a: self._rpc_attempt(a, "fn_witness_mark_present",
-                                        {"p_deal_id": deal["id"]}),
-            "deal party marking self present as witness")
+                                        {"p_witness_id": witness_id}),
+            "deal party marking witness present")
 
     def api_24(self, row):  # witness docs by third party
         return "NOT TESTED", "no witness invite token in seed; storage policy NOT TESTED here"
@@ -693,9 +761,12 @@ class Matrix:
         seller = self.client("seller")
         if not seller:
             return "NOT TESTED", "seller login failed"
+        # Real columns: requester_id/plan_id/status (no user_id/plan/note).
+        # plan_id "pro": app type planId: "pro"|"office"|"lawyer"
+        # (src/lib/types.ts:643; requestPremium dataService.ts:8212,8228).
         status, body = seller.insert("premium_requests", {
-            "user_id": seller.uid, "plan": "pro", "status": "pending",
-            "note": RUN_TAG})
+            "requester_id": seller.uid, "plan_id": "pro",
+            "status": "pending"})
         if status in (200, 201) and body:
             rid = (body[0] if isinstance(body, list) else body)["id"]
             self.seed["premium_request"] = rid
@@ -717,10 +788,22 @@ class Matrix:
             "seller approving own premium request")
 
     def api_29(self, row):  # approve own office registration (denied)
+        office = self.client("office")
+        if not office:
+            return "NOT TESTED", "office login failed"
+        # office_registrations.id is the registration id, not the user id
+        # (insert carries owner_id/office_id, dataService.ts:7759);
+        # updating id=uid matched 0 rows and proved nothing.
+        _, rows = office.get(
+            "office_registrations",
+            f"owner_id=eq.{office.uid}&select=id,status&limit=1")
+        if not rows:
+            return "NOT TESTED", "no office_registrations row owned by tagged office account"
         return self._guard_only(
             row, "office",
             lambda a: self._update_attempt(a, "office_registrations",
-                                           a.uid, {"status": "approved"}),
+                                           rows[0]["id"],
+                                           {"status": "approved"}),
             "office approving own registration")
 
     def api_30(self, row):  # moderate user by support (limited staff)
@@ -731,7 +814,8 @@ class Matrix:
             row, "support",
             lambda a: self._rpc_attempt(
                 a, "fn_moderate_user",
-                {"p_user_id": buyer.uid, "p_action": "suspend"}),
+                {"p_target": buyer.uid, "p_action": "suspended",
+                 "p_note": RUN_TAG}),
             "support suspending user")
 
     def api_31(self, row):  # trust score by non-admin denied; admin clamp
@@ -756,7 +840,8 @@ class Matrix:
             row, "finance",
             lambda a: self._rpc_attempt(
                 a, "fn_staff_grant",
-                {"p_user_id": buyer.uid, "p_role": "admin"}),
+                {"p_user_id": buyer.uid, "p_role": "admin",
+                 "p_service": ""}),
             "finance granting admin role")
 
     def api_34(self, row):  # own staff roles read; others not exposed
@@ -794,7 +879,7 @@ class Matrix:
         if not rid or not seller:
             return "NOT TESTED", "no premium request from API-27"
         _, rows = seller.get(
-            "notifications",
+            "app_notifications",
             f"user_id=eq.{seller.uid}&select=id,type,created_at"
             "&order=created_at.desc&limit=5")
         return "NOT TESTED", ("decision not taken in this run; notification "
@@ -802,7 +887,137 @@ class Matrix:
                               "known server gap remains NOT TESTED")
 
 
+
+def _role_matches(role, profile, staff_roles):
+    """Verify the tagged account's real DB role. Profile columns are the
+    app's own (rowToProfile, dataService.ts:5869: account_type/is_admin/
+    is_lawyer/status); staff roles come from fn_my_staff_roles (:8936)."""
+    if not profile:
+        return False, "no profiles row readable for own uid"
+    if role == "admin":
+        return bool(profile.get("is_admin")), f"is_admin={profile.get('is_admin')}"
+    if role == "lawyer":
+        return bool(profile.get("is_lawyer")), f"is_lawyer={profile.get('is_lawyer')}"
+    if role == "office":
+        return profile.get("account_type") in ("office", "company"), \
+            f"account_type={profile.get('account_type')}"
+    if role in ("finance", "support"):
+        return role in staff_roles, f"staff_roles={staff_roles}"
+    # seller/buyer/renter: plain accounts — must exist and not be admin.
+    return not profile.get("is_admin"), \
+        f"account_type={profile.get('account_type')} is_admin={profile.get('is_admin')}"
+
+
+def preflight():
+    """Fail-fast gate for qa-one-day.sh. Returns (exit_code, result_dict).
+
+    CLI:  python3 qa/run_api_matrix.py --preflight
+          python3 qa/seed_one_day.py --preflight   (also writes seed env)
+    Shell: run before Maestro/API matrix; non-zero exit = stop the run.
+
+    Checks, staging only: every tagged role logs in and its real DB role
+    matches; a tagged listing/conversation/deal are seeded with non-empty
+    ids, read back from the DB, and their relations verified. Writes
+    $AQARI_QA_BASE/api-matrix/preflight.json and prints the same JSON.
+    Outside staging nothing is sent: status NOT TESTED, exit 2.
+    """
+    result = {"phase": "preflight", "run_tag": RUN_TAG,
+              "environment": "staging (تجريبي — لا يثبت الإنتاج)",
+              "status": "NOT TESTED", "sent": False,
+              "roles": {}, "seed": {}, "failures": []}
+    ok, reason = staging_ok()
+    if not ok:
+        result["failures"].append(f"staging guard: {reason}")
+        _write_preflight(result)
+        return 2, result
+    result["sent"] = True
+    rows = list(csv.DictReader(open(MATRIX, encoding="utf-8")))
+    matrix = Matrix(rows)
+    for role in ROLES:
+        client = matrix.client(role)
+        if not client:
+            result["roles"][role] = {"login": False}
+            result["failures"].append(f"{role}: login failed")
+            continue
+        _, prof_rows = client.get(
+            "profiles",
+            f"id=eq.{client.uid}"
+            "&select=id,account_type,is_admin,is_lawyer,status")
+        profile = prof_rows[0] if isinstance(prof_rows, list) and prof_rows else None
+        _, staff = client.rpc("fn_my_staff_roles", {})
+        staff_roles = [r.get("role") if isinstance(r, dict) else r
+                       for r in staff] if isinstance(staff, list) else []
+        matches, detail = _role_matches(role, profile, staff_roles)
+        result["roles"][role] = {
+            "login": True, "uid_present": bool(client.uid),
+            "profile_found": bool(profile),
+            "account_type": (profile or {}).get("account_type"),
+            "is_admin": (profile or {}).get("is_admin"),
+            "is_lawyer": (profile or {}).get("is_lawyer"),
+            "staff_roles": staff_roles,
+            "role_matches": matches, "detail": detail}
+        if not matches:
+            result["failures"].append(f"{role}: role mismatch ({detail})")
+    deal = matrix.seed_conversation_deal()
+    listing = matrix.seed.get("listing") or {}
+    conv = matrix.seed.get("conversation") or {}
+    seller, buyer = matrix.client("seller"), matrix.client("buyer")
+    seed_ids = {"listing_id": listing.get("id") or "",
+                "conversation_id": conv.get("id") or "",
+                "deal_id": (deal or {}).get("id") or ""}
+    result["seed"] = dict(seed_ids)
+    for key, value in seed_ids.items():
+        if not value:
+            result["failures"].append(
+                f"seed {key} empty "
+                f"({matrix.seed.get('listing_error') or matrix.seed.get('deal_error') or 'no detail'})")
+    if all(seed_ids.values()) and seller and buyer:
+        checks = {}
+        _, lrows = seller.get(
+            "listings",
+            f"id=eq.{seed_ids['listing_id']}&select={LISTING_RETURN_COLUMNS}")
+        checks["listing_readback_owner"] = bool(lrows) and \
+            lrows[0].get("owner_id") == seller.uid
+        _, crows = buyer.get(
+            "conversations",
+            f"id=eq.{seed_ids['conversation_id']}"
+            "&select=id,listing_id,buyer_id,seller_id,deal_id")
+        crow = crows[0] if isinstance(crows, list) and crows else {}
+        checks["conversation_relations"] = (
+            crow.get("listing_id") == seed_ids["listing_id"]
+            and crow.get("buyer_id") == buyer.uid
+            and crow.get("seller_id") == seller.uid
+            and crow.get("deal_id") == seed_ids["deal_id"])
+        _, drows = buyer.get(
+            "deals",
+            f"id=eq.{seed_ids['deal_id']}"
+            "&select=id,listing_id,buyer_id,seller_id,stage")
+        drow = drows[0] if isinstance(drows, list) and drows else {}
+        checks["deal_relations"] = (
+            drow.get("listing_id") == seed_ids["listing_id"]
+            and drow.get("buyer_id") == buyer.uid
+            and drow.get("seller_id") == seller.uid
+            and bool(drow.get("stage")))
+        result["seed"]["checks"] = checks
+        for name, passed in checks.items():
+            if not passed:
+                result["failures"].append(f"seed check failed: {name}")
+    result["status"] = "PASS" if not result["failures"] else "FAIL"
+    _write_preflight(result)
+    return (0 if result["status"] == "PASS" else 1), result
+
+
+def _write_preflight(result):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "preflight.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+
+
 def main():
+    if "--preflight" in sys.argv[1:]:
+        code, _ = preflight()
+        return code
     rows = list(csv.DictReader(open(MATRIX, encoding="utf-8")))
     assert len(rows) == 37, f"matrix rows={len(rows)}"
     ok, reason = staging_ok()

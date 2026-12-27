@@ -1,35 +1,104 @@
-# 04-seller-add-listing — دور: seller — أزرار حرجة: 6
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 04-seller-add-listing
+# الموجة: 1 (حرجة) | الدور: seller مسجل
+# نقطة البداية المعلنة: التبويبات الرئيسية (جلسة بائع موسومة من المشغّل)
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): عنوان فريد QA_NEW_LISTING_TITLE
+# الهدف: نشر إعلان بلا أي صورة مختارة ونجاحه بالصورة الافتراضية الأصلية كما هي
+# (قرار احمد؛ app/add-listing.tsx:48 PLACEHOLDER_IMAGE و:470 images بلا صور = [PLACEHOLDER_IMAGE]؛
+# لا بوابة منع صور في الكود الحالي — تلك من لقطة محلية قديمة، حُسمت بالمقارنة 2026-12-27)
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://add-listing
 - waitForAnimationToEnd:
     timeout: 15000
-# TODO-SELECTIVE-TESTID BTN-0067 app/add-listing.tsx:533 reason=text-dynamic label=UNKNOWN
-# BTN-0071 app/add-listing.tsx:609
-- scrollUntilVisible:
-    element: "تحديد الموقع على الخريطة"
-    direction: DOWN
-- assertVisible: "تحديد الموقع على الخريطة"
+
+# زر الإضافة العائم «إضافة» app/(tabs)/_layout.tsx:69 + i18n.ts:16
 - tapOn:
-    text: "تحديد الموقع على الخريطة"
+    text: "إضافة"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0071
-# TODO-SELECTIVE-TESTID BTN-0072 app/add-listing.tsx:630 reason=text-dynamic label=UNKNOWN
-# BTN-0080 app/add-listing.tsx:787
+# أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137
+- assertVisible: "عنوان الإعلان"
+- tapOn:
+    text: "مثال: فيلا عصرية في كافوري"
+- inputText: ${QA_NEW_LISTING_TITLE}
+- hideKeyboard
+# السعر app/add-listing.tsx:569-570 + i18n.ts:1140,1143
 - scrollUntilVisible:
-    element: "حذف"
+    element: "مثال: 250000"
     direction: DOWN
-- assertVisible: "حذف"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0080
+- tapOn:
+    text: "مثال: 250000"
+- inputText: "250000"
+- hideKeyboard
+# المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147 (القيم المؤقتة نفسها نصوص كود)
+- scrollUntilVisible:
+    element: "الخرطوم"
+    direction: DOWN
+- tapOn:
+    text: "الخرطوم"
+- inputText: "الخرطوم"
+- hideKeyboard
+- tapOn:
+    text: "كافوري"
+- inputText: "كافوري"
+- hideKeyboard
+# المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
+- scrollUntilVisible:
+    element: "المساحة (م²)"
+    direction: DOWN
+- tapOn:
+    below: "المساحة (م²)"
+- inputText: "300"
+- hideKeyboard
+# قسم الصور اختياري صراحة app/add-listing.tsx:772 + i18n.ts:1178
+# «صور العقار (اختياري، حتى {max})» ونص المساعدة i18n.ts:1182 يعلن الصورة الافتراضية.
+# لا نختار أي صورة عمدًا: هذا هو الاختبار.
+- scrollUntilVisible:
+    element: "صور العقار \\(اختياري.*"
+    direction: DOWN
+- assertVisible: "صور العقار \\(اختياري.*"
+- scrollUntilVisible:
+    element: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+    direction: DOWN
+- assertVisible: "بدون تحديد صور يُستخدم صورة افتراضية.*"
+# الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
+# + i18n.ts:1194 (نص فيه عمولة/أيام متغيرة: regex) — ضغطة حقيقية على صف الموافقة
+- scrollUntilVisible:
+    element: "أوافق على عقد الإدراج الحصري.*"
+    direction: DOWN
+- tapOn:
+    text: "أوافق على عقد الإدراج الحصري.*"
+# زر الحفظ الثابت أسفل الشاشة app/add-listing.tsx:868 + i18n.ts:1195 — ضغطة نشر حقيقية
+- tapOn:
+    text: "حفظ ومتابعة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# نجاح النشر بلا صور app/add-listing.tsx:495 + i18n.ts:1196 (حالة مهيأة بالنشر أعلاه)
+- extendedWaitUntil:
+    visible: "تم نشر إعلانك، وسيظهر في التصفح العام."
+    timeout: 30000
+- assertVisible: "تم نشر إعلانك، وسيظهر في التصفح العام."
+# إغلاق حوار النجاح «حسناً» i18n.ts:2714 ثم صفحة تفاصيل الإعلان app/add-listing.tsx:499
+- tapOn:
+    text: "حسناً"
+- waitForAnimationToEnd:
+    timeout: 5000
+# الإعلان المنشور بعنوانه الموسوم ظاهر في التفاصيل، وصورته الافتراضية في اللقطة
+- extendedWaitUntil:
+    visible: "${QA_NEW_LISTING_TITLE}"
+    timeout: 15000
+- assertVisible: "${QA_NEW_LISTING_TITLE}"
+- takeScreenshot: 04-seller-add-listing
+
+# DENYLIST: «حذف» صورة (app/add-listing.tsx:786) لا يُضغط؛ لا صورة اختيرت أصلًا في هذا المسار.
+# فحص أثر عند المشغّل/API: إعلان بهذا العنوان ومالكه البائع الموسوم، حالته منشورة،
+# وimages[0] هي PLACEHOLDER_IMAGE نفسها (app/add-listing.tsx:48) بلا تغيير.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
+# TODO-SELECTIVE-TESTID BTN-0067 app/add-listing.tsx:533 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0072 app/add-listing.tsx:630 reason=text-dynamic label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0081 app/add-listing.tsx:797 reason=suspect-nearby-text label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0085 app/add-listing.tsx:871 reason=no-label-found label=UNKNOWN

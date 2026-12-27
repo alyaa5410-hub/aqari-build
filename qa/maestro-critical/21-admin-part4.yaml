@@ -1,22 +1,65 @@
-# 21-admin-part4 — دور: admin/finance/support — أزرار حرجة: 8
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 21-admin-part4
+# الموجة: 2 | الدور: admin مسجل (مدير منصة)
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://admin
 - waitForAnimationToEnd:
     timeout: 15000
-# TODO-SELECTIVE-TESTID BTN-0132 app/admin/index.tsx:2106 reason=duplicate-label-in-screen label=رفض
-# BTN-0134 app/admin/index.tsx:2194
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+- tapOn:
+    text: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# رابط «لوحة إدارة المنصة» app/(tabs)/profile.tsx:939 + i18n.ts:529
 - scrollUntilVisible:
-    element: "اعتماد المحامي/المكتب"
+    element: "لوحة إدارة المنصة"
     direction: DOWN
-- assertVisible: "اعتماد المحامي/المكتب"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0134
+- tapOn:
+    text: "لوحة إدارة المنصة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# تبويبات الإدارة app/admin/index.tsx:1214-1227؛ الافتراضي flags :172 (قد يُستعاد قسم محفوظ :188، لذا نضغط التبويب المطلوب صراحة دائمًا)
+- assertVisible: "الرصد"
+# تبويب «اعتماد المحامين» app/admin/index.tsx:1220 + i18n.ts:2212
+- scrollUntilVisible:
+    element: "اعتماد المحامين"
+    direction: LEFT
+- tapOn:
+    text: "اعتماد المحامين"
+- waitForAnimationToEnd:
+    timeout: 5000
+# لا عنوان ثابت داخل القسم (قائمة بطاقات app/admin/index.tsx:2163)؛ نتنقل لقسم تسجيل المنشآت ونعود
+# تبويب «تسجيل المنشآت» app/admin/index.tsx:1219 + i18n.ts:2211
+- scrollUntilVisible:
+    element: "تسجيل المنشآت"
+    direction: LEFT
+- tapOn:
+    text: "تسجيل المنشآت"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "تسجيل المنشآت"
+# تبويب «طلبات المميز» app/admin/index.tsx:1221 + i18n.ts:2213
+- scrollUntilVisible:
+    element: "طلبات المميز"
+    direction: LEFT
+- tapOn:
+    text: "طلبات المميز"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "طلبات المميز"
+- takeScreenshot: 21-admin-part4
+
+# TODO: بطاقات اعتماد محامٍ/تسجيل/مميز مشروطة بطلبات مزروعة؛ DENYLIST لا ضغط على
+# «اعتماد المحامي/المكتب» (app/admin/index.tsx:2224) ولا «اعتماد»/«رفض» (:2129,:2306). ظهورها بزرع طلبات.
+# فحص أثر عند المشغّل/API: لا قرار اعتماد/رفض بهذا المسار.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
+# TODO-SELECTIVE-TESTID BTN-0132 app/admin/index.tsx:2106 reason=duplicate-label-in-screen label=رفض
 # TODO-SELECTIVE-TESTID BTN-0135 app/admin/index.tsx:2201 reason=duplicate-label-in-screen label=رفض
 # TODO-SELECTIVE-TESTID BTN-0136 app/admin/index.tsx:2276 reason=duplicate-label-in-screen label=اعتماد
 # TODO-SELECTIVE-TESTID BTN-0137 app/admin/index.tsx:2283 reason=duplicate-label-in-screen label=رفض

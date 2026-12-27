@@ -1,58 +1,72 @@
-# 12-contract — دور: buyer/seller/lawyer — أزرار حرجة: 11
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 12-contract
+# الموجة: 1 (حرجة) | الدور: buyer/seller مسجل طرف في الصفقة
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة بمرحلة contract_generated بعنوان QA_LISTING_TITLE
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://contract/${QA_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0226 app/contract/[dealId].tsx:424
-- scrollUntilVisible:
-    element: "حاول مرة أخرى."
-    direction: DOWN
-- assertVisible: "حاول مرة أخرى."
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
-    text: "حاول مرة أخرى."
+    text: "حسابي"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
+# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
+- scrollUntilVisible:
+    element: "صفقاتي"
+    direction: DOWN
+- tapOn:
+    text: "صفقاتي"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: btn-0226
+# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
+- assertVisible: "صفقاتي"
+# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
+- assertVisible: "تفاصيل الصفقة"
+
+# بطاقة العقد تظهر في contract_generated فقط app/deal/[dealId].tsx:1074-1084
+- scrollUntilVisible:
+    element: "فتح شاشة التوقيع والعقد"
+    direction: DOWN
+- tapOn:
+    text: "فتح شاشة التوقيع والعقد"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان شاشة العقد app/contract/[dealId].tsx:439 + i18n.ts:1498
+- assertVisible: "التوقيع الإلكتروني وتوليد العقد"
+# ملخص الصفقة app/contract/[dealId].tsx:445 + i18n.ts:1648
+- assertVisible: "ملخص الصفقة"
+# توليد/معاينة نص العقد app/contract/[dealId].tsx:564-568 + i18n.ts:1540,1542 — ضغطة قراءة آمنة
+- scrollUntilVisible:
+    element: "توليد/معاينة نص العقد"
+    direction: DOWN
+- tapOn:
+    text: "توليد/معاينة نص العقد"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "العقد النهائي"
+- takeScreenshot: 12-contract
+
+# DENYLIST ظهور فقط بلا ضغط: التوقيع وحفظه (app/contract/[dealId].tsx:326,684)،
+# «أقرّ بقراءة العقد كاملًا» :616. لا توقيع في Maestro؛ الأثر في API/جهاز حقيقي.
+# فحص أثر عند المشغّل/API: لا توقيع جديد سُجل بهذا المسار.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0230 app/contract/[dealId].tsx:524 reason=suspect-nearby-text label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0231 app/contract/[dealId].tsx:528 reason=suspect-nearby-text label=UNKNOWN
-# BTN-0232 app/contract/[dealId].tsx:545
-- scrollUntilVisible:
-    element: "لم يُقَم بعد — التوقيع مقفل"
-    direction: DOWN
-- assertVisible: "لم يُقَم بعد — التوقيع مقفل"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0232
 # TODO-SELECTIVE-TESTID BTN-0234 app/contract/[dealId].tsx:577 reason=duplicate-label-in-screen label=طباعة
 # TODO-SELECTIVE-TESTID BTN-0235 app/contract/[dealId].tsx:583 reason=duplicate-label-in-screen label=طباعة
-# BTN-0236 app/contract/[dealId].tsx:590
-- scrollUntilVisible:
-    element: "نسخ النص"
-    direction: DOWN
-- assertVisible: "نسخ النص"
-- tapOn:
-    text: "نسخ النص"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0236
 # TODO-SELECTIVE-TESTID BTN-0237 app/contract/[dealId].tsx:594 reason=duplicate-label-in-screen label=طباعة
-# BTN-0238 app/contract/[dealId].tsx:598
-- scrollUntilVisible:
-    element: "تنزيل (HTML)"
-    direction: DOWN
-- assertVisible: "تنزيل (HTML)"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0238
 # TODO-SELECTIVE-TESTID BTN-0240 app/contract/[dealId].tsx:615 reason=suspect-nearby-text label=UNKNOWN
-# BTN-0243 app/contract/[dealId].tsx:684 ممنوع أتمتة (API/RLS) label=UNKNOWN

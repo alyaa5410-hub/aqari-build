@@ -15,12 +15,31 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from run_api_matrix import MATRIX, Matrix, staging_ok  # noqa: E402
+from run_api_matrix import MATRIX, Matrix, preflight, staging_ok  # noqa: E402
 
 
 def main():
     out = Path(os.environ.get("AQARI_QA_BASE", "qa-output"))
     out.mkdir(parents=True, exist_ok=True)
+    if "--preflight" in sys.argv[1:]:
+        # Fail-fast gate for qa-one-day.sh:
+        #   python3 qa/seed_one_day.py --preflight || exit 1
+        # Verifies every tagged role + seeds listing/conversation/deal
+        # with DB read-back (run_api_matrix.preflight), writes
+        # api-matrix/preflight.json, and on success the seed env below.
+        # Non-zero exit on any failure; outside staging sends nothing,
+        # reports NOT TESTED, exits 2.
+        code, result = preflight()
+        seed = result.get("seed") or {}
+        if code == 0:
+            lines = [
+                f"QA_LISTING_ID={seed.get('listing_id', '')}",
+                f"QA_DEAL_ID={seed.get('deal_id', '')}",
+                f"QA_CONVERSATION_ID={seed.get('conversation_id', '')}",
+            ]
+            (out / "one-day-seed.env").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8")
+        return code
     ok, reason = staging_ok()
     if not ok:
         print(f"seed_one_day NOT TESTED: {reason}")
@@ -39,7 +58,7 @@ def main():
                                           encoding="utf-8")
     print(f"seed_one_day listing={bool(listing)} deal={bool(deal)} "
           f"conversation={bool(conv)}")
-    return 0
+    return 0 if (listing.get("id") and deal and conv.get("id")) else 1
 
 
 if __name__ == "__main__":

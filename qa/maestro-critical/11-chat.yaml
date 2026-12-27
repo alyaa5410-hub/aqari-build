@@ -1,64 +1,55 @@
-# 11-chat — دور: buyer/seller — أزرار حرجة: 11
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 11-chat
+# الموجة: 1 (حرجة) | الدور: buyer مسجل
+# نقطة البداية المعلنة: التبويبات الرئيسية (الرئيسية تعرض الإعلان المزروع)
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): إعلان مزروع نشط لغير المشتري بعنوان QA_LISTING_TITLE + نص QA_CHAT_MESSAGE بلا بيانات تواصل
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://chat/${QA_CONVERSATION_ID}
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0209 app/chat/[conversationId].tsx:475
+
+# فتح الإعلان من الرئيسية بعنوانه الفريد (بطاقة الإعلان في الرئيسية)
 - scrollUntilVisible:
-    element: "تحميل رسائل أقدم"
+    element: "${QA_LISTING_TITLE}"
     direction: DOWN
-- assertVisible: "تحميل رسائل أقدم"
 - tapOn:
-    text: "تحميل رسائل أقدم"
+    text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0209
-# BTN-0210 app/chat/[conversationId].tsx:508
-- scrollUntilVisible:
-    element: "إعادة المحاولة"
-    direction: DOWN
-- assertVisible: "إعادة المحاولة"
+# زر بدء المحادثة في تذييل الإعلان app/listing/[id].tsx:722-740 + i18n.ts:636
+- assertVisible: "ابدأ محادثة داخل المنصة"
 - tapOn:
-    text: "إعادة المحاولة"
+    text: "ابدأ محادثة داخل المنصة"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
+# شاشة المحادثة: حقل الإدخال app/chat/[conversationId].tsx:674,680 + i18n.ts:1491
+- extendedWaitUntil:
+    visible: "اكتب رسالتك..."
+    timeout: 20000
+- tapOn:
+    text: "اكتب رسالتك..."
+- inputText: ${QA_CHAT_MESSAGE}
+# زر الإرسال app/chat/[conversationId].tsx:666 + i18n.ts:113 — ضغطة حقيقية
+- tapOn:
+    text: "إرسال"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: btn-0210
+# الرسالة المرسلة ظاهرة في المحادثة (نصها من متغير الزرع)
+- extendedWaitUntil:
+    visible: "${QA_CHAT_MESSAGE}"
+    timeout: 20000
+- assertVisible: "${QA_CHAT_MESSAGE}"
+- takeScreenshot: 11-chat
+
+# فحص أثر عند المشغّل/API: رسالة جديدة في المحادثة المزروعة بالنص نفسه، وبلا تسريب تواصل.
+# DENYLIST: «تأكيد دفع العربون» في المحادثة (app/chat/[conversationId].tsx:583-585) لا يُضغط.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0211 app/chat/[conversationId].tsx:522 reason=no-label-found label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0212 app/chat/[conversationId].tsx:530 reason=no-label-found label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0213 app/chat/[conversationId].tsx:552 reason=suspect-nearby-text label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0214 app/chat/[conversationId].tsx:553 reason=suspect-nearby-text label=UNKNOWN
-# BTN-0217 app/chat/[conversationId].tsx:583 ممنوع أتمتة (API/RLS) label=UNKNOWN
-# BTN-0218 app/chat/[conversationId].tsx:585 ممنوع أتمتة (API/RLS) label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0220 app/chat/[conversationId].tsx:616 reason=no-label-found label=UNKNOWN
-# BTN-0223 app/chat/[conversationId].tsx:640
-- scrollUntilVisible:
-    element: "الإبلاغ عن محاولة التفاف"
-    direction: DOWN
-- assertVisible: "الإبلاغ عن محاولة التفاف"
-- tapOn:
-    text: "الإبلاغ عن محاولة التفاف"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0223
-# BTN-0225 app/chat/[conversationId].tsx:663
-- scrollUntilVisible:
-    element: "إرسال"
-    direction: DOWN
-- assertVisible: "إرسال"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0225

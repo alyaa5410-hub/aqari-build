@@ -1,36 +1,139 @@
 #!/usr/bin/env bash
 # One-day critical QA on ONE emulator, sequential, staging ONLY.
-# Reuses proven qa-shard.sh steps (Metro warm-up, qa_lib sign-in with
-# setup-card recovery, Maestro 300s cap). No shards, no parallelism,
-# no production, no real money. Each flow result is written
-# incrementally to qa-output/maestro-critical/results.json; a flow
-# that cannot sign in / seed is NOT TESTED with reason, never PASS.
-# Clear-label critical steps assert visibility (no optional pass);
-# denylist labels are asserted only, their effect is proven by
-# qa/run_api_matrix.py. Ambiguous TODO buttons stay NOT TESTED.
+#
+# PREFLIGHT GATE (qa-one-day #2 triage: seed failed, then 25 minutes of
+# doomed flows ran and pressed 0 buttons). Nothing full runs until the
+# gate passes, in order:
+#   (a) staging env vars non-empty + host/ref guard (this script);
+#   (b) tagged-role sign-in + role verification, and
+#   (c) seed with non-empty ids read back from the DB
+#       — both via the interface documented below;
+#   (d) one short Maestro flow that taps a real button and asserts the
+#       resulting screen;
+#   (e) a screenshot file that exists and is non-empty.
+# Gate failure = stop everything, write qa-output/preflight/preflight.json
+# + a NOT TESTED phase row with the reason, exit 2. The report then shows
+# NOT TESTED with denominators, never a wasted full run.
+#
+# INTERFACE (matched to run_api_matrix.py/seed_one_day.py as edited in
+# parallel; verified by reading them, not invented):
+#   python3 qa/seed_one_day.py --preflight
+#   - env: QA_ENV_NAME=staging, QA_SUPABASE_URL, QA_SUPABASE_ANON_KEY,
+#     QA_STAGING_REF, QA_<ROLE>_EMAIL/PASSWORD or derived_creds fallback.
+#   - does: staging_ok() guard; login for seller/buyer/renter/lawyer/
+#     office/admin/finance/support; role verification (profiles
+#     account_type/is_admin/is_lawyer + fn_my_staff_roles); seeds tagged
+#     listing/conversation/deal, reads them back from the DB and checks
+#     relations; on success writes qa-output/one-day-seed.env
+#     (QA_LISTING_ID/QA_DEAL_ID/QA_CONVERSATION_ID).
+#   - writes $AQARI_QA_BASE/api-matrix/preflight.json:
+#       {"status": "PASS"|"FAIL"|"NOT TESTED", "failures": [...],
+#        "roles": {"seller": {"login": true, "role_matches": true}, ...},
+#        "seed": {"listing_id": "...", "conversation_id": "...",
+#                 "deal_id": "...", "checks": {"...": true}}}
+#   - exit codes: 0 = pass; 1 = check failure; 2 = outside staging
+#     (nothing sent). Any nonzero, missing/invalid JSON, status != PASS,
+#     <8 verified roles, empty seed id, or failed read-back check fails
+#     the gate here.
+#   This script greps seed_one_day.py for "--preflight" BEFORE calling
+#   it: an older seed script would ignore argv and seed without the
+#   role/read-back checks — that must never pass as a gate.
+#
+# Screenshots: Maestro takeScreenshot output is collected after every
+# flow (new PNGs under cwd, qa/maestro-critical, ~/.maestro/tests) into
+# qa-output/screenshots/<flow>/, and `adb exec-out screencap` is taken
+# on every flow failure (and at preflight). The path is recorded in the
+# flow row; make_report.py counts non-empty PNGs; the workflow zips
+# qa-output (screenshots included) and uploads a screenshots asset.
+#
+# Strict PASS: a flow with zero planned tapOn or zero planned asserts
+# (01/14 in run #2) is NOT TESTED even if Maestro exits 0. Taps executed
+# = planned taps when Maestro exits 0 (every command succeeded), else
+# counted from "Tap on ... COMPLETED" log lines; if the log has no
+# COMPLETED lines at all, taps_executed is null (unmeasured), never 0.
 set -u
 PKG="com.aqari.app"
 OUT="qa-output"
 FLOW_SET="${QA_FLOW_SET:-critical-25}"
-mkdir -p "$OUT/maestro-critical" "$OUT/api-matrix"
+mkdir -p "$OUT/maestro-critical" "$OUT/api-matrix" "$OUT/preflight" \
+  "$OUT/screenshots"
 export AQARI_QA_BASE="$PWD/$OUT"
-export ADB="$(command -v adb)"
+export ADB="$(command -v adb || true)"
 METRO_PID=""
+CHECKS_TSV="$OUT/preflight/checks.tsv"
+: > "$CHECKS_TSV"
 
+check() { # $1=name $2=PASS|FAIL $3=note
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$CHECKS_TSV"
+  echo "PREFLIGHT $1 $2: $3"
+}
+
+write_preflight_json() { # $1=overall status $2=reason
+  python3 - "$1" "$2" <<'PY'
+import json, os, sys
+base = os.environ["AQARI_QA_BASE"]
+checks = []
+tsv = os.path.join(base, "preflight", "checks.tsv")
+if os.path.exists(tsv):
+    for line in open(tsv, encoding="utf-8"):
+        parts = line.rstrip("\n").split("\t", 2)
+        if len(parts) == 3:
+            checks.append({"name": parts[0], "status": parts[1],
+                           "note": parts[2]})
+api = None
+api_path = os.path.join(base, "api-matrix", "preflight.json")
+if os.path.exists(api_path):
+    try:
+        api = json.load(open(api_path, encoding="utf-8"))
+    except Exception as e:
+        api = {"status": "FAIL", "error": f"invalid api-matrix/preflight.json: {e}"}
+data = {"phase": "preflight", "status": sys.argv[1],
+        "reason": sys.argv[2], "environment": "staging",
+        "checks": checks, "api_preflight": api}
+with open(os.path.join(base, "preflight", "preflight.json"), "w",
+          encoding="utf-8") as fh:
+    json.dump(data, fh, ensure_ascii=False, indent=1)
+# Phase row so make_report.py surfaces the gate verdict with reason.
+rows = [{"phase": "preflight", "role": "multi", "screen": "(phase)",
+         "step": "preflight-gate",
+         "status": "PASS" if sys.argv[1] == "PASS" else "NOT TESTED",
+         "note": sys.argv[2], "screenshot": "",
+         "environment": "staging (تجريبي — لا يثبت الإنتاج)"}]
+with open(os.path.join(base, "preflight", "results.json"), "w",
+          encoding="utf-8") as fh:
+    json.dump({"phase": "preflight", "role": "multi",
+               "environment": "staging (تجريبي — لا يثبت الإنتاج)",
+               "pressed": 0, "counts": {}, "rows": rows},
+              fh, ensure_ascii=False, indent=1)
+PY
+}
+
+gate_fail() { # $1=reason — stop everything, NOT TESTED with reason
+  echo "PREFLIGHT GATE FAILED: $1"
+  echo "Full run NOT started. Result: NOT TESTED (preflight gate)."
+  write_preflight_json "FAIL" "$1"
+  exit 2
+}
+
+# ---- gate (a): staging env, non-empty, host matches ref -------------
 if [ "${QA_ENV_NAME:-}" != "staging" ]; then
-  echo "FAIL: qa-one-day is staging-only (QA_ENV_NAME=${QA_ENV_NAME:-unset})"
-  exit 1
+  check env-guard FAIL "QA_ENV_NAME=${QA_ENV_NAME:-unset} != staging; refusing, nothing sent"
+  gate_fail "environment guard: QA_ENV_NAME is not staging (nothing sent anywhere)"
 fi
-
-# Fail fast (names only, never values): a missing/empty secret must
-# stop the run loudly instead of silently yielding 37/37 NOT TESTED.
 for v in QA_SUPABASE_URL QA_SUPABASE_ANON_KEY QA_STAGING_REF; do
   if [ -z "$(eval echo \$$v)" ]; then
-    echo "FAIL: required env $v is empty/unset (check workflow secret names)"
-    exit 1
+    check env-vars FAIL "$v empty/unset (check workflow secret names)"
+    gate_fail "required env $v is empty/unset"
   fi
 done
-echo "env presence ok: QA_SUPABASE_URL QA_SUPABASE_ANON_KEY QA_STAGING_REF (values not printed)"
+case "$QA_SUPABASE_URL" in
+  "https://${QA_STAGING_REF}.supabase.co"*) : ;;
+  *)
+    check env-guard FAIL "QA_SUPABASE_URL host does not match QA_STAGING_REF"
+    gate_fail "Supabase URL host does not match QA_STAGING_REF — refusing"
+    ;;
+esac
+check env-guard PASS "staging only; QA_SUPABASE_URL/QA_SUPABASE_ANON_KEY/QA_STAGING_REF present (values not printed), host matches ref"
 
 start_metro() {
   env CI=1 EXPO_NO_TELEMETRY=1 \
@@ -52,10 +155,41 @@ stop_metro() {
 }
 trap stop_metro EXIT
 
-record_flow() { # $1=flow $2=status $3=note
-  python3 - "$1" "$2" "$3" <<'PY'
+# Planned taps/asserts/wave/critical BTN ids from a flow YAML (comments
+# excluded from tap/assert counts; "# wave: 1|2" marker and "# BTN-xxxx"
+# headers are read if the parallel flow edit provides them).
+flow_stats() { # $1=yaml -> "taps asserts wave btn_csv"
+  python3 - "$1" <<'PY'
+import re, sys
+taps = asserts = 0
+wave, btns, current = "", [], None
+for line in open(sys.argv[1], encoding="utf-8"):
+    s = line.strip()
+    if s.startswith("#"):
+        m = re.search(r"(?:wave|الموجة)[:=]?\s*([12])", s)
+        if m:
+            wave = m.group(1)
+        m = re.search(r"(BTN-\d+)", s)
+        if m:
+            current = m.group(1)
+        continue
+    if re.match(r"-\s*tapOn\b", s):
+        taps += 1
+        if current and current not in btns:
+            btns.append(current)
+    if re.match(r"-\s*(assertVisible|assertNotVisible)\b", s):
+        asserts += 1
+print(taps, asserts, wave or "-", ",".join(btns) or "-")
+PY
+}
+
+record_flow() { # flow status note screenshot taps_exec asserts_exec taps_planned asserts_planned wave btn_csv
+  python3 - "$@" <<'PY'
 import json, os, sys
-flow, status, note = sys.argv[1:4]
+(flow, status, note, shot, taps_exec, asserts_exec, taps_planned,
+ asserts_planned, wave, btns) = sys.argv[1:11]
+def num(v):
+    return None if v in ("null", "-", "") else int(v)
 path = os.path.join(os.environ["AQARI_QA_BASE"],
                     "maestro-critical", "results.json")
 data = {"phase": "maestro-critical", "role": "multi",
@@ -66,22 +200,200 @@ if os.path.exists(path):
         data = json.load(open(path, encoding="utf-8"))
     except Exception:
         pass
+row = {"phase": "maestro-critical", "role": "multi", "screen": flow,
+       "step": flow, "status": status, "note": note, "screenshot": shot,
+       "taps_executed": num(taps_exec),
+       "asserts_executed": num(asserts_exec),
+       "taps_planned": num(taps_planned),
+       "asserts_planned": num(asserts_planned),
+       "wave": int(wave) if wave in ("1", "2") else None,
+       "critical_buttons_pressed": ([] if btns in ("-", "")
+                                    else btns.split(",")),
+       "environment": data["environment"]}
 data["rows"] = [r for r in data["rows"] if r.get("step") != flow]
-data["rows"].append({"phase": "maestro-critical", "role": "multi",
-                     "screen": flow, "step": flow, "status": status,
-                     "note": note, "screenshot": "",
-                     "environment": data["environment"]})
+data["rows"].append(row)
 data["counts"] = {s: sum(r["status"] == s for r in data["rows"])
                   for s in ("PASS", "FAIL (app)", "FAIL (tool)",
                             "NOT TESTED")}
+measured = [r["taps_executed"] for r in data["rows"]
+            if r.get("taps_executed") is not None]
+data["pressed"] = sum(measured)
+data["pressed_measured_rows"] = len(measured)
+data["pressed_unmeasured_rows"] = len(data["rows"]) - len(measured)
 json.dump(data, open(path, "w", encoding="utf-8"),
           ensure_ascii=False, indent=1)
-print(f"ONE_DAY_FLOW {flow} {status}: {note[:160]}")
+print(f"ONE_DAY_FLOW {flow} {status} taps={taps_exec} "
+      f"asserts={asserts_exec} shot={shot or '-'}: {note[:140]}")
 PY
 }
 
-# 1) API matrix first (no emulator): seeds tagged listing/deal and
-#    proves allowed/denied effects in the database.
+# Collect Maestro takeScreenshot PNGs created since $2 marker into
+# screenshots/<flow>/; echo first collected relative path (or empty).
+collect_screenshots() { # $1=flow $2=marker file
+  local flow="$1" marker="$2" dest="$OUT/screenshots/$1" first=""
+  mkdir -p "$dest"
+  local f base
+  while IFS= read -r f; do
+    [ -s "$f" ] || continue
+    base="$(basename "$f")"
+    cp "$f" "$dest/$base" 2>/dev/null || continue
+    [ -z "$first" ] && first="screenshots/$flow/$base"
+  done <<EOF
+$(find . qa/maestro-critical "$HOME/.maestro/tests" -maxdepth 4 \
+    -name '*.png' -newer "$marker" -type f 2>/dev/null | head -50)
+EOF
+  echo "$first"
+}
+
+screencap() { # $1=flow -> echo relative path if non-empty file saved
+  local dest="$OUT/screenshots/$1" file
+  mkdir -p "$dest"
+  file="$dest/screencap-$(date +%H%M%S).png"
+  if adb exec-out screencap -p > "$file" 2>/dev/null && [ -s "$file" ]; then
+    echo "screenshots/$1/$(basename "$file")"
+    return 0
+  fi
+  rm -f "$file"
+  if adb shell screencap -p /sdcard/qa-shot.png >/dev/null 2>&1 \
+      && adb pull /sdcard/qa-shot.png "$file" >/dev/null 2>&1 \
+      && [ -s "$file" ]; then
+    echo "screenshots/$1/$(basename "$file")"
+    return 0
+  fi
+  rm -f "$file"
+  echo ""
+}
+
+# ---- gate (b)+(c): role sign-in/verification + seed read-back -------
+if ! grep -q -- "--preflight" qa/seed_one_day.py; then
+  check api-preflight FAIL "seed_one_day.py has no --preflight interface; refusing to seed without role/read-back checks"
+  gate_fail "preflight interface missing in seed_one_day.py (--preflight not implemented); full run not started"
+fi
+python3 qa/seed_one_day.py --preflight \
+  > "$OUT/preflight/preflight-api.log" 2>&1
+pf_rc=$?
+tail -3 "$OUT/preflight/preflight-api.log" || true
+pf_verdict="$(python3 - <<'PY'
+import json, os
+p = os.path.join(os.environ["AQARI_QA_BASE"], "api-matrix",
+                 "preflight.json")
+try:
+    d = json.load(open(p, encoding="utf-8"))
+except Exception as e:
+    print(f"FAIL invalid/missing api-matrix/preflight.json: {e}")
+    raise SystemExit
+if d.get("status") != "PASS":
+    print("FAIL " + "; ".join(d.get("failures") or
+                              [f"status={d.get('status')}"])[:400])
+    raise SystemExit
+roles = d.get("roles") or {}
+bad_roles = [r for r, v in roles.items()
+             if not (v.get("login") and v.get("role_matches"))]
+seed = d.get("seed") or {}
+bad_seed = [k for k in ("listing_id", "deal_id", "conversation_id")
+            if not seed.get(k)]
+bad_checks = [k for k, v in (seed.get("checks") or {}).items() if not v]
+if bad_roles or bad_seed or bad_checks or len(roles) < 8:
+    print(f"FAIL roles_ok={len(roles) - len(bad_roles)}/{len(roles)} "
+          f"bad_roles={bad_roles} seed_missing={bad_seed} "
+          f"readback_failed={bad_checks}")
+else:
+    print("PASS")
+PY
+)"
+if [ "$pf_rc" -ne 0 ] || [ "$pf_verdict" != "PASS" ]; then
+  check api-preflight FAIL "exit=$pf_rc $pf_verdict"
+  gate_fail "role sign-in/seed preflight failed (exit=$pf_rc): $pf_verdict"
+fi
+check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing/deal/conversation ids non-empty and read back from staging DB"
+
+# Seed ids written by preflight (existing one-day-seed.env format).
+# shellcheck disable=SC1091
+[ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
+export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
+  QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}"
+if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+    || [ -z "$QA_CONVERSATION_ID" ]; then
+  check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
+  gate_fail "seed ids empty in one-day-seed.env despite preflight PASS"
+fi
+check seed-ids PASS "QA_LISTING_ID/QA_DEAL_ID/QA_CONVERSATION_ID non-empty (values not printed)"
+
+if [ "$FLOW_SET" = "api-only" ]; then
+  check maestro-preflight FAIL "skipped by flow_set=api-only (gate d/e NOT TESTED in this mode)"
+  write_preflight_json "PASS" "api-only mode: env+roles+seed gate passed; Maestro gate (d/e) NOT TESTED by flow_set"
+  python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
+  echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
+  echo "api-only done (staging only)"
+  exit 0
+fi
+
+# ---- emulator setup (needed for gate d/e, before any full flow) -----
+adb wait-for-device
+for s in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$s" 0 || true
+done
+adb install -r aqari-emulator.apk
+adb reverse tcp:8081 tcp:8081 || true
+[ -x "$HOME/.maestro/bin/maestro" ] || curl -fsSL "https://get.maestro.mobile.dev" | bash || true
+export PATH="$HOME/.maestro/bin:$PATH"
+start_metro || gate_fail "Metro did not come up (see metro-one-day.log)"
+
+warm_app() {
+  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
+  python3 qa/qa_lib.py wait-ready 180 || \
+    echo "warm_app: not ready in 180s (continuing; flow will judge)"
+  python3 qa/qa_lib.py dismiss-dialogs || true
+}
+
+# ---- gate (d)+(e): one real tap, verified result, real screenshot ---
+# Guest navigation only (forgot-password -> back to sign-in): no data,
+# no money, no denylist effect. Labels are the ones already used by
+# flows 01/03; if the parallel flow edit renames them, this gate fails
+# honestly as NOT TESTED instead of running 25 doomed flows.
+cat > "$OUT/preflight/preflight-flow.yaml" <<'YAML'
+appId: com.aqari.app
+---
+- launchApp:
+    clearState: false
+- openLink: aqari://auth/forgot-password
+- waitForAnimationToEnd:
+    timeout: 15000
+- assertVisible: "عودة لتسجيل الدخول"
+- tapOn:
+    text: "عودة لتسجيل الدخول"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "تسجيل الدخول"
+- takeScreenshot: preflight-signin
+YAML
+adb shell pm clear "$PKG" || true
+adb reverse tcp:8081 tcp:8081 || true
+warm_app
+pf_marker="$OUT/preflight/.marker"; touch "$pf_marker"; sleep 1
+timeout 180 maestro test \
+  --format junit \
+  --output "$OUT/preflight/preflight-junit.xml" \
+  "$OUT/preflight/preflight-flow.yaml" \
+  > "$OUT/preflight/preflight-maestro.log" 2>&1
+pf_maestro_rc=$?
+pf_shot="$(collect_screenshots preflight "$pf_marker")"
+pf_cap="$(screencap preflight)"
+[ -z "$pf_shot" ] && pf_shot="$pf_cap"
+if [ "$pf_maestro_rc" -ne 0 ]; then
+  check maestro-preflight FAIL "exit=$pf_maestro_rc; see preflight-maestro.log; screenshot=${pf_shot:-none}"
+  gate_fail "Maestro preflight flow failed (exit=$pf_maestro_rc): real tap/result not proven; screenshot=${pf_shot:-none}"
+fi
+check maestro-preflight PASS "tapped «عودة لتسجيل الدخول» and asserted «تسجيل الدخول» visible"
+if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
+  check screenshot FAIL "no non-empty screenshot file collected at preflight"
+  gate_fail "screenshot gate failed: no non-empty PNG collected"
+fi
+check screenshot PASS "non-empty screenshot saved: $pf_shot"
+write_preflight_json "PASS" "all preflight checks passed (env, roles, seed read-back, real Maestro tap+assert, screenshot)"
+echo "PREFLIGHT GATE PASSED — starting full run"
+
+# ---- full run: API matrix, re-seed, then Maestro groups -------------
 if [ "$FLOW_SET" != "maestro-only" ]; then
   python3 qa/run_api_matrix.py > "$OUT/api-matrix.log" 2>&1
   echo "api-matrix exit=$?"; tail -5 "$OUT/api-matrix.log" || true
@@ -92,29 +404,29 @@ cat "$OUT/seed-one-day.log" || true
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
   QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}"
-
-if [ "$FLOW_SET" = "api-only" ]; then
-  echo "api-only: maestro skipped by flow_set"
-  exit 0
+if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+    || [ -z "$QA_CONVERSATION_ID" ]; then
+  # Gate passed minutes ago; a re-seed failure now still stops the
+  # Maestro half rather than opening deal/ links with empty ids (#2).
+  for flow in 01-auth-signin 02-auth-signup-otp 03-auth-password \
+      04-seller-add-listing 05-seller-edit-my-listings \
+      06-buyer-request-property 07-buyer-offer 08-deal-parties \
+      09-deal-payments 10-deal-meeting-video 11-chat 12-contract \
+      13-witness 14-lawyer-assign-review 15-lawyer-verify 16-premium \
+      17-deals-review-guide 18-admin-part1 19-admin-part2 \
+      20-admin-part3 21-admin-part4 22-admin-part5 23-admin-part6 \
+      24-admin-part7 25-admin-part8; do
+    read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+    record_flow "$flow" "NOT TESTED" \
+      "re-seed after API matrix returned empty ids; Maestro half stopped (see seed-one-day.log)" \
+      "" "null" "null" "$tp" "$ap" "$wv" "-"
+  done
+  adb logcat -d > "$OUT/logcat-one-day.txt" || true
+  echo "qa-one-day stopped after API matrix: re-seed empty (staging only)"
+  exit 2
 fi
-
-# 2) One emulator, sequential role groups.
-adb wait-for-device
-for s in window_animation_scale transition_animation_scale animator_duration_scale; do
-  adb shell settings put global "$s" 0 || true
-done
-adb install -r aqari-emulator.apk
-adb reverse tcp:8081 tcp:8081 || true
-[ -x "$HOME/.maestro/bin/maestro" ] || curl -fsSL "https://get.maestro.mobile.dev" | bash || true
-export PATH="$HOME/.maestro/bin:$PATH"
-start_metro || exit 1
-
-warm_app() {
-  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
-  python3 qa/qa_lib.py wait-ready 180 || \
-    echo "warm_app: not ready in 180s (continuing; flow will judge)"
-  python3 qa/qa_lib.py dismiss-dialogs || true
-}
 
 run_group() { # $1=role $2..=flows
   local role="$1"; shift
@@ -125,8 +437,12 @@ run_group() { # $1=role $2..=flows
     if ! python3 qa/qa_lib.py sign-in "$role" \
         > "$OUT/maestro-critical/signin-$role.log" 2>&1; then
       for flow in "$@"; do
+        read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
         record_flow "$flow" "NOT TESTED" \
-          "sign-in failed for tagged $role account; see signin-$role.log"
+          "sign-in failed for tagged $role account; see signin-$role.log" \
+          "" "null" "null" "$tp" "$ap" "$wv" "-"
       done
       return 0
     fi
@@ -135,22 +451,52 @@ run_group() { # $1=role $2..=flows
   python3 qa/qa_lib.py dismiss-dialogs || true
   for flow in "$@"; do
     local log="$OUT/maestro-critical/$flow.log"
+    local marker="$OUT/maestro-critical/.marker-$flow"
+    read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+    touch "$marker"; sleep 1
     timeout 300 maestro test \
       -e QA_LISTING_ID="$QA_LISTING_ID" \
       -e QA_DEAL_ID="$QA_DEAL_ID" \
       -e QA_CONVERSATION_ID="$QA_CONVERSATION_ID" \
+      -e QA_NEW_LISTING_TITLE="QA إعلان بلا صور $(date +%s)" \
       --format junit \
       --output "$OUT/maestro-critical/$flow-junit.xml" \
       "qa/maestro-critical/$flow.yaml" > "$log" 2>&1
     local rc=$?
+    local shot taps_exec asserts_exec
+    shot="$(collect_screenshots "$flow" "$marker")"
     if [ "$rc" -eq 0 ]; then
-      record_flow "$flow" "PASS" \
-        "all clear-label steps asserted visible/tapped (denylist asserted only)"
-    elif [ "$rc" -eq 124 ]; then
-      record_flow "$flow" "FAIL (tool)" "maestro timeout 300s; see $flow.log"
+      taps_exec="$tp"; asserts_exec="$ap"
+      if [ "$tp" -eq 0 ] || [ "$ap" -eq 0 ]; then
+        record_flow "$flow" "NOT TESTED" \
+          "empty flow: planned taps=$tp asserts=$ap — Maestro exit 0 proves no button; strict PASS refused" \
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+      else
+        record_flow "$flow" "PASS" \
+          "strict: $tp tap(s) + $ap assert(s) all completed (denylist labels asserted only, effect via API matrix)" \
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "$bt"
+      fi
     else
-      record_flow "$flow" "FAIL (tool)" \
-        "maestro exit=$rc (assert/screenshot in log; triage app vs tool): $(tail -2 "$log" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+      # Failure screenshot is mandatory evidence, not best-effort text.
+      local cap; cap="$(screencap "$flow")"
+      [ -z "$shot" ] && shot="$cap"
+      if grep -qi "COMPLETED" "$log"; then
+        taps_exec="$(grep -ciE 'tap on .*completed' "$log" || true)"
+        asserts_exec="$(grep -ciE 'assert.*completed' "$log" || true)"
+      else
+        taps_exec="null"; asserts_exec="null"
+      fi
+      if [ "$rc" -eq 124 ]; then
+        record_flow "$flow" "FAIL (tool)" \
+          "maestro timeout 300s; see $flow.log; screenshot=${shot:-MISSING}" \
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+      else
+        record_flow "$flow" "FAIL (tool)" \
+          "maestro exit=$rc (triage app vs tool from log+screenshot): $(tail -2 "$log" 2>/dev/null | tr '\n' ' ' | cut -c1-180); screenshot=${shot:-MISSING}" \
+          "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-"
+      fi
     fi
     python3 qa/qa_lib.py dismiss-dialogs || true
   done
@@ -167,4 +513,5 @@ run_group admin 18-admin-part1 19-admin-part2 20-admin-part3 \
   25-admin-part8
 
 adb logcat -d > "$OUT/logcat-one-day.txt" || true
+echo "screenshots collected: $(find "$OUT/screenshots" -name '*.png' -size +0c | wc -l) non-empty PNG(s)"
 echo "qa-one-day done (staging only; does not prove production)"

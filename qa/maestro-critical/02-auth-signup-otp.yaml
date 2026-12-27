@@ -1,27 +1,57 @@
-# 02-auth-signup-otp — دور: guest — أزرار حرجة: 4
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 02-auth-signup-otp
+# الموجة: 1 (حرجة) | الدور: guest (غير مسجل)
+# نقطة البداية المعلنة: شاشة إنشاء حساب عبر رابط ثابت بلا معرّف
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): بريد staging جديد غير مسجل QA_SIGNUP_EMAIL + QA_SIGNUP_PASSWORD + QA_SIGNUP_NAME؛ تأكيد البريد مفعّل في staging (وإلا لن تظهر OTP ويُسجل NOT TESTED)
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://auth/sign-up
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0193 app/auth/sign-up.tsx:252 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
-# BTN-0194 app/auth/sign-up.tsx:255 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
-# BTN-0198 app/auth/verify-otp.tsx:169
+
+- openLink: aqari://auth/sign-up
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان الشاشة app/auth/sign-up.tsx:165 + i18n.ts:1030
+- assertVisible: "إنشاء حساب"
+# اختيار نوع الحساب «باحث عن عقار» app/auth/sign-up.tsx:36,175-191 + i18n.ts:1020
+- tapOn:
+    text: "باحث عن عقار"
+# حقول الاسم/البريد/كلمة المرور بلا placeholder ولا accessibilityLabel
+# (app/auth/sign-up.tsx:214,218,234) — TODO-SELECTIVE-TESTID: نستهدف الحقل أسفل تسميته
+# بمحدد Maestro النسبي below؛ إن فشل في أول تشغيل فهذا دليل testID انتقائي لهذه الحقول فقط.
+- tapOn:
+    below: "الاسم الكامل / اسم المسؤول"
+- inputText: ${QA_SIGNUP_NAME}
+- tapOn:
+    below: "البريد الإلكتروني"
+- inputText: ${QA_SIGNUP_EMAIL}
+- tapOn:
+    below: "كلمة المرور"
+- inputText: ${QA_SIGNUP_PASSWORD}
+- hideKeyboard
+# زر «متابعة» app/auth/sign-up.tsx:252 + i18n.ts:1040 — إرسال تسجيل حقيقي
 - scrollUntilVisible:
-    element: "إعادة إرسال الرمز"
+    element: "متابعة"
     direction: DOWN
-- assertVisible: "إعادة إرسال الرمز"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0198
-# BTN-0199 app/auth/verify-otp.tsx:185
-- scrollUntilVisible:
-    element: "تأكيد الحساب"
-    direction: DOWN
+- tapOn:
+    text: "متابعة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# بعد نجاح التسجيل مع تأكيد البريد ينتقل التطبيق لشاشة OTP app/auth/sign-up.tsx:108-121
+# عنوان OTP app/auth/verify-otp.tsx:124 + i18n.ts:1107؛ الرمز يُرسل تلقائيًا عند فتحها :61-82
+- extendedWaitUntil:
+    visible: "تأكيد بريدك الإلكتروني"
+    timeout: 20000
+- assertVisible: "تأكيد بريدك الإلكتروني"
+# «تأكيد الحساب» app/auth/verify-otp.tsx:188 + i18n.ts:1124 ظاهر (معطّل حتى 6 أرقام :186)
+# DENYLIST: لا ضغط عليه ولا على «إعادة إرسال الرمز» هنا؛ إكمال OTP بالرمز الفعلي NOT TESTED
+# في هذا المسار (يحتاج قراءة بريد staging) ويُثبت عبر API/المشغّل.
+# ملحوظة: «إعادة إرسال الرمز» لا يُؤكَّد كنص ظاهر لأن العدّاد يستبدله بعد الإرسال التلقائي
+# (app/auth/verify-otp.tsx:168-177) — كان هذا خطأ الصيغة القديمة.
 - assertVisible: "تأكيد الحساب"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0199
+- takeScreenshot: 02-auth-signup-otp
+
+# فحص أثر عند المشغّل/API: مستخدم جديد بالبريد الموسوم أُنشئ وبانتظار تأكيد البريد؛ يُحذف/يُدوَّر بعد الاختبار.

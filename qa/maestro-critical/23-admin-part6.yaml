@@ -1,67 +1,54 @@
-# 23-admin-part6 — دور: admin/finance/support — أزرار حرجة: 8
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 23-admin-part6
+# الموجة: 2 | الدور: admin مسجل (مدير منصة)
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://admin
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0149 app/admin/index.tsx:2524
-- scrollUntilVisible:
-    element: "خفض الثقة 10"
-    direction: DOWN
-- assertVisible: "خفض الثقة 10"
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
-    text: "خفض الثقة 10"
+    text: "حسابي"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0149
-# BTN-0150 app/admin/index.tsx:2531
+# رابط «لوحة إدارة المنصة» app/(tabs)/profile.tsx:939 + i18n.ts:529
 - scrollUntilVisible:
-    element: "رفع الثقة 10"
+    element: "لوحة إدارة المنصة"
     direction: DOWN
-- assertVisible: "رفع الثقة 10"
 - tapOn:
-    text: "رفع الثقة 10"
+    text: "لوحة إدارة المنصة"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
+# تبويبات الإدارة app/admin/index.tsx:1214-1227؛ الافتراضي flags :172 (قد يُستعاد قسم محفوظ :188، لذا نضغط التبويب المطلوب صراحة دائمًا)
+- assertVisible: "الرصد"
+# تبويب «المستخدمون» app/admin/index.tsx:1216 + i18n.ts:2208
+- scrollUntilVisible:
+    element: "المستخدمون"
+    direction: LEFT
+- tapOn:
+    text: "المستخدمون"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: btn-0150
+# حقل بحث المستخدمين الثابت أعلى القائمة app/admin/index.tsx:2439 + i18n.ts:2437
+- scrollUntilVisible:
+    element: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
+    direction: DOWN
+- tapOn:
+    text: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
+- inputText: "QA"
+- hideKeyboard
+- takeScreenshot: 23-admin-part6
+
+# TODO: بطاقات المستخدمين وأزرار الثقة/الحظر مشروطة ببيانات؛ DENYLIST لا ضغط على حظر/تعليق/خفض ثقة
+# (app/admin/index.tsx:2483-2548). «لا مستخدمين بعد.» حالة فارغة لا تُؤكَّد.
+# فحص أثر عند المشغّل/API: لا تغيير (بحث محلي فقط).
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0151 app/admin/index.tsx:2540 reason=duplicate-label-in-screen label=سحب صفة محامٍ
 # TODO-SELECTIVE-TESTID BTN-0152 app/admin/index.tsx:2548 reason=duplicate-label-in-screen label=سحب صفة محامٍ
-# BTN-0153 app/admin/index.tsx:2557
-- scrollUntilVisible:
-    element: "لا مستخدمين بعد."
-    direction: DOWN
-- assertVisible: "لا مستخدمين بعد."
-- tapOn:
-    text: "لا مستخدمين بعد."
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0153
-# BTN-0154 app/admin/index.tsx:2582
-- scrollUntilVisible:
-    element: "إغلاق الطلب"
-    direction: DOWN
-- assertVisible: "إغلاق الطلب"
-- tapOn:
-    text: "إغلاق الطلب"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0154
 # TODO-SELECTIVE-TESTID BTN-0155 app/admin/index.tsx:2642 reason=duplicate-label-in-screen label=توليد رابط تلقائي (مجاني)
 # TODO-SELECTIVE-TESTID BTN-0156 app/admin/index.tsx:2652 reason=duplicate-label-in-screen label=توليد رابط تلقائي (مجاني)

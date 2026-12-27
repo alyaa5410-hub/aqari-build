@@ -1,54 +1,51 @@
-# 16-premium — دور: seller/office/lawyer — أزرار حرجة: 7
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 16-premium
+# الموجة: 2 | الدور: seller مسجل (ليس محاميًا ولا مكتبًا مميزًا)
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب بائع موسوم على الخطة المجانية
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://premium
 - waitForAnimationToEnd:
     timeout: 15000
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+- tapOn:
+    text: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# رابط «الحساب المميز» app/(tabs)/profile.tsx:1000 + i18n.ts:543
+- scrollUntilVisible:
+    element: "الحساب المميز"
+    direction: DOWN
+- tapOn:
+    text: "الحساب المميز"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان مقارنة الباقات app/premium.tsx:807 + i18n.ts:874
+- assertVisible: "مقارنة الباقات"
+# قسم لماذا المميز app/premium.tsx:811 + i18n.ts:775
+- assertVisible: "لماذا الحساب المميز؟"
+# مدخل الدعم للمستخدم المسجل app/premium.tsx:835-843 + i18n.ts:3510-3511 — ضغطة تنقل آمنة
+- scrollUntilVisible:
+    element: "افتح تذكرة وتابع رد فريق الدعم"
+    direction: DOWN
+- tapOn:
+    text: "افتح تذكرة وتابع رد فريق الدعم"
+- waitForAnimationToEnd:
+    timeout: 5000
+# شاشة الدعم app/support.tsx:247-252 + i18n.ts:3516
+- assertVisible: "تذكرة جديدة"
+- takeScreenshot: 16-premium
+
+# TODO: نصوص مشروطة بالدور/الباقة («هذه الباقة متاحة للمحامين المعتمدين فقط.»، «طلبك قيد المراجعة»)
+# لا تُؤكَّد هنا؛ تظهر فقط لدور/حالة مهيأة وتُختبر بمسار دورها.
+# DENYLIST: إرسال طلب تفعيل مدفوع (app/premium.tsx:892-893) لا يُضغط؛ أثره في API.
+# فحص أثر عند المشغّل/API: لا طلب مميز أُنشئ بهذا المسار.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0425 app/premium.tsx:458 reason=text-dynamic label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0426 app/premium.tsx:500 reason=text-dynamic label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0427 app/premium.tsx:545 reason=text-dynamic label=UNKNOWN
-# BTN-0428 app/premium.tsx:604
-- scrollUntilVisible:
-    element: "هذه الباقة متاحة للمحامين المعتمدين فقط."
-    direction: DOWN
-- assertVisible: "هذه الباقة متاحة للمحامين المعتمدين فقط."
-- tapOn:
-    text: "هذه الباقة متاحة للمحامين المعتمدين فقط."
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0428
-# BTN-0431 app/premium.tsx:723
-- scrollUntilVisible:
-    element: "طلبك قيد المراجعة لدى الإدارة"
-    direction: DOWN
-- assertVisible: "طلبك قيد المراجعة لدى الإدارة"
-- tapOn:
-    text: "طلبك قيد المراجعة لدى الإدارة"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0431
-# BTN-0432 app/premium.tsx:758
-- scrollUntilVisible:
-    element: "ماذا يحدث بعد الاشتراك؟"
-    direction: DOWN
-- assertVisible: "ماذا يحدث بعد الاشتراك؟"
-- tapOn:
-    text: "ماذا يحدث بعد الاشتراك؟"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0432
 # TODO-SELECTIVE-TESTID BTN-0436 app/premium.tsx:893 reason=suspect-nearby-text label=UNKNOWN

@@ -1,17 +1,40 @@
-# 01-auth-signin — دور: guest — أزرار حرجة: 6
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 01-auth-signin
+# الموجة: 1 (حرجة) | الدور: guest (غير مسجل)
+# نقطة البداية المعلنة: شاشة الدخول عبر رابط ثابت بلا معرّف، أو من بوابة الدخول؛ المشغّل يضمن عدم وجود جلسة
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): QA_BUYER_EMAIL/QA_BUYER_PASSWORD لحساب staging موسوم (لا تُكتب هنا)
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://auth/sign-in
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0184 app/auth/sign-in.tsx:155 ممنوع أتمتة (API/RLS) label=رجوع
-# BTN-0185 app/auth/sign-in.tsx:172 ممنوع أتمتة (API/RLS) label=English
-# BTN-0189 app/auth/sign-in.tsx:265 ممنوع أتمتة (API/RLS) label=تسجيل الدخول
-# BTN-0190 app/auth/sign-in.tsx:291 ممنوع أتمتة (API/RLS) label=المتابعة عبر جوجل
-# BTN-0191 app/auth/sign-in.tsx:304 ممنوع أتمتة (API/RLS) label=UNKNOWN
-# BTN-0423 app/onboarding.tsx:87 ممنوع أتمتة (API/RLS) label=تخطي
+
+# رابط ثابت بلا معرّف (ليس رابطًا بمعرّف فارغ)
+- openLink: aqari://auth/sign-in
+- waitForAnimationToEnd:
+    timeout: 5000
+# ترحيب الشاشة app/auth/sign-in.tsx:184-187 + i18n.ts:995-996 (نص ثابت)
+- assertVisible: "بوابتك لامتلاك واستثمار أرقى العقارات"
+# حقلا الإدخال بعناوينهما المؤقتة app/auth/sign-in.tsx:215,235 + i18n.ts:997-998
+- tapOn:
+    text: "رقم الجوال أو البريد الإلكتروني"
+- inputText: ${QA_BUYER_EMAIL}
+- tapOn:
+    text: "كلمة المرور"
+- inputText: ${QA_BUYER_PASSWORD}
+- hideKeyboard
+# زر الدخول app/auth/sign-in.tsx:268 + i18n.ts:1001 — ضغطة حقيقية (ليس مالًا/توقيعًا/حذفًا)
+- tapOn:
+    text: "تسجيل الدخول"
+- waitForAnimationToEnd:
+    timeout: 5000
+# النتيجة المتوقعة: تبويبات التطبيق، «الرئيسية» app/(tabs)/_layout.tsx:24 + i18n.ts:12
+- extendedWaitUntil:
+    visible: "الرئيسية"
+    timeout: 20000
+# فحص أثر عند المشغّل/API: جلسة الحساب الموسوم صالحة (auth)؛ Maestro لا يفحص قاعدة.
+# DENYLIST: «المتابعة عبر جوجل» app/auth/sign-in.tsx:294 ظهور فقط هنا، لا ضغط (Google على جهاز حقيقي مسار منفصل NOT TESTED هنا).
+- assertVisible: "الرئيسية"
+- takeScreenshot: 01-auth-signin

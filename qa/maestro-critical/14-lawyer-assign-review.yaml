@@ -1,13 +1,109 @@
-# 14-lawyer-assign-review — دور: admin/lawyer — أزرار حرجة: 2
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 14-lawyer-assign-review
+# الموجة: 1 (حرجة) | الدور: buyer مسجل طرف في الصفقة
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة offer_accepted بلا محامٍ معيّن بعنوان QA_LISTING_TITLE + محامٍ معتمد QA_LAWYER_NAME؛ وصفقة ثانية QA_REVIEW_DEAL_ID بمرحلة deposit_paid فأعلى بمحامٍ معيّن وبلا تقييم
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://lawyer-review
 - waitForAnimationToEnd:
     timeout: 15000
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+- tapOn:
+    text: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
+- scrollUntilVisible:
+    element: "صفقاتي"
+    direction: DOWN
+- tapOn:
+    text: "صفقاتي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
+- assertVisible: "صفقاتي"
+# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
+- assertVisible: "تفاصيل الصفقة"
+
+# زر تعيين محامٍ عند غياب محامٍ app/deal/[dealId].tsx:939-945 + i18n.ts:1703,1707
+- scrollUntilVisible:
+    element: "تعيين محامٍ"
+    direction: DOWN
+- tapOn:
+    text: "تعيين محامٍ"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان شاشة التعيين app/lawyer/assign/[dealId].tsx:148 + i18n.ts:1976
+- assertVisible: "اختر محاميًا مسجَّلاً"
+# اختيار المحامي المزروع من القائمة app/lawyer/assign/[dealId].tsx:165-185 (accessibilityLabel=الاسم)
+- scrollUntilVisible:
+    element: "${QA_LAWYER_NAME}"
+    direction: DOWN
+- tapOn:
+    text: "${QA_LAWYER_NAME}"
+- waitForAnimationToEnd:
+    timeout: 5000
+# بعد الاختيار يظهر حقل الأتعاب app/lawyer/assign/[dealId].tsx:201 + i18n.ts:1983
+- assertVisible: "نسبة أتعاب المحامي (%)"
+# زر التعيين app/lawyer/assign/[dealId].tsx:219-224 (assignButton i18n.ts:1984) — ضغطة حقيقية
+- tapOn:
+    text: "تعيين المحامي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# نجاح التعيين app/lawyer/assign/[dealId].tsx:123 + i18n.ts:1974 (حالة مهيأة بالتعيين أعلاه)
+- extendedWaitUntil:
+    visible: "سيظهر للمحامي في اللوحة بانتظار قبوله.*"
+    timeout: 20000
+- assertVisible: "سيظهر للمحامي في اللوحة بانتظار قبوله.*"
+- takeScreenshot: 14-lawyer-assign-review
+# إغلاق حوار النجاح src/components/DialogHost.tsx:186-188 + i18n.ts:2712
+- tapOn:
+    text: "حسناً"
+- waitForAnimationToEnd:
+    timeout: 5000
+
+# فحص أثر عند المشغّل/API: تعيين محامٍ جديد للصفقة بحالة انتظار قبول المحامي؛ يُلغى/يُدوَّر بعد الاختبار.
+# ── تقييم المحامي (صفقة ثانية مهيأة) ──
+# مدخل التقييم من المحادثة مشروط بالمرحلة وغياب تقييم سابق app/chat/[conversationId].tsx:629-632؛
+# رابط بمعرّف مزروع وبوابة مسبقة: QA_REVIEW_DEAL_ID غير فارغ ومهيأ كما في الترويسة.
+- openLink: aqari://lawyer-review/${QA_REVIEW_DEAL_ID}
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان التقييم app/lawyer-review/[dealId].tsx:112 + i18n.ts:1838
+- extendedWaitUntil:
+    visible: "قيّم تجربتك مع المحامي"
+    timeout: 20000
+- assertVisible: "قيّم تجربتك مع المحامي"
+# حقل التعليق app/lawyer-review/[dealId].tsx:126 + i18n.ts:1839
+- tapOn:
+    text: "اكتب تعليقًا (اختياري)..."
+- inputText: "QA"
+- hideKeyboard
+# زر الإرسال app/lawyer-review/[dealId].tsx:82,137 + i18n.ts:1840؛ بلا نجوم يظهر تنبيه الاختيار
+# app/lawyer-review/[dealId].tsx:71 + i18n.ts:2220 (حالة مهيأة: لم تُختر نجوم — TODO-SELECTIVE-TESTID للنجوم بلا تسمية)
+- tapOn:
+    text: "إرسال التقييم"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "اختر تقييمك بالنجوم أولًا."
+    timeout: 10000
+- assertVisible: "اختر تقييمك بالنجوم أولًا."
+- takeScreenshot: 14-lawyer-assign-review-review
+
+# فحص أثر عند المشغّل/API: لا تقييم سُجل (التنبيه أوقف الإرسال)؛ إرسال تقييم كامل NOT TESTED حتى تُستهدف النجوم.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0349 app/lawyer/assign/[dealId].tsx:219 reason=no-label-found label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0363 app/lawyer-review/[dealId].tsx:137 reason=no-label-found label=UNKNOWN

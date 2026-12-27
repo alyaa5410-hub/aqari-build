@@ -1,29 +1,55 @@
-# 25-admin-part8 — دور: admin/finance/support — أزرار حرجة: 6
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 25-admin-part8
+# الموجة: 2 | الدور: admin مسجل (مدير منصة)
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://admin
 - waitForAnimationToEnd:
     timeout: 15000
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+- tapOn:
+    text: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# رابط «لوحة إدارة المنصة» app/(tabs)/profile.tsx:939 + i18n.ts:529
+- scrollUntilVisible:
+    element: "لوحة إدارة المنصة"
+    direction: DOWN
+- tapOn:
+    text: "لوحة إدارة المنصة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# تبويبات الإدارة app/admin/index.tsx:1214-1227؛ الافتراضي flags :172 (قد يُستعاد قسم محفوظ :188، لذا نضغط التبويب المطلوب صراحة دائمًا)
+- assertVisible: "الرصد"
+# تبويب «المكاتب» app/admin/index.tsx:1217 + i18n.ts:2209
+- scrollUntilVisible:
+    element: "المكاتب"
+    direction: LEFT
+- tapOn:
+    text: "المكاتب"
+- waitForAnimationToEnd:
+    timeout: 5000
+# ترويسة قسم المكاتب الثابتة: رقم واتساب المنصة app/admin/index.tsx:2825 + i18n.ts:2465
+- scrollUntilVisible:
+    element: "رقم واتساب المنصة (الوسيط)"
+    direction: DOWN
+- assertVisible: "رقم واتساب المنصة (الوسيط)"
+# حقل الرقم app/admin/index.tsx:2834 (placeholder ثابت) — ضغطة تركيز بلا حفظ
+- tapOn:
+    text: "9665XXXXXXXX"
+- hideKeyboard
+- takeScreenshot: 25-admin-part8
+
+# TODO: «لا توجد مكاتب بعد.» (i18n.ts:2552) حالة فارغة مشروطة — لا تُؤكَّد؛ بطاقات المكاتب بزرع مكتب.
+# DENYLIST ظهور فقط بلا ضغط: «حفظ الرقم» (app/admin/index.tsx:2845)، إخفاء/تمييز مكتب (:2857-2874).
+# فحص أثر عند المشغّل/API: رقم واتساب المنصة لم يتغير (تركيز فقط بلا حفظ).
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0165 app/admin/index.tsx:2858 reason=duplicate-label-in-screen label=إلغاء التمييز
 # TODO-SELECTIVE-TESTID BTN-0166 app/admin/index.tsx:2859 reason=duplicate-label-in-screen label=إلغاء التمييز
 # TODO-SELECTIVE-TESTID BTN-0167 app/admin/index.tsx:2860 reason=duplicate-label-in-screen label=إلغاء التمييز
 # TODO-SELECTIVE-TESTID BTN-0168 app/admin/index.tsx:2864 reason=duplicate-label-in-screen label=إلغاء التمييز
-# BTN-0169 app/admin/index.tsx:2874
-- scrollUntilVisible:
-    element: "لا توجد مكاتب بعد."
-    direction: DOWN
-- assertVisible: "لا توجد مكاتب بعد."
-- tapOn:
-    text: "لا توجد مكاتب بعد."
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0169
-# BTN-0170 app/admin/index.tsx:2908 ممنوع أتمتة (API/RLS) label=فتح المستند في تبويب جديد

@@ -1,49 +1,57 @@
-# 19-admin-part2 — دور: admin/finance/support — أزرار حرجة: 8
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 19-admin-part2
+# الموجة: 2 | الدور: admin مسجل (مدير منصة)
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://admin
 - waitForAnimationToEnd:
     timeout: 15000
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
+- tapOn:
+    text: "حسابي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# رابط «لوحة إدارة المنصة» app/(tabs)/profile.tsx:939 + i18n.ts:529
+- scrollUntilVisible:
+    element: "لوحة إدارة المنصة"
+    direction: DOWN
+- tapOn:
+    text: "لوحة إدارة المنصة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# تبويبات الإدارة app/admin/index.tsx:1214-1227؛ الافتراضي flags :172 (قد يُستعاد قسم محفوظ :188، لذا نضغط التبويب المطلوب صراحة دائمًا)
+- assertVisible: "الرصد"
+# تبويب «المقابل المالي» app/admin/index.tsx:1222 + i18n.ts:2214
+- scrollUntilVisible:
+    element: "المقابل المالي"
+    direction: LEFT
+- tapOn:
+    text: "المقابل المالي"
+- waitForAnimationToEnd:
+    timeout: 5000
+# عنوان قائمة عمل المشغّل الثابت في القسم app/admin/index.tsx:1430 + i18n.ts:2507
+- scrollUntilVisible:
+    element: "قائمة عمل المشغّل"
+    direction: DOWN
+- assertVisible: "قائمة عمل المشغّل"
+# عنوان اعتماد الدفعات app/admin/index.tsx:1441 + i18n.ts:2509 — ضغطة على العنوان للتمرير/التحقق
+- scrollUntilVisible:
+    element: "بانتظار اعتماد الدفعات الواردة"
+    direction: DOWN
+- tapOn:
+    text: "بانتظار اعتماد الدفعات الواردة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 19-admin-part2
+
+# DENYLIST ظهور فقط بلا ضغط: اعتماد/رفض دفعات وإفراج/استرداد/إبطال (app/admin/index.tsx:1503 فأعلى)؛ أثرها في API.
+# فحص أثر عند المشغّل/API: لا معاملة تغيرت بهذا المسار.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0108 app/admin/index.tsx:1473 reason=text-dynamic label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0110 app/admin/index.tsx:1503 reason=duplicate-label-in-screen label=اعتماد
 # TODO-SELECTIVE-TESTID BTN-0111 app/admin/index.tsx:1506 reason=duplicate-label-in-screen label=رفض
-# BTN-0112 app/admin/index.tsx:1549
-- scrollUntilVisible:
-    element: "الإفراج (التحويل الفعلي)"
-    direction: DOWN
-- assertVisible: "الإفراج (التحويل الفعلي)"
-- tapOn:
-    text: "الإفراج (التحويل الفعلي)"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0112
-# BTN-0113 app/admin/index.tsx:1586 ممنوع أتمتة (API/RLS) label=UNKNOWN
-# BTN-0114 app/admin/index.tsx:1620 ممنوع أتمتة (API/RLS) label=تأكيد الاسترداد
-# BTN-0116 app/admin/index.tsx:1668
-- scrollUntilVisible:
-    element: "تأكيد الإبطال"
-    direction: DOWN
-- assertVisible: "تأكيد الإبطال"
-# DENYLIST label: appearance asserted only, never tapped here (API matrix proves effect)
-- takeScreenshot: btn-0116
-# BTN-0118 app/admin/index.tsx:1814
-- scrollUntilVisible:
-    element: "المعاملات الحية (Escrow-Ledger)"
-    direction: DOWN
-- assertVisible: "المعاملات الحية (Escrow-Ledger)"
-- tapOn:
-    text: "المعاملات الحية (Escrow-Ledger)"
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0118

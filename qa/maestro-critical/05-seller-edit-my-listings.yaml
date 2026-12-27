@@ -1,55 +1,69 @@
-# 05-seller-edit-my-listings — دور: seller — أزرار حرجة: 8
-# حساب موسوم staging فقط عبر متغيرات بيئة، لا أسرار في الملف. one-day critical flow: clear labels asserted, no optional pass.
-# الأزرار الممنوعة (API) لا تُضغط هنا؛ الغامضة معلّمة TODO بدليل SELECTIVE_TESTID_EVIDENCE.csv
+# 05-seller-edit-my-listings
+# الموجة: 1 (حرجة) | الدور: seller مسجل مالك الإعلان المزروع
+# نقطة البداية المعلنة: التبويبات الرئيسية
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): إعلان مزروع يملكه البائع: QA_LISTING_TITLE + QA_LISTING_ID + QA_EDITED_TITLE
+# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
-# Role sign-in + tagged seed happen in qa-one-day.sh (qa_lib) before this flow.
-- openLink: aqari://my-listings
 - waitForAnimationToEnd:
     timeout: 15000
-# BTN-0331 app/edit-listing/[id].tsx:353
-- scrollUntilVisible:
-    element: "تحديد الموقع على الخريطة"
-    direction: DOWN
-- assertVisible: "تحديد الموقع على الخريطة"
+# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
 - tapOn:
-    text: "تحديد الموقع على الخريطة"
+    text: "حسابي"
 - waitForAnimationToEnd:
     timeout: 5000
-- pressKey: Back
+# رابط «إعلاناتي» app/(tabs)/profile.tsx:954 + i18n.ts:531
+- scrollUntilVisible:
+    element: "إعلاناتي"
+    direction: DOWN
+- tapOn:
+    text: "إعلاناتي"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: btn-0331
+# الإعلان المزروع ظاهر في قائمتي (بطاقة app/my-listings.tsx:316-338)
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+- assertVisible: "${QA_LISTING_TITLE}"
+# فتح التعديل من القائمة غامض: زر القائمة ⋮ تسميته الوصولية هي عنوان الإعلان نفسه
+# (app/my-listings.tsx:326-334) مكررة مع نص البطاقة — TODO-SELECTIVE-TESTID لهذا الزر.
+# لذلك: رابط تعديل بمعرّف مزروع، وبوابة مسبقة إلزامية: المشغّل ضمن QA_LISTING_ID غير فارغ
+# ويخص هذا البائع قبل التشغيل (فشل الزرع = إيقاف التشغيل، لا فتح رابط بمعرّف فارغ).
+- openLink: aqari://edit-listing/${QA_LISTING_ID}
+- waitForAnimationToEnd:
+    timeout: 5000
+# شاشة التعديل: تسمية العنوان app/edit-listing/[id].tsx:265 + i18n.ts:1229
+- assertVisible: "عنوان الإعلان"
+# تعديل العنوان: الحقل ممتلئ بالقيمة المزروعة، نضغطه ونستبدل النص
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- eraseText
+- inputText: ${QA_EDITED_TITLE}
+- hideKeyboard
+# زر الحفظ app/edit-listing/[id].tsx:403 (saveButton i18n.ts:1268) — يُمرَّر إليه
+- scrollUntilVisible:
+    element: "حفظ التعديلات"
+    direction: DOWN
+- tapOn:
+    text: "حفظ التعديلات"
+- waitForAnimationToEnd:
+    timeout: 5000
+# نجاح الحفظ app/edit-listing/[id].tsx:203 + i18n.ts:1269 (حالة مهيأة بالحفظ أعلاه)
+- extendedWaitUntil:
+    visible: "تم تحديث بيانات الإعلان."
+    timeout: 20000
+- assertVisible: "تم تحديث بيانات الإعلان."
+- takeScreenshot: 05-seller-edit-my-listings
+
+# فحص أثر عند المشغّل/API: عنوان الإعلان QA_LISTING_ID أصبح QA_EDITED_TITLE في القاعدة، ثم يُعاد لأصله.
+# DENYLIST: «حذف نهائيًا»/«تحديد كمباع أو مؤجر» (app/my-listings.tsx:169,204) لا تُضغط.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
 # TODO-SELECTIVE-TESTID BTN-0332 app/edit-listing/[id].tsx:381 reason=duplicate-label-in-screen label=الرئيسية
 # TODO-SELECTIVE-TESTID BTN-0333 app/edit-listing/[id].tsx:384 reason=duplicate-label-in-screen label=الرئيسية
-# BTN-0334 app/edit-listing/[id].tsx:394
-- scrollUntilVisible:
-    element: "تُعرض كل الصور في معرض تفاصيل الإعلان."
-    direction: DOWN
-- assertVisible: "تُعرض كل الصور في معرض تفاصيل الإعلان."
-- tapOn:
-    text: "تُعرض كل الصور في معرض تفاصيل الإعلان."
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0334
 # TODO-SELECTIVE-TESTID BTN-0335 app/edit-listing/[id].tsx:404 reason=no-label-found label=UNKNOWN
-# BTN-0397 app/my-listings.tsx:282
-- scrollUntilVisible:
-    element: "حاول مرة أخرى."
-    direction: DOWN
-- assertVisible: "حاول مرة أخرى."
-- tapOn:
-    text: "حاول مرة أخرى."
-- waitForAnimationToEnd:
-    timeout: 5000
-- pressKey: Back
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: btn-0397
 # TODO-SELECTIVE-TESTID BTN-0399 app/my-listings.tsx:319 reason=text-dynamic label=UNKNOWN
 # TODO-SELECTIVE-TESTID BTN-0402 app/my-listings.tsx:349 reason=no-label-found label=UNKNOWN
