@@ -22,9 +22,9 @@ on:
         type: string
         default: "608c608b2d0da08a6e861df6181bcd863e68bd80"
       flow_set:
-        description: "المجموعة: critical-25 الكل / api-only / maestro-only"
+        description: "المجموعة: critical-25 الكل / api-only / maestro-only / preflight-only البوابة وحدها"
         type: choice
-        options: [critical-25, api-only, maestro-only]
+        options: [critical-25, api-only, maestro-only, preflight-only]
         default: critical-25
 
 concurrency:
