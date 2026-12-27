@@ -37,14 +37,14 @@ appId: com.aqari.app
 # decide the verify screen state itself (verified banner + notes).
 - extendedWaitUntil:
     visible: ".*تم اعتماد المستندات.*"
-    timeout: 20000
+    timeout: 15000
 - assertVisible: ".*تم اعتماد المستندات.*"
 - scrollUntilVisible:
     element: "ملاحظات (إلزامية عند الرفض)"
     direction: DOWN
     centerElement: true
     speed: 20
-    timeout: 30000
+    timeout: 15000
 - assertVisible: "ملاحظات (إلزامية عند الرفض)"
 - takeScreenshot: 15-lawyer-verify
 

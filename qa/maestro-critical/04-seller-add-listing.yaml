@@ -93,7 +93,7 @@ appId: com.aqari.app
 # نجاح النشر بلا صور app/add-listing.tsx:495 + i18n.ts:1196 (حالة مهيأة بالنشر أعلاه)
 - extendedWaitUntil:
     visible: "تم نشر إعلانك، وسيظهر في التصفح العام."
-    timeout: 30000
+    timeout: 15000
 - assertVisible: "تم نشر إعلانك، وسيظهر في التصفح العام."
 # إغلاق حوار النجاح «حسناً» i18n.ts:2714 ثم صفحة تفاصيل الإعلان app/add-listing.tsx:499
 - tapOn:

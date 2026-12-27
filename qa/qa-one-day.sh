@@ -485,6 +485,10 @@ adb wait-for-device
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$s" 0 || true
 done
+# Board 2026-12-27 (#17): suppress background-app ANR dialogs (Pixel
+# Launcher covered Aqari for 90 min). Harmless if unsupported.
+adb shell settings put global anr_show_background 0 || true
+adb shell settings put secure anr_show_background 0 || true
 adb install -r aqari-emulator.apk
 # release build: no adb reverse / Metro (board #6)
 [ -x "$HOME/.maestro/bin/maestro" ] || curl -fsSL "https://get.maestro.mobile.dev" | bash || true
@@ -493,8 +497,8 @@ check build-type PASS "release staging APK expected (workflow assembleRelease, J
 
 warm_app() {
   adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 || true
-  python3 qa/qa_lib.py wait-ready 180 || \
-    echo "warm_app: not ready in 180s (continuing; flow will judge)"
+  python3 qa/qa_lib.py wait-ready 45 || \
+    echo "warm_app: not ready in 45s (continuing; flow will judge)"
   python3 qa/qa_lib.py dismiss-dialogs || true
 }
 
@@ -544,7 +548,7 @@ YAML
 adb shell pm clear "$PKG" || true
 warm_app
 pf_marker="$OUT/preflight/.marker"; touch "$pf_marker"; sleep 1
-timeout 180 maestro test \
+timeout 90 maestro test \
   --format junit \
   --output "$OUT/preflight/preflight-junit.xml" \
   "$OUT/preflight/preflight-flow.yaml" \
@@ -605,9 +609,8 @@ fi
 # recorded NOT TESTED with that reason (never silently dropped).
 CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
 cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
-  # Ahmed 2026-12-27: in a rerun every flow is decided on its own;
-  # the breaker must not stop the remaining undecided flows.
-  [ "$RERUN" = 1 ] && return 0
+  # Board 2026-12-27: breaker ACTIVE in rerun too - 3 failures with
+  # the same cause stop the group (time is the axis; #17 burned 90m).
   # Board #6: 3 consecutive flows with zero verified taps stop the
   # run regardless of cause signature (signature kept as diagnosis).
   if [ "$1" = "PASS" ] && [ "${3:-0}" != "0" ] && [ "${3:-null}" != "null" ]; then
@@ -624,6 +627,7 @@ cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
       sig="$1:$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]' | sed -E 's/[0-9a-f-]{8,}/#/g; s/[0-9]+/#/g' | cut -c1-120)"
       if [ "$sig" = "$CB_SIG" ]; then CB_STREAK=$((CB_STREAK+1)); else CB_SIG="$sig"; CB_STREAK=1; fi
       if [ "$CB_NOPROGRESS" -ge 3 ]; then CB_TRIPPED="no-progress: 3 consecutive flows, zero verified taps (last: $sig)"; echo "CIRCUIT BREAKER maestro: $CB_TRIPPED"; fi
+      if [ "$CB_STREAK" -ge 3 ] && [ -z "$CB_TRIPPED" ]; then CB_TRIPPED="same-cause: 3 consecutive failures ($sig)"; echo "CIRCUIT BREAKER maestro: $CB_TRIPPED"; fi
       ;;
     *) CB_SIG=""; CB_STREAK=0 ;;
   esac
@@ -656,6 +660,7 @@ EOF
           "sign-in failed for tagged $role account; see signin-$role.log" \
           "" "null" "null" "$tp" "$ap" "$wv" "-"
       done
+      cb_note "NOT TESTED" "sign-in failed for tagged $role account" "null"
       return 0
     fi
     echo "signed in: $role"
@@ -692,7 +697,12 @@ EOF
       continue
     fi
     touch "$marker"; sleep 1
-    timeout 180 maestro test \
+    # Board timeouts: short journey 90s, long 150s; never 180s.
+    local flow_timeout=90
+    case "$flow" in
+      04-*|06-*|07-*|12-*|14-*|16-*) flow_timeout=150;;
+    esac
+    timeout "$flow_timeout" maestro test \
       -e QA_LISTING_ID="$QA_LISTING_ID" \
       -e QA_DEAL_ID="$QA_DEAL_ID" \
       -e QA_CONVERSATION_ID="$QA_CONVERSATION_ID" \
@@ -760,7 +770,7 @@ EOF
       fi
       if [ "$rc" -eq 124 ]; then
         record_flow "$flow" "FAIL (tool)" \
-          "maestro timeout 180s; see $flow.log; screenshot=${shot:-MISSING}" \
+          "maestro timeout ${flow_timeout}s; see $flow.log; screenshot=${shot:-MISSING}" \
           "$shot" "$taps_exec" "$asserts_exec" "$tp" "$ap" "$wv" "-" "$taps_verified"
       else
         record_flow "$flow" "FAIL (tool)" \
@@ -863,6 +873,7 @@ if [ "$RERUN" = 1 ]; then
   # own emulator; strict PASS criteria unchanged. Default 1 = serial.
   SHARD_I="${QA_SHARD_INDEX:-0}"; SHARD_N="${QA_SHARD_COUNT:-1}"
   SHARD_POS=0
+  LAST_RESULT_EPOCH=$(date +%s)
   while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
     SHARD_POS=$((SHARD_POS+1))
@@ -877,7 +888,16 @@ if [ "$RERUN" = 1 ]; then
       18-*|19-*|20-*|21-*|22-*|23-*|24-*|25-*) role=admin;;
       *) echo "RERUN: unknown flow $flow skipped"; continue;;
     esac
+    if [ -n "$CB_TRIPPED" ]; then
+      echo "RERUN STOPPED: $CB_TRIPPED"; break
+    fi
+    if [ $(( $(date +%s) - LAST_RESULT_EPOCH )) -gt 600 ]; then
+      CB_TRIPPED="no result for 10 minutes in this shard (board stop rule)"
+      echo "RERUN STOPPED: $CB_TRIPPED"; break
+    fi
     run_group "$role" "$flow" </dev/null
+    LAST_RESULT_EPOCH=$(date +%s)
+    echo "FLOW RESULT $flow at $(date -u +%H:%M:%S) UTC (immediate, per board)"
   done 3< "$RERUN_FILE"
   # Completeness gate: every listed flow must have a result row.
   # A missing row is recorded NOT TESTED with reason, never dropped
@@ -892,7 +912,7 @@ sys.exit(0 if any(r.get('step')=='$flow' for r in rows) else 1)
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
       record_flow "$flow" "NOT TESTED" \
-        "rerun completeness gate: flow produced no result row (runner bug); recorded, not dropped" \
+        "rerun completeness gate: no result row (${CB_TRIPPED:-runner bug}); recorded, not dropped" \
         "" "null" "null" "$tp" "$ap" "$wv" "-" "null"
     fi
   done

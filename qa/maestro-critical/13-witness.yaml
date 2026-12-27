@@ -20,7 +20,7 @@ appId: com.aqari.app
 # عنوان شاشة الشهادة app/witness/[token].tsx:172 + i18n.ts:2897
 - extendedWaitUntil:
     visible: "الشهادة على العقد"
-    timeout: 20000
+    timeout: 15000
 - assertVisible: "الشهادة على العقد"
 # خطوة الهوية app/witness/[token].tsx:204-226 + i18n.ts:2902
 - assertVisible: "1) تأكيد الهوية"

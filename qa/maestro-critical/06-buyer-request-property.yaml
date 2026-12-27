@@ -32,7 +32,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     speed: 20
-    timeout: 60000
+    timeout: 15000
 - tapOn:
     below: "رقم التواصل *"
 - inputText: ${QA_REQUEST_PHONE}
@@ -48,7 +48,7 @@ appId: com.aqari.app
 # نجاح الإرسال app/request-property.tsx:117 + i18n.ts:1325 (بداية النص)
 - extendedWaitUntil:
     visible: "حُفظ طلبك.*"
-    timeout: 20000
+    timeout: 15000
 - assertVisible: "حُفظ طلبك.*"
 # إغلاق حوار النجاح «حسناً» src/components/DialogHost.tsx:186-188 + i18n.ts:2712
 - tapOn:

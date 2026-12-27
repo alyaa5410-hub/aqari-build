@@ -21,7 +21,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     speed: 20
-    timeout: 60000
+    timeout: 15000
 - tapOn:
     text: "صفقاتي"
 - waitForAnimationToEnd:
@@ -63,7 +63,7 @@ appId: com.aqari.app
 # نجاح الإرسال app/offer/[dealId].tsx:144 + i18n.ts:1802
 - extendedWaitUntil:
     visible: "تم إرسال عرضك"
-    timeout: 20000
+    timeout: 15000
 - assertVisible: "تم إرسال عرضك"
 - takeScreenshot: 07-buyer-offer
 

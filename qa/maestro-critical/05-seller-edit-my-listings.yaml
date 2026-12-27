@@ -21,7 +21,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     speed: 20
-    timeout: 30000
+    timeout: 15000
 - tapOn:
     text: "إعلاناتي"
 - waitForAnimationToEnd:
@@ -32,7 +32,7 @@ appId: com.aqari.app
     direction: DOWN
     centerElement: true
     speed: 20
-    timeout: 30000
+    timeout: 15000
 - assertVisible: "${QA_LISTING_TITLE}"
 # فتح التعديل من القائمة غامض: زر القائمة ⋮ تسميته الوصولية هي عنوان الإعلان نفسه
 # (app/my-listings.tsx:326-334) مكررة مع نص البطاقة — TODO-SELECTIVE-TESTID لهذا الزر.
@@ -60,7 +60,7 @@ appId: com.aqari.app
 # نجاح الحفظ app/edit-listing/[id].tsx:203 + i18n.ts:1269 (حالة مهيأة بالحفظ أعلاه)
 - extendedWaitUntil:
     visible: "تم تحديث بيانات الإعلان."
-    timeout: 20000
+    timeout: 15000
 - assertVisible: "تم تحديث بيانات الإعلان."
 - takeScreenshot: 05-seller-edit-my-listings
 

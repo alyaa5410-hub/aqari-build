@@ -122,7 +122,7 @@ anr_nodes = [node(text="Pixel Launcher isn't responding", pkg=LAUNCHER),
              node(text="Wait", pkg=LAUNCHER, y=1400)]
 title, btn = find_anr_dialog(anr_nodes)
 check("ANR dialog detected", title, "Pixel Launcher isn't responding")
-check("ANR prefers Wait button", btn["text"], "Wait")
+check("ANR prefers Close app button (#17 board fix)", btn["text"], "Close app")
 check("no ANR on normal Aqari screen",
       find_anr_dialog([node(text="الرئيسية"), node(text="بحث")]),
       (None, None))

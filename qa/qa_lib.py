@@ -189,7 +189,7 @@ APP_READY_RE = re.compile(
     r"الرئيسية|المتابعة عبر جوجل|بطاقة بيانات المكتب")
 
 
-def wait_until_app_ready(timeout=180):
+def wait_until_app_ready(timeout=45):
     """Poll until Aqari UI text is actually visible (splash gone).
 
     Dismisses system ANR dialogs on every round (hierarchy() does).
@@ -221,7 +221,7 @@ def clear_and_launch(wait=None):
     run("reverse", "tcp:8081", "tcp:8081", timeout=30)
     shell("monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER",
           "1", timeout=60)
-    return wait_until_app_ready(timeout=wait or 180)
+    return wait_until_app_ready(timeout=wait or 45)
 
 
 def deeplink(route, wait=3):
@@ -302,7 +302,9 @@ def _dump_hierarchy():
 
 
 ANR_RE = re.compile(r"isn.t responding|keeps stopping|لا يستجيب", re.I)
-ANR_BUTTONS = ("Wait", "انتظار", "Close app", "إغلاق التطبيق")
+# Board 2026-12-27 (#17): Wait kept the dead launcher alive and the
+# dialog returned instantly, burning 90 min. Close app first.
+ANR_BUTTONS = ("Close app", "إغلاق التطبيق", "Wait", "انتظار")
 
 def find_anr_dialog(nodes):
     """Run #3 root cause: a Pixel Launcher ANR dialog covered Aqari for
@@ -324,7 +326,7 @@ def find_anr_dialog(nodes):
             return title, buttons[label]
     return title, None
 
-def dismiss_system_dialogs(max_rounds=5):
+def dismiss_system_dialogs(max_rounds=3):
     """Tap Wait/Close on system ANR dialogs (explicit, logged; this is
     the ONLY foreign-package tap ever made, and only on ANR dialogs).
     Returns list of dismissed dialog titles."""
@@ -342,10 +344,15 @@ def dismiss_system_dialogs(max_rounds=5):
               f"via {button['text'] if button else 'BACK'}")
         if button:
             shell("input", "tap", str(button["x"]), str(button["y"]),
-                  timeout=30)
+                  timeout=15)
+            # Kill the ANR'd foreign app so it cannot re-dialog; the
+            # launcher restarts clean if ever needed. Never Aqari.
+            pkg = button.get("package") or ""
+            if pkg and pkg != PKG:
+                shell("am", "force-stop", pkg, timeout=15)
         else:
-            shell("input", "keyevent", "4", timeout=30)
-        time.sleep(3)
+            shell("input", "keyevent", "4", timeout=15)
+        time.sleep(1)
     return dismissed
 
 def hierarchy():
@@ -890,7 +897,7 @@ def classify_post_signin(texts):
     return "other"
 
 
-def relaunch_keep_state(wait=180):
+def relaunch_keep_state(wait=45):
     """Force-stop + relaunch WITHOUT pm clear: session and the
     account-setup cache survive, so a confirmed account whose cache
     was marked by the DB check goes straight home."""
@@ -924,7 +931,7 @@ def recover_from_setup_card(wait_home=25):
     return False
 
 
-def sign_in(email, password, wait_home=45):
+def sign_in(email, password, wait_home=30):
     """Fresh sign-in via UI. Returns True iff home tab label appears.
 
     Two attempts: cold Metro bundle + ANR dialogs made single fixed-
@@ -937,7 +944,7 @@ def sign_in(email, password, wait_home=45):
     # cold-bundle/ANR/staging latency, not role or app. A third
     # attempt with a fresh clear converts most of those zeros; the
     # shard script also retries qa_lib once after Maestro.
-    for attempt in (1, 2, 3):
+    for attempt in (1, 2):
         clear_and_launch()
         dismiss_system_dialogs()
         # Onboarding gate: tap start/skip until the identifier field
@@ -949,7 +956,7 @@ def sign_in(email, password, wait_home=45):
                     or tap_text(r"^تخطي$", wait=3)):
                 break
             dismiss_system_dialogs()
-        if not wait_for(r"رقم الجوال أو البريد الإلكتروني", timeout=60):
+        if not wait_for(r"رقم الجوال أو البريد الإلكتروني", timeout=15):
             print(f"[qa] sign-in attempt {attempt}: identifier field "
                   f"not visible; {diagnostic_note(hierarchy())}")
             continue
@@ -1002,7 +1009,7 @@ if __name__ == "__main__":
     if len(_sys.argv) > 1 and _sys.argv[1] == "dismiss-dialogs":
         print("dismissed:", dismiss_system_dialogs())
     elif len(_sys.argv) > 1 and _sys.argv[1] == "wait-ready":
-        _timeout = int(_sys.argv[2]) if len(_sys.argv) > 2 else 180
+        _timeout = int(_sys.argv[2]) if len(_sys.argv) > 2 else 45
         _sys.exit(0 if wait_until_app_ready(timeout=_timeout) else 1)
     elif len(_sys.argv) > 2 and _sys.argv[1] == "sign-in":
         # Fallback role sign-in when the Maestro flow fails: credentials

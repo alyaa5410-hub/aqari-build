@@ -1,22 +1,3 @@
-# Rerun after qa-one-day #16: undecided only (21). Guest decided broken, 24 PASS - not repeated.
+# PROOF ONLY (board 2026-12-27): one previously-failed flow first.
+# Full 21 restored after proof passes. Guest/24 decided, not repeated.
 02-auth-signup-otp
-03-auth-password
-04-seller-add-listing
-05-seller-edit-my-listings
-06-buyer-request-property
-07-buyer-offer
-08-deal-parties
-09-deal-payments
-10-deal-meeting-video
-12-contract
-13-witness
-14-lawyer-assign-review
-15-lawyer-verify
-16-premium
-18-admin-part1
-19-admin-part2
-20-admin-part3
-21-admin-part4
-22-admin-part5
-23-admin-part6
-25-admin-part8
