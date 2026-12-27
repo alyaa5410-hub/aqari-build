@@ -39,6 +39,10 @@ jobs:
   one-day:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -164,6 +168,8 @@ jobs:
           script: bash qa/qa-one-day.sh
         env:
           QA_FLOW_SET: ${{ inputs.flow_set }}
+          QA_SHARD_INDEX: ${{ matrix.shard }}
+          QA_SHARD_COUNT: "2"
           QA_SUPABASE_ANON_KEY: ${{ secrets.QA_STAGING_SUPABASE_ANON_KEY }}
           QA_STAGING_REF: ${{ secrets.QA_STAGING_REF }}
           QA_SELLER_EMAIL: ${{ secrets.QA_SELLER_EMAIL }}
@@ -196,7 +202,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-one-day-${{ github.run_number }}
+          name: qa-one-day-${{ github.run_number }}-shard-${{ matrix.shard }}
           path: qa-output/
           retention-days: 30
           compression-level: 1
@@ -208,7 +214,7 @@ jobs:
           ls -lh qa-output/REPORT.md qa-output/summary.json || {
             echo "::error::REPORT.md/summary.json missing"
             ls -la qa-output/ | head -50; exit 1; }
-          TAG="qa-one-day-${GITHUB_RUN_NUMBER}"
+          TAG="qa-one-day-${GITHUB_RUN_NUMBER}-shard-${{ matrix.shard }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" qa-output/REPORT.md qa-output/summary.json --clobber
           else
