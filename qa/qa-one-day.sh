@@ -22,6 +22,16 @@ if [ "${QA_ENV_NAME:-}" != "staging" ]; then
   exit 1
 fi
 
+# Fail fast (names only, never values): a missing/empty secret must
+# stop the run loudly instead of silently yielding 37/37 NOT TESTED.
+for v in QA_SUPABASE_URL QA_SUPABASE_ANON_KEY QA_STAGING_REF; do
+  if [ -z "$(eval echo \$$v)" ]; then
+    echo "FAIL: required env $v is empty/unset (check workflow secret names)"
+    exit 1
+  fi
+done
+echo "env presence ok: QA_SUPABASE_URL QA_SUPABASE_ANON_KEY QA_STAGING_REF (values not printed)"
+
 start_metro() {
   env CI=1 EXPO_NO_TELEMETRY=1 \
     EXPO_PUBLIC_SUPABASE_URL="$QA_SUPABASE_URL" \

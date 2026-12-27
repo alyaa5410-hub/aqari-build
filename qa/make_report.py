@@ -86,10 +86,28 @@ def main():
                        "pressed": data.get("pressed", 0),
                        "counts": normalize_counts(data.get("counts", {})),
                        "file": str(f)})
-        pressed_total += data.get("pressed", 0)
+        pressed_total += data.get("pressed", 0) or 0
         for r in data["rows"]:
-            r = dict(r, status=normalize_status(r["status"],
-                                                 r.get("note", "")))
+            # qa-parallel rows carry role/screen/step/screenshot;
+            # qa-one-day api-matrix rows carry id/operation/
+            # allowed_roles instead. Normalize both shapes so the
+            # aggregate never dies on a missing key (qa-one-day #1
+            # KeyError 'role' produced no REPORT.md/summary.json).
+            r = dict(r)
+            r["status"] = normalize_status(r.get("status", "NOT TESTED"),
+                                           r.get("note", ""))
+            r.setdefault("phase", data.get("phase"))
+            if not r.get("role"):
+                r["role"] = (r.get("allowed_roles") or data.get("role")
+                             or "multi")
+            if not r.get("screen"):
+                r["screen"] = r.get("operation") or r.get("id") \
+                    or data.get("phase") or "(unknown)"
+            if not r.get("step"):
+                r["step"] = r.get("id") or r.get("operation") \
+                    or r["screen"]
+            r.setdefault("note", "")
+            r.setdefault("screenshot", "")
             rows.append(r)
     expected = [p for p in os.environ.get(
         "AQARI_QA_EXPECTED_PHASES", "").split(",") if p]
