@@ -269,7 +269,8 @@ if ! grep -q -- "--preflight" qa/seed_one_day.py; then
   check api-preflight FAIL "seed_one_day.py has no --preflight interface; refusing to seed without role/read-back checks"
   gate_fail "preflight interface missing in seed_one_day.py (--preflight not implemented); full run not started"
 fi
-python3 qa/seed_one_day.py --preflight \
+if [ "$FLOW_SET" = "preflight-only" ]; then PF_FLAG="--preflight-only"; else PF_FLAG="--preflight"; fi
+python3 qa/seed_one_day.py "$PF_FLAG" \
   > "$OUT/preflight/preflight-api.log" 2>&1
 pf_rc=$?
 tail -3 "$OUT/preflight/preflight-api.log" || true
@@ -312,12 +313,12 @@ check api-preflight PASS "8 tagged roles signed in + role-verified; seed listing
 [ -f "$OUT/one-day-seed.env" ] && . "$OUT/one-day-seed.env"
 export QA_LISTING_ID="${QA_LISTING_ID:-}" QA_DEAL_ID="${QA_DEAL_ID:-}" \
   QA_CONVERSATION_ID="${QA_CONVERSATION_ID:-}"
-if [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
-    || [ -z "$QA_CONVERSATION_ID" ]; then
+if [ "$FLOW_SET" != "preflight-only" ] && { [ -z "$QA_LISTING_ID" ] || [ -z "$QA_DEAL_ID" ] \
+    || [ -z "$QA_CONVERSATION_ID" ]; }; then
   check seed-ids FAIL "one-day-seed.env has empty id(s) after preflight PASS"
   gate_fail "seed ids empty in one-day-seed.env despite preflight PASS"
 fi
-check seed-ids PASS "QA_LISTING_ID/QA_DEAL_ID/QA_CONVERSATION_ID non-empty (values not printed)"
+check seed-ids PASS "seed ids non-empty (preflight-only: verified then cleaned up; values not printed)"
 
 if [ "$FLOW_SET" = "api-only" ]; then
   check maestro-preflight FAIL "skipped by flow_set=api-only (gate d/e NOT TESTED in this mode)"
@@ -391,7 +392,12 @@ if [ -z "$pf_shot" ] || [ ! -s "$OUT/$pf_shot" ]; then
 fi
 check screenshot PASS "non-empty screenshot saved: $pf_shot"
 write_preflight_json "PASS" "all preflight checks passed (env, roles, seed read-back, real Maestro tap+assert, screenshot)"
-echo "PREFLIGHT GATE PASSED — starting full run"
+echo "PREFLIGHT GATE PASSED"
+if [ "$FLOW_SET" = "preflight-only" ]; then
+  echo "preflight-only mode (board decision): stopping after gate; Maestro 25 and API 37 NOT TESTED in this run"
+  exit 0
+fi
+echo "starting full run"
 
 # ---- full run: API matrix, re-seed, then Maestro groups -------------
 if [ "$FLOW_SET" != "maestro-only" ]; then

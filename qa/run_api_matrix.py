@@ -244,11 +244,39 @@ class Matrix:
             "exact_lat": 15.5007, "exact_lng": 32.5599})
         if status in (200, 201) and body:
             row = body[0] if isinstance(body, list) else body
-            # draft -> active so buyer journeys can open it (owner update)
-            seller.update("listings", f"id=eq.{row['id']}",
-                          {"status": "active"})
-            self.seed["listing"] = row
-            return row
+            # Mirror the app publish flow (app/add-listing.tsx:456-491):
+            # draft -> sign exclusive agreement -> activate. Skipping the
+            # agreement makes fn_guard_listing_activation reject activation
+            # (missing_exclusive_agreement); the listing stays draft, the
+            # buyer cannot see it (listings_select_active_or_admin), and
+            # conversations_insert_buyer's EXISTS over listings then fails
+            # RLS — qa-one-day #3 preflight root cause. duration 90 and
+            # commission 2.5 are the app defaults (add-listing.tsx:143,
+            # freeLimits.ts:60 ESCROW_COMMISSION_PERCENT).
+            self.seed["listing_draft_status"] = row.get("status")
+            a_status, a_body = seller.insert(
+                "exclusive_listing_agreements", {
+                    "listing_id": row["id"], "seller_id": seller.uid,
+                    "duration_days": 90, "commission_percent": 2.5,
+                    "excluded_parties": []})
+            if a_status not in (200, 201) or not a_body:
+                self.seed["listing_error"] = (
+                    f"exclusive agreement {a_status} {err_text(a_body)}")
+                return None
+            a_row = a_body[0] if isinstance(a_body, list) else a_body
+            self.seed["agreement_id"] = a_row.get("id")
+            u_status, u_body = seller.update(
+                "listings", f"id=eq.{row['id']}",
+                {"status": "active", "closed_reason": None})
+            u_row = (u_body[0] if isinstance(u_body, list) and u_body
+                     else u_body if isinstance(u_body, dict) else None)
+            if u_status not in (200, 201) or not u_row \
+                    or u_row.get("status") != "active":
+                self.seed["listing_error"] = (
+                    f"activate {u_status} {err_text(u_body)}")
+                return None
+            self.seed["listing"] = u_row
+            return u_row
         self.seed["listing_error"] = f"{status} {err_text(body)}"
         return None
 
@@ -901,14 +929,21 @@ def _role_matches(role, profile, staff_roles):
     if role == "office":
         return profile.get("account_type") in ("office", "company"), \
             f"account_type={profile.get('account_type')}"
-    if role in ("finance", "support"):
+    if role == "finance":
+        # No 'finance' staff role exists: PlatformStaffRole is
+        # admin|verifier|auditor|support (types.ts:832), and verifier is
+        # the financial verifier (i18n.ts:2489, admin/index.tsx:310).
+        # The tagged finance account correctly holds 'verifier'
+        # (qa-one-day #3); the plan's expectation was wrong.
+        return "verifier" in staff_roles, f"staff_roles={staff_roles}"
+    if role == "support":
         return role in staff_roles, f"staff_roles={staff_roles}"
     # seller/buyer/renter: plain accounts — must exist and not be admin.
     return not profile.get("is_admin"), \
         f"account_type={profile.get('account_type')} is_admin={profile.get('is_admin')}"
 
 
-def preflight():
+def preflight(cleanup=False):
     """Fail-fast gate for qa-one-day.sh. Returns (exit_code, result_dict).
 
     CLI:  python3 qa/run_api_matrix.py --preflight
@@ -1002,6 +1037,110 @@ def preflight():
         for name, passed in checks.items():
             if not passed:
                 result["failures"].append(f"seed check failed: {name}")
+    # ---- board proofs (ChatGPT+Claude agreed, qa-one-day #3) ----
+    board = {}
+    finance = matrix.client("finance")
+    if finance and buyer:
+        st, body = finance.rpc("fn_my_staff_roles", {})
+        roles = [r.get("role") if isinstance(r, dict) else r
+                 for r in body] if isinstance(body, list) else []
+        board["verifier_allowed_staff_roles"] = st == 200 and "verifier" in roles
+        # API-33 recheck: verifier granting admin must be rejected by the
+        # guard itself, not by an enum/payload error (empty PASS in #2).
+        st, body = finance.rpc("fn_staff_grant", {
+            "p_user_id": buyer.uid, "p_role": "admin", "p_service": ""})
+        code = str(body.get("code") or "") if isinstance(body, dict) else ""
+        board["verifier_denied_staff_grant"] = rejected(st, body)
+        board["verifier_denied_staff_grant_detail"] = f"{st} code={code} {err_text(body)}"
+        board["api33_recheck_not_enum_error"] = (
+            rejected(st, body) and code not in ("22P02", "42883", "PGRST202")
+            and "enum" not in err_text(body).lower())
+    else:
+        board["verifier_allowed_staff_roles"] = False
+        board["verifier_denied_staff_grant"] = False
+        board["api33_recheck_not_enum_error"] = False
+    board["seed_draft_first"] = matrix.seed.get("listing_draft_status") == "draft"
+    board["seed_agreement_signed"] = bool(matrix.seed.get("agreement_id"))
+    if seed_ids.get("listing_id") and buyer:
+        _, brows = buyer.get(
+            "listings",
+            f"id=eq.{seed_ids['listing_id']}&select={LISTING_RETURN_COLUMNS}")
+        board["buyer_reads_active_listing"] = bool(brows) and \
+            brows[0].get("status") == "active"
+        _, arows = seller.get(
+            "exclusive_listing_agreements",
+            f"listing_id=eq.{seed_ids['listing_id']}&select=id,listing_id,seller_id")
+        board["agreement_readback"] = bool(arows) and \
+            arows[0].get("seller_id") == seller.uid
+    # Negative controls on a fresh tagged draft (no agreement):
+    if seller and buyer:
+        st, body = seller.insert("listings", {
+            "owner_id": seller.uid, "title": f"{RUN_TAG} مسودة ضابطة",
+            "price": 1000, "currency": "SDG", "purpose": "sale",
+            "property_type": "villa", "city": "Khartoum",
+            "district": "QATEST", "bedrooms": 1, "bathrooms": 1,
+            "area_sqm": 50, "condition": "good",
+            "images": [PLACEHOLDER_IMAGE], "cover_image": PLACEHOLDER_IMAGE})
+        drow = (body[0] if isinstance(body, list) and body else
+                body if isinstance(body, dict) else {})
+        draft_id = drow.get("id")
+        board["negative_draft_created"] = bool(draft_id) and drow.get("status") == "draft"
+        if draft_id:
+            cst, cbody = buyer.insert("conversations", {
+                "listing_id": draft_id, "buyer_id": buyer.uid,
+                "seller_id": seller.uid})
+            board["negative_conversation_on_draft_rejected"] = rejected(cst, cbody)
+            board["negative_conversation_detail"] = f"{cst} {err_text(cbody)}"
+            ust, ubody = seller.update(
+                "listings", f"id=eq.{draft_id}",
+                {"status": "active", "closed_reason": None})
+            urow = (ubody[0] if isinstance(ubody, list) and ubody else None)
+            _, vrows = seller.get(
+                "listings", f"id=eq.{draft_id}&select={LISTING_RETURN_COLUMNS}")
+            still_draft = bool(vrows) and vrows[0].get("status") == "draft"
+            board["negative_activation_without_agreement_rejected"] = (
+                still_draft and not (urow and urow.get("status") == "active"))
+            board["negative_activation_detail"] = f"{ust} {err_text(ubody)} still_draft={still_draft}"
+            dst, dbody = seller.delete("listings", f"id=eq.{draft_id}")
+            _, grows = seller.get(
+                "listings", f"id=eq.{draft_id}&select={LISTING_RETURN_COLUMNS}")
+            board["negative_draft_cleanup"] = not grows
+            board["negative_draft_cleanup_detail"] = f"delete {dst} {err_text(dbody)}"
+    result["board_proofs"] = board
+    for name, passed in board.items():
+        if name.endswith("_detail"):
+            continue
+        if not passed:
+            result["failures"].append(f"board proof failed: {name}")
+    if cleanup:
+        # preflight-only: remove this run's tagged seed, verify zero left.
+        removed = {}
+        if seed_ids.get("conversation_id") and buyer:
+            removed["conversation"] = buyer.delete(
+                "conversations", f"id=eq.{seed_ids['conversation_id']}")[0]
+        if seed_ids.get("deal_id") and buyer:
+            removed["deal"] = buyer.delete(
+                "deals", f"id=eq.{seed_ids['deal_id']}")[0]
+        if matrix.seed.get("agreement_id") and seller:
+            removed["agreement"] = seller.delete(
+                "exclusive_listing_agreements",
+                f"id=eq.{matrix.seed['agreement_id']}")[0]
+        if seed_ids.get("listing_id") and seller:
+            removed["listing"] = seller.delete(
+                "listings", f"id=eq.{seed_ids['listing_id']}")[0]
+        left = {}
+        if seed_ids.get("listing_id") and seller:
+            _, r = seller.get("listings", f"id=eq.{seed_ids['listing_id']}&select=id")
+            left["listing"] = len(r) if isinstance(r, list) else -1
+        if seed_ids.get("conversation_id") and buyer:
+            _, r = buyer.get("conversations", f"id=eq.{seed_ids['conversation_id']}&select=id")
+            left["conversation"] = len(r) if isinstance(r, list) else -1
+        if seed_ids.get("deal_id") and buyer:
+            _, r = buyer.get("deals", f"id=eq.{seed_ids['deal_id']}&select=id")
+            left["deal"] = len(r) if isinstance(r, list) else -1
+        result["cleanup"] = {"delete_status": removed, "remaining": left}
+        if any(v != 0 for v in left.values()):
+            result["failures"].append(f"tagged cleanup incomplete: remaining={left}")
     result["status"] = "PASS" if not result["failures"] else "FAIL"
     _write_preflight(result)
     return (0 if result["status"] == "PASS" else 1), result
@@ -1015,8 +1154,8 @@ def _write_preflight(result):
 
 
 def main():
-    if "--preflight" in sys.argv[1:]:
-        code, _ = preflight()
+    if "--preflight" in sys.argv[1:] or "--preflight-only" in sys.argv[1:]:
+        code, _ = preflight(cleanup="--preflight-only" in sys.argv[1:])
         return code
     rows = list(csv.DictReader(open(MATRIX, encoding="utf-8")))
     assert len(rows) == 37, f"matrix rows={len(rows)}"

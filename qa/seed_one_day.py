@@ -21,7 +21,7 @@ from run_api_matrix import MATRIX, Matrix, preflight, staging_ok  # noqa: E402
 def main():
     out = Path(os.environ.get("AQARI_QA_BASE", "qa-output"))
     out.mkdir(parents=True, exist_ok=True)
-    if "--preflight" in sys.argv[1:]:
+    if "--preflight" in sys.argv[1:] or "--preflight-only" in sys.argv[1:]:
         # Fail-fast gate for qa-one-day.sh:
         #   python3 qa/seed_one_day.py --preflight || exit 1
         # Verifies every tagged role + seeds listing/conversation/deal
@@ -29,9 +29,9 @@ def main():
         # api-matrix/preflight.json, and on success the seed env below.
         # Non-zero exit on any failure; outside staging sends nothing,
         # reports NOT TESTED, exits 2.
-        code, result = preflight()
+        code, result = preflight(cleanup="--preflight-only" in sys.argv[1:])
         seed = result.get("seed") or {}
-        if code == 0:
+        if code == 0 and "--preflight-only" not in sys.argv[1:]:
             lines = [
                 f"QA_LISTING_ID={seed.get('listing_id', '')}",
                 f"QA_DEAL_ID={seed.get('deal_id', '')}",
