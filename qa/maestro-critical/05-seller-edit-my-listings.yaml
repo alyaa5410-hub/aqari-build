@@ -23,13 +23,14 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
+# qa-batch-a3: زيادة عدد خطوات التمرير فقط (6 إلى 12) بلا رفع سرعة، فحص الشجرة بعد كل خطوة
 # qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
 # (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
 - assertVisible:
     id: "qa-profile-scroll"
 - takeScreenshot: 05-profile-before-scroll
 - repeat:
-    times: 6
+    times: 12
     while:
       notVisible:
         id: "qa-profile-my-listings"

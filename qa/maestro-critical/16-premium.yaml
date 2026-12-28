@@ -51,15 +51,25 @@ appId: com.aqari.app
 - assertVisible: "مقارنة الباقات"
 # قسم لماذا المميز app/premium.tsx:811 + i18n.ts:775
 - assertVisible: "لماذا الحساب المميز؟"
-# مدخل الدعم للمستخدم المسجل app/premium.tsx:835-843 + i18n.ts:3510-3511 — ضغطة تنقل آمنة
-- scrollUntilVisible:
-    element:
-      id: "qa-premium-support-entry"
-    direction: DOWN
-    centerElement: true
-    visibilityPercentage: 100
-    speed: 40
-    timeout: 30000
+# مدخل الدعم للمستخدم المسجل app/premium.tsx:837 (testID=qa-premium-support-entry،
+# accessibilityLabel=premium.supportEntry) — موضعه بعد بطاقة المزايا وقبل الباقات،
+# وغائب من شجرة نهاية الصفحة في #32 لأنه خارج النافذة فوقها.
+# qa-batch-a3: تمرير تدريجي بفحص الشجرة بعد كل خطوة والتوقف عند ظهوره فعليًا، بلا محدد بديل
+- repeat:
+    times: 8
+    while:
+      notVisible:
+        id: "qa-premium-support-entry"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 40%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-premium-support-entry"
+- takeScreenshot: 16-support-entry-before-tap
 - tapOn:
     id: "qa-premium-support-entry"
 - waitForAnimationToEnd:

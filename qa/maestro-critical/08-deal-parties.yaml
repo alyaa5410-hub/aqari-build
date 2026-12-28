@@ -56,13 +56,14 @@ appId: com.aqari.app
     id: "qa-deals-title"
 - assertVisible: "صفقاتي"
 - takeScreenshot: 08-deals-screen-after-tap
+# qa-batch-a3: انتظار ظهور بطاقة الصفقة المزروعة فعليًا (عنوان الإعلان QA_LISTING_TITLE)
+# بحد أقصى 60 ثانية، مع لقطة حالة التحميل قبل الانتظار؛ إن لم تظهر تُحفظ اللقطة والشجرة والسجل ويتوقف
+- takeScreenshot: 08-deals-loading-state
+- extendedWaitUntil:
+    visible: "${QA_LISTING_TITLE}"
+    timeout: 60000
+- takeScreenshot: 08-deal-card-loaded
 # فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
