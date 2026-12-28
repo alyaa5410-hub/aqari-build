@@ -45,6 +45,7 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-admin-ready"
 - assertVisible: "لوحة الإدارة"
+- takeScreenshot: 20-admin-arrival
 - scrollUntilVisible:
     element:
       id: "qa-admin-tab-payouts"
@@ -52,11 +53,13 @@ appId: com.aqari.app
     visibilityPercentage: 50
     speed: 20
     timeout: 30000
+- takeScreenshot: 20-payouts-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-payouts"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "صرف مستحقات البائع والمحامي"
+- takeScreenshot: 20-payouts-section
 - scrollUntilVisible:
     element:
       id: "qa-admin-tab-staff"
@@ -64,6 +67,7 @@ appId: com.aqari.app
     visibilityPercentage: 50
     speed: 20
     timeout: 30000
+- takeScreenshot: 20-staff-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-staff"
 - waitForAnimationToEnd:

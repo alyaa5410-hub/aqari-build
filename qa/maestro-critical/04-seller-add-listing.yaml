@@ -1,195 +1,35 @@
-# 04-seller-add-listing
-# الموجة: 1 (حرجة) | الدور: seller مسجل
-# نقطة البداية المعلنة: التبويبات الرئيسية (جلسة بائع موسومة من المشغّل)
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): عنوان فريد QA_NEW_LISTING_TITLE
-# الهدف: نشر إعلان بلا أي صورة مختارة ونجاحه بالصورة الافتراضية الأصلية كما هي
-# (قرار احمد؛ app/add-listing.tsx:48 PLACEHOLDER_IMAGE و:470 images بلا صور = [PLACEHOLDER_IMAGE]؛
-# لا بوابة منع صور في الكود الحالي — تلك من لقطة محلية قديمة، حُسمت بالمقارنة 2026-12-27)
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 04-seller-add-listing — qa-#36 تشخيص تحميل فقط (قرار ChatGPT بعد #35)
+# لا إعادة بالطريقة نفسها ولا إصلاح تطبيق الآن. الهدف: لقطة بعد الوصول لشاشة
+# «إضافة عقار» ثم بعد 5 و15 و30 ثانية، وتوقف. لا إعادة فتح للشاشة، لا ضغط
+# أزرار غير ظاهرة، لا رفع مهلة لمجرد الفراغ، لا إدخال حقول ولا نشر في هذا التشغيل.
+# فحص الشبكة: Maestro لا يدعم اعتراض/فحص طلبات الشبكة — NOT AVAILABLE صراحة،
+# فلا مسار ولا رمز استجابة ولا ملخص خطأ يُخترع، ومؤشر التحميل وحده ليس عطل تطبيق.
+# الانتظارات بحدود عليا (waitForAnimationToEnd): الأوقات الفعلية تُقرأ من سجل الخطوات.
+# نجاح هذا الملف = ظهور حقل العنوان خلال 30 ثانية فقط، لا PASS للرحلة 04 كاملة.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
     timeout: 30000
-# qa-board-28: زر الإضافة العائم «إضافة» بالتنقل العادي (لا رابط عميق)
 - tapOn:
     text: "إضافة"
 - waitForAnimationToEnd:
     timeout: 5000
-# أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137
-- extendedWaitUntil:
-    visible:
-      id: "qa-add-listing-title-input"
-    timeout: 30000
+- takeScreenshot: 04-diag-arrival
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 04-diag-after-5s
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 04-diag-after-15s
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 04-diag-after-30s
 - assertVisible:
     id: "qa-add-listing-title-input"
-- assertVisible: "عنوان الإعلان.*"
-- tapOn:
-    id: "qa-add-listing-title-input"
-- eraseText
-- inputText: ${QA_NEW_LISTING_TITLE}
-- hideKeyboard
-# السعر app/add-listing.tsx:569-570 + i18n.ts:1140,1143
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "السعر (بعملة الإعلان)"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "السعر (بعملة الإعلان)"
-- tapOn:
-    below: "السعر (بعملة الإعلان)"
-- eraseText
-- inputText: "250000"
-- hideKeyboard
-# qa-batch-c (قرار ChatGPT بعد #34): ترتيب الخطوات بترتيب عناصر الشاشة الفعلي
-# (عنوان، سعر، مدينة، حي، مساحة، صور، موافقة) فالتمرير DOWN أحادي الاتجاه بلا عكس حقول.
-# المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "المدينة"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "المدينة"
-- tapOn:
-    below: "المدينة"
-- eraseText
-- inputText: "الخرطوم"
-- hideKeyboard
-- assertVisible: "الخرطوم"
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "الحي"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "الحي"
-- tapOn:
-    below: "الحي"
-- eraseText
-- inputText: "كافوري"
-- hideKeyboard
-- assertVisible: "كافوري"
-# المساحة app/add-listing.tsx:679-685
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "المساحة (م²)"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "المساحة (م²)"
-- tapOn:
-    below: "المساحة (م²)"
-- inputText: "300"
-- hideKeyboard
-# قسم الصور اختياري صراحة app/add-listing.tsx:772 + i18n.ts:1178
-# «صور العقار (اختياري، حتى {max})» ونص المساعدة i18n.ts:1182 يعلن الصورة الافتراضية.
-# لا نختار أي صورة عمدًا: هذا هو الاختبار.
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "صور العقار \\(اختياري.*"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "صور العقار \\(اختياري.*"
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: ".*صورة افتراضية.*"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: ".*صورة افتراضية.*"
-# الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
-# + i18n.ts:1194 — ضغطة حقيقية على صف الموافقة بعد إثبات ظهورها
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "أوافق على عقد الإدراج الحصري.*"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "أوافق على عقد الإدراج الحصري.*"
-- takeScreenshot: 04-agreement-before-tap
-- tapOn:
-    text: "أوافق على عقد الإدراج الحصري.*"
-# زر الحفظ الثابت أسفل الشاشة app/add-listing.tsx:868 + i18n.ts:1195 — ضغطة نشر حقيقية
-- tapOn:
-    text: "حفظ ومتابعة"
-- waitForAnimationToEnd:
-    timeout: 5000
-# نجاح النشر بلا صور app/add-listing.tsx:495 + i18n.ts:1196 (حالة مهيأة بالنشر أعلاه)
-- extendedWaitUntil:
-    visible: "تم نشر إعلانك، وسيظهر في التصفح العام."
-    timeout: 15000
-- assertVisible: "تم نشر إعلانك، وسيظهر في التصفح العام."
-# إغلاق حوار النجاح «حسناً» i18n.ts:2714 ثم صفحة تفاصيل الإعلان app/add-listing.tsx:499
-- tapOn:
-    text: "حسناً"
-- waitForAnimationToEnd:
-    timeout: 5000
-# الإعلان المنشور بعنوانه الموسوم ظاهر في التفاصيل، وصورته الافتراضية في اللقطة
-- extendedWaitUntil:
-    visible: "${QA_NEW_LISTING_TITLE}"
-    timeout: 15000
-- assertVisible: "${QA_NEW_LISTING_TITLE}"
-- takeScreenshot: 04-seller-add-listing
-
-# DENYLIST: «حذف» صورة (app/add-listing.tsx:786) لا يُضغط؛ لا صورة اختيرت أصلًا في هذا المسار.
-# فحص أثر عند المشغّل/API: إعلان بهذا العنوان ومالكه البائع الموسوم، حالته منشورة،
-# وimages[0] هي PLACEHOLDER_IMAGE نفسها (app/add-listing.tsx:48) بلا تغيير.
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0067 app/add-listing.tsx:533 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0072 app/add-listing.tsx:630 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0081 app/add-listing.tsx:797 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0085 app/add-listing.tsx:871 reason=no-label-found label=UNKNOWN
+- takeScreenshot: 04-diag-title-field-visible

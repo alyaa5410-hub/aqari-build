@@ -1,16 +1,17 @@
-# 14-lawyer-assign-review
-# الموجة: 1 (حرجة) | الدور: buyer مسجل طرف في الصفقة
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة offer_accepted بلا محامٍ معيّن بعنوان QA_LISTING_TITLE + محامٍ معتمد QA_LAWYER_NAME؛ وصفقة ثانية QA_REVIEW_DEAL_ID بمرحلة deposit_paid فأعلى بمحامٍ معيّن وبلا تقييم
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 14-lawyer-assign-review — qa-#36 تشخيص تحميل فقط (قرار ChatGPT بعد #35)
+# لا إعادة بالطريقة نفسها ولا إصلاح تطبيق الآن. الهدف: لقطة بعد الوصول لشاشة
+# «تعيين محامٍ» ثم بعد 5 و15 و30 ثانية، وتوقف. لا إعادة فتح للشاشة، لا ضغط
+# أزرار غير ظاهرة، لا رفع مهلة لمجرد الفراغ، لا اختيار محامٍ ولا تعيين ولا تقييم.
+# فحص الشبكة: Maestro لا يدعم اعتراض/فحص طلبات الشبكة — NOT AVAILABLE صراحة،
+# فلا مسار ولا رمز استجابة ولا ملخص خطأ يُخترع، ومؤشر التحميل وحده ليس عطل تطبيق.
+# الانتظارات بحدود عليا (waitForAnimationToEnd): الأوقات الفعلية تُقرأ من سجل الخطوات.
+# نجاح هذا الملف = ظهور «اختر محاميًا مسجَّلاً» خلال 30 ثانية فقط، لا PASS للرحلة 14 كاملة.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,113 +24,18 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-board-28: تعيين محامٍ لصفقة بعينها بلا مدخل قائمة غير غامض؛ رابط بعد جلسة دافئة.
 - openLink: aqari://lawyer/assign/${QA_ASSIGN_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
-- extendedWaitUntil:
-    visible: "اختر محاميًا مسجَّلاً"
-    timeout: 30000
-# عنوان شاشة التعيين app/lawyer/assign/[dealId].tsx:148 + i18n.ts:1976
-- assertVisible: "اختر محاميًا مسجَّلاً"
-# اختيار المحامي المزروع من القائمة app/lawyer/assign/[dealId].tsx:165-185 (accessibilityLabel=الاسم)
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "${QA_LAWYER_NAME}"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "${QA_LAWYER_NAME}"
-- takeScreenshot: 14-lawyer-before-tap
-- tapOn:
-    text: "${QA_LAWYER_NAME}"
+- takeScreenshot: 14-diag-arrival
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-batch-c (قرار ChatGPT بعد #34): إثبات ظهور حقل نسبة أتعاب المحامي (تأكيد+لقطة)
-# قبل أي إدخال قيمة/تعيين؛ تمرير تدريجي بفحص الشجرة بعد كل خطوة.
-# بعد الاختيار يظهر حقل الأتعاب app/lawyer/assign/[dealId].tsx:201 + i18n.ts:1983
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "نسبة أتعاب المحامي (%)"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "نسبة أتعاب المحامي (%)"
-- takeScreenshot: 14-fee-field-visible
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "تعيين المحامي"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-# زر التعيين app/lawyer/assign/[dealId].tsx:219-224 (assignButton i18n.ts:1984) — ضغطة حقيقية
-- assertVisible: "تعيين المحامي"
-- takeScreenshot: 14-assign-button-before-tap
-- tapOn:
-    text: "تعيين المحامي"
+- takeScreenshot: 14-diag-after-5s
 - waitForAnimationToEnd:
-    timeout: 5000
-# نجاح التعيين app/lawyer/assign/[dealId].tsx:123 + i18n.ts:1974 (حالة مهيأة بالتعيين أعلاه)
-- extendedWaitUntil:
-    visible: "سيظهر للمحامي في اللوحة بانتظار قبوله.*"
-    timeout: 15000
-- assertVisible: "سيظهر للمحامي في اللوحة بانتظار قبوله.*"
-- takeScreenshot: 14-lawyer-assign-review
-# إغلاق حوار النجاح src/components/DialogHost.tsx:186-188 + i18n.ts:2712
-- tapOn:
-    text: "حسناً"
-- waitForAnimationToEnd:
-    timeout: 5000
-
-# فحص أثر عند المشغّل/API: تعيين محامٍ جديد للصفقة بحالة انتظار قبول المحامي؛ يُلغى/يُدوَّر بعد الاختبار.
-# ── تقييم المحامي (صفقة ثانية مهيأة) ──
-# مدخل التقييم من المحادثة مشروط بالمرحلة وغياب تقييم سابق app/chat/[conversationId].tsx:629-632؛
-# رابط بمعرّف مزروع وبوابة مسبقة: QA_REVIEW_DEAL_ID غير فارغ ومهيأ كما في الترويسة.
-- openLink: aqari://lawyer-review/${QA_REVIEW_DEAL_ID}
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان التقييم app/lawyer-review/[dealId].tsx:112 + i18n.ts:1838
-- extendedWaitUntil:
-    visible: "قيّم تجربتك مع المحامي"
-    timeout: 15000
-- assertVisible: "قيّم تجربتك مع المحامي"
-# حقل التعليق app/lawyer-review/[dealId].tsx:126 + i18n.ts:1839
-- tapOn:
-    text: "اكتب تعليقًا (اختياري)..."
-- inputText: "QA"
-- hideKeyboard
-# زر الإرسال app/lawyer-review/[dealId].tsx:82,137 + i18n.ts:1840؛ بلا نجوم يظهر تنبيه الاختيار
-# app/lawyer-review/[dealId].tsx:71 + i18n.ts:2220 (حالة مهيأة: لم تُختر نجوم — TODO-SELECTIVE-TESTID للنجوم بلا تسمية)
-- tapOn:
-    text: "إرسال التقييم"
-- waitForAnimationToEnd:
-    timeout: 5000
-- extendedWaitUntil:
-    visible: "اختر تقييمك بالنجوم أولًا."
     timeout: 10000
-- assertVisible: "اختر تقييمك بالنجوم أولًا."
-- takeScreenshot: 14-lawyer-assign-review-review
-
-# فحص أثر عند المشغّل/API: لا تقييم سُجل (التنبيه أوقف الإرسال)؛ إرسال تقييم كامل NOT TESTED حتى تُستهدف النجوم.
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0349 app/lawyer/assign/[dealId].tsx:219 reason=no-label-found label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0363 app/lawyer-review/[dealId].tsx:137 reason=no-label-found label=UNKNOWN
+- takeScreenshot: 14-diag-after-15s
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 14-diag-after-30s
+- assertVisible: "اختر محاميًا مسجَّلاً"
+- takeScreenshot: 14-diag-lawyer-list-visible

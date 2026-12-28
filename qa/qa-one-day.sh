@@ -707,6 +707,18 @@ EOF
     read -r tp ap wv bt <<EOF
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
+    # qa-#36 (ChatGPT after #35): deal cards show the seeded money-chain
+    # listing title, not QA_LISTING_TITLE. Seed naming proven in #35
+    # screenshots/tree: QA_LISTING_TITLE=QA-S<shard>-<ts> and the money
+    # card is QA20261224-ONEDAY-S<shard>-<ts> سلسلة money (deposit_paid,
+    # escrow badge). Derive it deterministically; empty title stays empty
+    # so the pre-check below records NOT TESTED instead of guessing.
+    if [ -n "${QA_LISTING_TITLE:-}" ]; then
+      QA_MONEY_CARD_TITLE="QA20261224-ONEDAY-${QA_LISTING_TITLE#QA-} سلسلة money"
+    else
+      QA_MONEY_CARD_TITLE=""
+    fi
+    export QA_MONEY_CARD_TITLE
     # Board #6: every ${QA_*} the flow names must be non-empty before
     # the first tap, else NOT TESTED (environment), never undefined.
     local missing=""
@@ -742,6 +754,7 @@ EOF
       -e QA_DEAL_ID="$QA_DEAL_ID" \
       -e QA_CONVERSATION_ID="$QA_CONVERSATION_ID" \
       -e QA_LISTING_TITLE="$QA_LISTING_TITLE" \
+      -e QA_MONEY_CARD_TITLE="${QA_MONEY_CARD_TITLE:-}" \
       -e QA_BUYER_EMAIL="${QA_BUYER_EMAIL:-}" \
       -e QA_BUYER_PASSWORD="${QA_BUYER_PASSWORD:-}" \
       -e QA_SELLER_EMAIL="${QA_SELLER_EMAIL:-}" \

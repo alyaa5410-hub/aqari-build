@@ -1,16 +1,19 @@
-# 08-deal-parties
-# الموجة: 1 (حرجة) | الدور: seller مسجل طرف في الصفقة
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة بمرحلة offer_submitted بعنوان QA_LISTING_TITLE
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 08-deal-parties — qa-#36 تشخيص تمرير فقط (قرار ChatGPT بعد #35)
+# رفض إعادة إيماءة #32 كما هي. تشغيل تشخيصي: لقطة عند البداية، إيماءة واحدة فقط
+# في كل مرة (8 كحد أقصى)، ولقطة مرقمة بعد كل إيماءة، وفحص شجرة الواجهة قبل كل
+# إيماءة عبر شرط notVisible على صف «صفقاتي»، وتوقف عند ظهوره ثم تأكيده ولقطته.
+# لا ضغط على الصف ولا فتح للشاشة التالية في هذا التشغيل؛ نجاحه تشخيص وصول فقط،
+# لا PASS للرحلة 08 كاملة.
+# قيد أداة صريح: Maestro لا يحفظ ملف شجرة واجهة وسيطة بعد كل إيماءة داخل الرحلة،
+# ولا يكشف برمجيًا أول إيماءة لم تحرك القائمة؛ الدليل الوسيط هو اللقطات المرقمة
+# وسجل الخطوات بأوقاته وفحص notVisible قبل كل إيماءة، والفرز يقارن اللقطات
+# متتابعة لتحديد أول إيماءة بلا تغير وموضع القائمة والعناصر الجديدة وعلامة التحميل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,14 +26,11 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
-# (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
 - assertVisible:
     id: "qa-profile-scroll"
-- takeScreenshot: 08-profile-before-scroll
-- repeat:
-    times: 6
-    while:
+- takeScreenshot: 08-diag-start
+- runFlow:
+    when:
       notVisible:
         id: "qa-profile-my-deals"
     commands:
@@ -39,32 +39,92 @@ appId: com.aqari.app
           end: 50%, 30%
           duration: 400
       - waitForAnimationToEnd:
-          timeout: 3000
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-1
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-2
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-3
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-4
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-5
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-6
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-7
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 08-diag-swipe-8
 - assertVisible:
-      id: "qa-profile-my-deals"
-- takeScreenshot: 08-row-before-tap
-- tapOn:
-    id: "qa-profile-my-deals"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
-- extendedWaitUntil:
-    visible:
-      id: "qa-deals-title"
-    timeout: 15000
-- assertVisible:
-    id: "qa-deals-title"
-- assertVisible: "صفقاتي"
-- takeScreenshot: 08-deals-screen-after-tap
-# qa-batch-a3: انتظار ظهور بطاقة الصفقة المزروعة فعليًا (عنوان الإعلان QA_LISTING_TITLE)
-# بحد أقصى 45 ثانية في هذا التشخيص (خفض لا رفع، حتى لا تقتل مهلة الأداة الدليل)، مع لقطة حالة التحميل قبل الانتظار؛ إن لم تظهر تُحفظ اللقطة والشجرة والسجل ويتوقف
-- takeScreenshot: 08-deals-loading-state
-- extendedWaitUntil:
-    visible: "${QA_LISTING_TITLE}"
-    timeout: 45000
-- takeScreenshot: 08-deal-card-loaded
-# qa-batch-b (قرار ChatGPT): تشخيص تحميل واحد فقط، لا إعادة كاملة للرحلة.
-# معرف الصفقة المزروعة QA_DEAL_ID يُسجَّل من one-day-seed.env في أصول التشغيل.
-# فحص طلب الشبكة: Maestro لا يدعم اعتراض/فحص طلبات الشبكة — NOT AVAILABLE،
-# فلا رمز استجابة ولا جسم خطأ يُخترع، ولا FAIL(APP/BACKEND) قبل دليل شبكة.
-# إن ظهرت البطاقة هنا فهذا نجاح تشخيص التحميل فقط، لا PASS للرحلة 08 كاملة.
+        id: "qa-profile-my-deals"
+- takeScreenshot: 08-diag-target-visible

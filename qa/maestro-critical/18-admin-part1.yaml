@@ -1,16 +1,19 @@
-# 18-admin-part1
-# الموجة: 2 | الدور: admin مسجل (مدير منصة)
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 18-admin-part1 — qa-#36 تشخيص تمرير فقط (قرار ChatGPT بعد #35)
+# رفض إعادة إيماءة #32 كما هي. تشغيل تشخيصي: لقطة عند البداية، إيماءة واحدة فقط
+# في كل مرة (8 كحد أقصى)، ولقطة مرقمة بعد كل إيماءة، وفحص شجرة الواجهة قبل كل
+# إيماءة عبر شرط notVisible على صف «لوحة إدارة المنصة»، وتوقف عند ظهوره ثم تأكيده ولقطته.
+# لا ضغط على الصف ولا فتح للشاشة التالية في هذا التشغيل؛ نجاحه تشخيص وصول فقط،
+# لا PASS للرحلة 18 كاملة.
+# قيد أداة صريح: Maestro لا يحفظ ملف شجرة واجهة وسيطة بعد كل إيماءة داخل الرحلة،
+# ولا يكشف برمجيًا أول إيماءة لم تحرك القائمة؛ الدليل الوسيط هو اللقطات المرقمة
+# وسجل الخطوات بأوقاته وفحص notVisible قبل كل إيماءة، والفرز يقارن اللقطات
+# متتابعة لتحديد أول إيماءة بلا تغير وموضع القائمة والعناصر الجديدة وعلامة التحميل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,13 +26,11 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-batch-b: تمرير تدريجي مثبت داخل حسابي (كرحلات 05/08) بدل scrollUntilVisible
 - assertVisible:
     id: "qa-profile-scroll"
-- takeScreenshot: 18-profile-before-scroll
-- repeat:
-    times: 12
-    while:
+- takeScreenshot: 18-diag-start
+- runFlow:
+    when:
       notVisible:
         id: "qa-profile-admin-panel"
     commands:
@@ -38,33 +39,92 @@ appId: com.aqari.app
           end: 50%, 30%
           duration: 400
       - waitForAnimationToEnd:
-          timeout: 3000
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-1
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-2
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-3
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-4
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-5
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-6
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-7
+- runFlow:
+    when:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 18-diag-swipe-8
 - assertVisible:
-    id: "qa-profile-admin-panel"
-- takeScreenshot: 18-admin-row-before-tap
-- tapOn:
-    id: "qa-profile-admin-panel"
-- waitForAnimationToEnd:
-    timeout: 5000
-# qa-batch-c (قرار ChatGPT بعد #34): تشخيص تحميل لوحة الإدارة فقط — لا تبويبات
-# قبل ظهور المحتوى وعلامة الجاهزية. لحظة الوصول وحالة مؤشر التحميل تُقرآن من
-# لقطتي الوصول/التحميل وسجل الخطوات. فحص طلب تحميل البيانات: Maestro لا يدعم
-# اعتراض/فحص طلبات الشبكة — NOT AVAILABLE، فلا رمز استجابة ولا جسم يُخترع،
-# ومؤشر التحميل وحده ليس عطل تطبيق. نجاح هذا الملف = جاهزية اللوحة فقط،
-# لا PASS للرحلة 18 كاملة، و21 تنتظر نتيجة هذا التشخيص ولا تُعاد.
-- takeScreenshot: 18-admin-arrival
-- extendedWaitUntil:
-    visible:
-      id: "qa-admin-screen"
-    timeout: 15000
-- assertVisible: "لوحة الإدارة"
-- takeScreenshot: 18-admin-loading-state
-- extendedWaitUntil:
-    visible:
-      id: "qa-admin-ready"
-    timeout: 40000
-- assertVisible:
-    id: "qa-admin-ready"
-- takeScreenshot: 18-admin-ready-state
-# توقف هنا بقرار ChatGPT: لا تمرير أفقي ولا ضغط أي تبويب في هذا التشغيل.
-# فحص أثر عند المشغّل/API: لا تغيير (فتح لوحة فقط).
+        id: "qa-profile-admin-panel"
+- takeScreenshot: 18-diag-target-visible

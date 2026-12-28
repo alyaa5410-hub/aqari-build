@@ -1,16 +1,19 @@
-# 16-premium
-# الموجة: 2 | الدور: seller مسجل (ليس محاميًا ولا مكتبًا مميزًا)
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب بائع موسوم على الخطة المجانية
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 16-premium — qa-#36 تشخيص تمرير فقط (قرار ChatGPT بعد #35)
+# رفض إعادة إيماءة #32 كما هي. تشغيل تشخيصي: لقطة عند البداية، إيماءة واحدة فقط
+# في كل مرة (8 كحد أقصى)، ولقطة مرقمة بعد كل إيماءة، وفحص شجرة الواجهة قبل كل
+# إيماءة عبر شرط notVisible على صف «الحساب المميز»، وتوقف عند ظهوره ثم تأكيده ولقطته.
+# لا ضغط على الصف ولا فتح للشاشة التالية في هذا التشغيل؛ نجاحه تشخيص وصول فقط،
+# لا PASS للرحلة 16 كاملة.
+# قيد أداة صريح: Maestro لا يحفظ ملف شجرة واجهة وسيطة بعد كل إيماءة داخل الرحلة،
+# ولا يكشف برمجيًا أول إيماءة لم تحرك القائمة؛ الدليل الوسيط هو اللقطات المرقمة
+# وسجل الخطوات بأوقاته وفحص notVisible قبل كل إيماءة، والفرز يقارن اللقطات
+# متتابعة لتحديد أول إيماءة بلا تغير وموضع القائمة والعناصر الجديدة وعلامة التحميل.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,17 +26,11 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
-# (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
 - assertVisible:
     id: "qa-profile-scroll"
-- takeScreenshot: 16-profile-before-scroll
-# qa-batch-b (قرار ChatGPT): استعادة الوصول فقط، لا بحث عن عنصر الدعم الآن.
-# تمرير تدريجي كما أوصل في #32 مع زيادة عدد الخطوات فقط (6 إلى 12، كرحلة 05)
-# بلا رفع سرعة، وفحص الشجرة بعد كل تمريرة عبر شرط notVisible.
-- repeat:
-    times: 12
-    while:
+- takeScreenshot: 16-diag-start
+- runFlow:
+    when:
       notVisible:
         text: "الحساب المميز"
     commands:
@@ -42,18 +39,92 @@ appId: com.aqari.app
           end: 50%, 30%
           duration: 400
       - waitForAnimationToEnd:
-          timeout: 3000
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-1
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-2
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-3
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-4
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-5
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-6
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-7
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-diag-swipe-8
 - assertVisible:
-      text: "الحساب المميز"
-- takeScreenshot: 16-row-before-tap
-- tapOn:
-    text: "الحساب المميز"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان مقارنة الباقات app/premium.tsx:807 + i18n.ts:874
-- assertVisible: "مقارنة الباقات"
-# قسم لماذا المميز app/premium.tsx:811 + i18n.ts:775
-- assertVisible: "لماذا الحساب المميز؟"
-- takeScreenshot: 16-premium-screen
-# qa-batch-b: توقف هنا — عنصر الدعم لا يُبحث عنه في هذا التشغيل بقرار ChatGPT.
-# نجاح هذا الملف = استعادة الوصول لشاشة الحساب المميز فقط، لا PASS للرحلة 16 كاملة.
+        text: "الحساب المميز"
+- takeScreenshot: 16-diag-target-visible

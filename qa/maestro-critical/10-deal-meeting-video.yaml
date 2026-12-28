@@ -1,7 +1,7 @@
 # 10-deal-meeting-video
 # الموجة: 2 | الدور: buyer/seller مسجل طرف في الصفقة
 # نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة بمرحلة deposit_paid أو أبعد مع رابط اجتماع محفوظ، بعنوان QA_LISTING_TITLE
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): سلسلة money المزروعة بمرحلة deposit_paid مع رابط اجتماع محفوظ، بطاقتها QA_MONEY_CARD_TITLE
 # قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
 # أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
@@ -43,27 +43,48 @@ appId: com.aqari.app
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+# qa-#36 (قرار ChatGPT بعد #35): نفس إثبات بطاقة 09 — بطاقة سلسلة money
+# المزروعة QA_MONEY_CARD_TITLE (مرحلة «عربون»، شارة حساب الضمان في لقطة #35)
+# بدل البحث الحرفي عن QA_LISTING_TITLE الذي لا يظهر عنوانَ بطاقة. لا ضغط قبل
+# إثبات ظهور البطاقة بهذا النص الفريد، ولا بطاقة مشابهة بديلة.
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "${QA_MONEY_CARD_TITLE}"
+- takeScreenshot: 10-deal-card-before-tap
 - tapOn:
-    text: "${QA_LISTING_TITLE}"
+    text: "${QA_MONEY_CARD_TITLE}"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
     visible: "تفاصيل الصفقة"
     timeout: 30000
 - assertVisible: "تفاصيل الصفقة"
+- takeScreenshot: 10-deal-details-arrival
 # qa-board-28: زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
-- scrollUntilVisible:
-    element: "رابط الاجتماع"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "رابط الاجتماع"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "رابط الاجتماع"
+- takeScreenshot: 10-meeting-button-before-tap
 - tapOn:
     text: "رابط الاجتماع"
 - waitForAnimationToEnd:

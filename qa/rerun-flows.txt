@@ -1,5 +1,9 @@
-04-seller-add-listing
-12-contract
-14-lawyer-assign-review
+10-deal-meeting-video
+20-admin-part3
+13-witness
 09-deal-payments
+04-seller-add-listing
+14-lawyer-assign-review
+08-deal-parties
+16-premium
 18-admin-part1

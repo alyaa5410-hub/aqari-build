@@ -1,7 +1,7 @@
 # 09-deal-payments
 # الموجة: 1 (حرجة) | الدور: buyer مسجل طرف في الصفقة
 # نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): صفقة مزروعة بمرحلة offer_accepted وموثقة من المحامي، بعنوان QA_LISTING_TITLE
+# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): سلسلة money المزروعة بمرحلة deposit_paid وموثقة (عربون محتجَز)، بطاقتها QA_MONEY_CARD_TITLE
 # قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
 # أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
 appId: com.aqari.app
@@ -50,11 +50,16 @@ appId: com.aqari.app
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
+# qa-#36 (قرار ChatGPT بعد #35): إيقاف البحث الحرفي عن عنوان الإعلان المزروع
+# QA_LISTING_TITLE؛ بطاقة الصفقة تعرض عنوان إعلان سلسلة money المزروعة
+# (QA_MONEY_CARD_TITLE المشتق في المشغّل من QA_LISTING_TITLE نفسه)، مرحلتها
+# «عربون» وبها شارة حساب الضمان كما ثبت في لقطة #35. لا ضغط قبل إثبات ظهور
+# البطاقة بهذا النص الفريد المرتبط بشظية التشغيل، ولا بطاقة مشابهة بديلة.
 - repeat:
     times: 12
     while:
       notVisible:
-        text: "${QA_LISTING_TITLE}"
+        text: "${QA_MONEY_CARD_TITLE}"
     commands:
       - swipe:
           start: 50%, 80%
@@ -62,10 +67,10 @@ appId: com.aqari.app
           duration: 400
       - waitForAnimationToEnd:
           timeout: 3000
-- assertVisible: "${QA_LISTING_TITLE}"
+- assertVisible: "${QA_MONEY_CARD_TITLE}"
 - takeScreenshot: 09-deal-card-before-tap
 - tapOn:
-    text: "${QA_LISTING_TITLE}"
+    text: "${QA_MONEY_CARD_TITLE}"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
