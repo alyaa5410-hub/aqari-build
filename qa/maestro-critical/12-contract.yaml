@@ -23,13 +23,21 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-my-deals"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-profile-my-deals"
+- takeScreenshot: 12-deals-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -43,12 +51,20 @@ appId: com.aqari.app
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "${QA_LISTING_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "${QA_LISTING_TITLE}"
+- takeScreenshot: 12-deal-card-before-tap
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
@@ -57,13 +73,23 @@ appId: com.aqari.app
     visible: "تفاصيل الصفقة"
     timeout: 30000
 - assertVisible: "تفاصيل الصفقة"
-# qa-board-28: زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
-- scrollUntilVisible:
-    element: "فتح شاشة التوقيع والعقد"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+# qa-batch-c (قرار ChatGPT بعد #34): تمرير تدريجي بفحص الشجرة بعد كل خطوة، إثبات
+# ظهور العنصر قبل ضغطه، لا تجاوز فتح شاشة التوقيع والعقد، لا API بديلًا عن الضغط.
+# زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "فتح شاشة التوقيع والعقد"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "فتح شاشة التوقيع والعقد"
+- takeScreenshot: 12-contract-button-before-tap
 - tapOn:
     text: "فتح شاشة التوقيع والعقد"
 - waitForAnimationToEnd:
@@ -77,19 +103,32 @@ appId: com.aqari.app
 - assertVisible: "ملخص الصفقة"
 # qa-board-28: نص العقد ظاهر افتراضيًا وزرّه «إخفاء نص العقد» (لقطة #27)؛
 # ضغطة إخفاء آمنة ثم تأكيد ظهور زر التوليد/المعاينة.
-- scrollUntilVisible:
-    element: "العقد النهائي"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "العقد النهائي"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 - assertVisible: "العقد النهائي"
-- scrollUntilVisible:
-    element: "إخفاء نص العقد"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "إخفاء نص العقد"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "إخفاء نص العقد"
 - tapOn:
     text: "إخفاء نص العقد"
 - waitForAnimationToEnd:

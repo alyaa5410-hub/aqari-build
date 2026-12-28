@@ -46,63 +46,25 @@ appId: com.aqari.app
     id: "qa-profile-admin-panel"
 - waitForAnimationToEnd:
     timeout: 5000
+# qa-batch-c (قرار ChatGPT بعد #34): تشخيص تحميل لوحة الإدارة فقط — لا تبويبات
+# قبل ظهور المحتوى وعلامة الجاهزية. لحظة الوصول وحالة مؤشر التحميل تُقرآن من
+# لقطتي الوصول/التحميل وسجل الخطوات. فحص طلب تحميل البيانات: Maestro لا يدعم
+# اعتراض/فحص طلبات الشبكة — NOT AVAILABLE، فلا رمز استجابة ولا جسم يُخترع،
+# ومؤشر التحميل وحده ليس عطل تطبيق. نجاح هذا الملف = جاهزية اللوحة فقط،
+# لا PASS للرحلة 18 كاملة، و21 تنتظر نتيجة هذا التشخيص ولا تُعاد.
+- takeScreenshot: 18-admin-arrival
 - extendedWaitUntil:
     visible:
       id: "qa-admin-screen"
-    timeout: 30000
+    timeout: 15000
+- assertVisible: "لوحة الإدارة"
+- takeScreenshot: 18-admin-loading-state
 - extendedWaitUntil:
     visible:
       id: "qa-admin-ready"
-    timeout: 30000
+    timeout: 40000
 - assertVisible:
     id: "qa-admin-ready"
-- assertVisible: "لوحة الإدارة"
-# qa-batch-b (دفعة B، قرار ChatGPT): دليل #28 الفعلي أن الشريط يفتح على آخر
-# تبويباته (اطلب عقارك/الدعم/الاجتماعات/الموظفون ظاهرة) والتبويبات الأولى
-# خارج الشاشة يمينًا في RTL، فالتمرير الأفقي بإصبع لليسار يكشفها.
-- takeScreenshot: 18-admin-tabs-before-swipe
-- repeat:
-    times: 10
-    while:
-      notVisible:
-        id: "qa-admin-tab-reported"
-    commands:
-      - swipe:
-          start: 75%, 22%
-          end: 35%, 22%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible:
-    id: "qa-admin-tab-reported"
-- takeScreenshot: 18-reported-tab-before-tap
-- tapOn:
-    id: "qa-admin-tab-reported"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "المبلّغ عنهم"
-- takeScreenshot: 18-reported-after-tap
-- repeat:
-    times: 10
-    while:
-      notVisible:
-        id: "qa-admin-tab-flags"
-    commands:
-      - swipe:
-          start: 75%, 22%
-          end: 35%, 22%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible:
-    id: "qa-admin-tab-flags"
-- takeScreenshot: 18-flags-tab-before-tap
-- tapOn:
-    id: "qa-admin-tab-flags"
-- waitForAnimationToEnd:
-    timeout: 2000
-- assertVisible: "الرصد"
-- takeScreenshot: 18-admin-part1
-
-# TODO: بطاقات البلاغات/الرصد وأزرارها مشروطة ببيانات مزروعة؛ DENYLIST لا ضغط على حظر/تعليق/تأكيد التفاف.
-# فحص أثر عند المشغّل/API: لا تغيير (تنقل فقط).
+- takeScreenshot: 18-admin-ready-state
+# توقف هنا بقرار ChatGPT: لا تمرير أفقي ولا ضغط أي تبويب في هذا التشغيل.
+# فحص أثر عند المشغّل/API: لا تغيير (فتح لوحة فقط).

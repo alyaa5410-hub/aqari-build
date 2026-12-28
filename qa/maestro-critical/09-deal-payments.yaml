@@ -23,13 +23,21 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-my-deals"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-profile-my-deals"
+- takeScreenshot: 09-deals-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -38,17 +46,24 @@ appId: com.aqari.app
     visible:
       id: "qa-deals-title"
     timeout: 15000
-- assertVisible: "صفقاتي"
 # qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "${QA_LISTING_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "${QA_LISTING_TITLE}"
+- takeScreenshot: 09-deal-card-before-tap
 - tapOn:
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
@@ -56,14 +71,23 @@ appId: com.aqari.app
 - extendedWaitUntil:
     visible: "تفاصيل الصفقة"
     timeout: 30000
-- assertVisible: "تفاصيل الصفقة"
-# qa-board-28: زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
-- scrollUntilVisible:
-    element: "الدفع والإفراج (Escrow)"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+# qa-batch-c (قرار ChatGPT بعد #34): تمرير تدريجي بفحص الشجرة بعد كل خطوة بدل
+# scrollUntilVisible البطيء، واختصار تأكيدات تمهيدية مكررة فقط — لا حذف خطوة دفع/تفاعل، لا API بديل.
+# زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "الدفع والإفراج (Escrow)"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "الدفع والإفراج (Escrow)"
+- takeScreenshot: 09-payments-button-before-tap
 - tapOn:
     text: "الدفع والإفراج (Escrow)"
 - waitForAnimationToEnd:
@@ -74,21 +98,34 @@ appId: com.aqari.app
 # عنوان شاشة الدفع app/deal/payments/[dealId].tsx:593 + i18n.ts:2663
 - assertVisible: "الدفع والإفراج (Escrow)"
 # قسم تسجيل تحويل app/deal/payments/[dealId].tsx:698 + i18n.ts:2686 (يظهر بعد التوثيق المزروع)
-- scrollUntilVisible:
-    element: "تسجيل تحويل إلى حساب المنصة"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "تسجيل تحويل إلى حساب المنصة"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 - assertVisible: "تسجيل تحويل إلى حساب المنصة"
 # ضغطة آمنة: حقل المبلغ app/deal/payments/[dealId].tsx:365 + i18n.ts:2692 (إدخال بلا تسجيل)
-- scrollUntilVisible:
-    element:
-      id: "qa-payment-amount-input"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        id: "qa-payment-amount-input"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-payment-amount-input"
 - tapOn:
     id: "qa-payment-amount-input"
 - inputText: "1000"

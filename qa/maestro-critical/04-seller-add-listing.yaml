@@ -38,19 +38,79 @@ appId: com.aqari.app
 - inputText: ${QA_NEW_LISTING_TITLE}
 - hideKeyboard
 # السعر app/add-listing.tsx:569-570 + i18n.ts:1140,1143
-- scrollUntilVisible:
-    element: "السعر (بعملة الإعلان)"
-    direction: DOWN
-    centerElement: true
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "السعر (بعملة الإعلان)"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "السعر (بعملة الإعلان)"
 - tapOn:
     below: "السعر (بعملة الإعلان)"
 - eraseText
 - inputText: "250000"
 - hideKeyboard
-# المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147 (القيم المؤقتة نفسها نصوص كود)
-- scrollUntilVisible:
-    element: "المساحة (م²)"
-    direction: DOWN
+# qa-batch-c (قرار ChatGPT بعد #34): ترتيب الخطوات بترتيب عناصر الشاشة الفعلي
+# (عنوان، سعر، مدينة، حي، مساحة، صور، موافقة) فالتمرير DOWN أحادي الاتجاه بلا عكس حقول.
+# المدينة/الحي app/add-listing.tsx:590-596 + i18n.ts:1144-1147
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "المدينة"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "المدينة"
+- tapOn:
+    below: "المدينة"
+- eraseText
+- inputText: "الخرطوم"
+- hideKeyboard
+- assertVisible: "الخرطوم"
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "الحي"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "الحي"
+- tapOn:
+    below: "الحي"
+- eraseText
+- inputText: "كافوري"
+- hideKeyboard
+- assertVisible: "كافوري"
+# المساحة app/add-listing.tsx:679-685
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "المساحة (م²)"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "المساحة (م²)"
 - tapOn:
     below: "المساحة (م²)"
 - inputText: "300"
@@ -58,42 +118,48 @@ appId: com.aqari.app
 # قسم الصور اختياري صراحة app/add-listing.tsx:772 + i18n.ts:1178
 # «صور العقار (اختياري، حتى {max})» ونص المساعدة i18n.ts:1182 يعلن الصورة الافتراضية.
 # لا نختار أي صورة عمدًا: هذا هو الاختبار.
-- scrollUntilVisible:
-    element: "صور العقار \\(اختياري.*"
-    direction: DOWN
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "صور العقار \\(اختياري.*"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 - assertVisible: "صور العقار \\(اختياري.*"
-- scrollUntilVisible:
-    element: ".*صورة افتراضية.*"
-    direction: DOWN
-    centerElement: true
-    speed: 40
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: ".*صورة افتراضية.*"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 - assertVisible: ".*صورة افتراضية.*"
 # الموافقة على عقد الإدراج الحصري إلزامية للنشر app/add-listing.tsx:411-415,855-866
-# + i18n.ts:1194 (نص فيه عمولة/أيام متغيرة: regex) — ضغطة حقيقية على صف الموافقة
-- scrollUntilVisible:
-    element: "المدينة"
-    direction: DOWN
-    centerElement: true
-- tapOn:
-    below: "المدينة"
-- eraseText
-- inputText: "الخرطوم"
-- hideKeyboard
-- assertVisible: "الخرطوم"
-- scrollUntilVisible:
-    element: "الحي"
-    direction: DOWN
-    centerElement: true
-- tapOn:
-    below: "الحي"
-- eraseText
-- inputText: "كافوري"
-- hideKeyboard
-- assertVisible: "كافوري"
-# المساحة app/add-listing.tsx:679-685 (placeholder «0» مكرر مع الغرف/الحمامات: below التسمية)
-- scrollUntilVisible:
-    element: "أوافق على عقد الإدراج الحصري.*"
-    direction: DOWN
+# + i18n.ts:1194 — ضغطة حقيقية على صف الموافقة بعد إثبات ظهورها
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "أوافق على عقد الإدراج الحصري.*"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "أوافق على عقد الإدراج الحصري.*"
+- takeScreenshot: 04-agreement-before-tap
 - tapOn:
     text: "أوافق على عقد الإدراج الحصري.*"
 # زر الحفظ الثابت أسفل الشاشة app/add-listing.tsx:868 + i18n.ts:1195 — ضغطة نشر حقيقية

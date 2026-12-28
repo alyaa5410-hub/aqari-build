@@ -33,31 +33,56 @@ appId: com.aqari.app
 # عنوان شاشة التعيين app/lawyer/assign/[dealId].tsx:148 + i18n.ts:1976
 - assertVisible: "اختر محاميًا مسجَّلاً"
 # اختيار المحامي المزروع من القائمة app/lawyer/assign/[dealId].tsx:165-185 (accessibilityLabel=الاسم)
-- scrollUntilVisible:
-    element: "${QA_LAWYER_NAME}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "${QA_LAWYER_NAME}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible: "${QA_LAWYER_NAME}"
+- takeScreenshot: 14-lawyer-before-tap
 - tapOn:
     text: "${QA_LAWYER_NAME}"
 - waitForAnimationToEnd:
     timeout: 5000
+# qa-batch-c (قرار ChatGPT بعد #34): إثبات ظهور حقل نسبة أتعاب المحامي (تأكيد+لقطة)
+# قبل أي إدخال قيمة/تعيين؛ تمرير تدريجي بفحص الشجرة بعد كل خطوة.
 # بعد الاختيار يظهر حقل الأتعاب app/lawyer/assign/[dealId].tsx:201 + i18n.ts:1983
-- scrollUntilVisible:
-    element: "نسبة أتعاب المحامي (%)"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "نسبة أتعاب المحامي (%)"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 - assertVisible: "نسبة أتعاب المحامي (%)"
-- scrollUntilVisible:
-    element: "تعيين المحامي"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- takeScreenshot: 14-fee-field-visible
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        text: "تعيين المحامي"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
 # زر التعيين app/lawyer/assign/[dealId].tsx:219-224 (assignButton i18n.ts:1984) — ضغطة حقيقية
+- assertVisible: "تعيين المحامي"
+- takeScreenshot: 14-assign-button-before-tap
 - tapOn:
     text: "تعيين المحامي"
 - waitForAnimationToEnd:
