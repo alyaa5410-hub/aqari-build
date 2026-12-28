@@ -32,7 +32,7 @@ appId: com.aqari.app
     times: 6
     while:
       notVisible:
-      text: "الحساب المميز"
+        text: "الحساب المميز"
     commands:
       - swipe:
           start: 50%, 80%

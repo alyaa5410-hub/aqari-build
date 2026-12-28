@@ -32,7 +32,7 @@ appId: com.aqari.app
     times: 6
     while:
       notVisible:
-      id: "qa-profile-my-listings"
+        id: "qa-profile-my-listings"
     commands:
       - swipe:
           start: 50%, 80%
