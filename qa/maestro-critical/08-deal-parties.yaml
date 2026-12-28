@@ -10,16 +10,19 @@ appId: com.aqari.app
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
-# qa-testid-25: selective testID
+# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
+- extendedWaitUntil:
+    visible:
+      id: "qa-tab-profile"
+    timeout: 30000
 - tapOn:
     id: "qa-tab-profile"
 - waitForAnimationToEnd:
     timeout: 5000
-# رابط «صفقاتي» app/(tabs)/profile.tsx:960 + i18n.ts:532
-# #23: DOWN scroll overshot this profile item. Anchor at top of
-# profile first (scroll UP to account header), then slow centered
-# DOWN scroll in the profile scroll container, fully visible.
+- extendedWaitUntil:
+    visible:
+      id: "qa-profile-title"
+    timeout: 15000
 - scrollUntilVisible:
     element:
       id: "qa-profile-my-deals"
@@ -31,15 +34,15 @@ appId: com.aqari.app
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
     timeout: 5000
-# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
 - extendedWaitUntil:
     visible:
       id: "qa-deals-title"
     timeout: 15000
-- assertVisible:
-    id: "qa-deals-title"
 - assertVisible: "صفقاتي"
-# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
+# qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
+- extendedWaitUntil:
+    notVisible: "جارٍ التحميل..."
+    timeout: 30000
 - scrollUntilVisible:
     element: "${QA_LISTING_TITLE}"
     direction: DOWN
@@ -50,7 +53,9 @@ appId: com.aqari.app
     text: "${QA_LISTING_TITLE}"
 - waitForAnimationToEnd:
     timeout: 5000
-# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
+- extendedWaitUntil:
+    visible: "تفاصيل الصفقة"
+    timeout: 30000
 - assertVisible: "تفاصيل الصفقة"
 
 # أقسام شاشة الصفقة الثابتة: بيانات العقار app/deal/[dealId].tsx:692 + i18n.ts:1651
@@ -62,6 +67,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "مراحل الصفقة"
     direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
 - tapOn:
     text: "مراحل الصفقة"
 - waitForAnimationToEnd:
@@ -70,6 +78,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "حالة المبالغ"
     direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
 - assertVisible: "حالة المبالغ"
 # DENYLIST ظهور فقط بلا ضغط (مشروطة بالمرحلة/الطرف، لا تُؤكَّد كعناصر دائمة):
 # «قبول العرض»/«رفض العرض» app/deal/[dealId].tsx:591,612؛ «تأكيد الإلغاء» :523؛

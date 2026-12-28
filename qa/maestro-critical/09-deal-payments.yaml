@@ -10,10 +10,62 @@ appId: com.aqari.app
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# تبويب «حسابي» app/(tabs)/_layout.tsx:27 + src/lib/i18n.ts:15
-# qa-testid-25: selective testID
-# qa-hybrid-27: بدء من شاشة الدفع برابط عميق (ساق التنقل يثبتها نموذج 08)
-- openLink: aqari://deal/payments/${QA_DEAL_ID}
+# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
+- extendedWaitUntil:
+    visible:
+      id: "qa-tab-profile"
+    timeout: 30000
+- tapOn:
+    id: "qa-tab-profile"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "qa-profile-title"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "qa-profile-my-deals"
+    direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 60000
+- tapOn:
+    id: "qa-profile-my-deals"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "qa-deals-title"
+    timeout: 15000
+- assertVisible: "صفقاتي"
+# qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
+- extendedWaitUntil:
+    notVisible: "جارٍ التحميل..."
+    timeout: 30000
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "تفاصيل الصفقة"
+    timeout: 30000
+- assertVisible: "تفاصيل الصفقة"
+# qa-board-28: زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
+- scrollUntilVisible:
+    element: "الدفع والإفراج (Escrow)"
+    direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
+- tapOn:
+    text: "الدفع والإفراج (Escrow)"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
@@ -25,15 +77,18 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "تسجيل تحويل إلى حساب المنصة"
     direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
 - assertVisible: "تسجيل تحويل إلى حساب المنصة"
 # ضغطة آمنة: حقل المبلغ app/deal/payments/[dealId].tsx:365 + i18n.ts:2692 (إدخال بلا تسجيل)
 - scrollUntilVisible:
     element:
       id: "qa-payment-amount-input"
     direction: DOWN
-    centerElement: true
-    speed: 40
-    timeout: 15000
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
 - tapOn:
     id: "qa-payment-amount-input"
 - inputText: "1000"

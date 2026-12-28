@@ -14,9 +14,14 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 
-# زر الإضافة العائم «إضافة» app/(tabs)/_layout.tsx:69 + i18n.ts:16
-# qa-hybrid-27: بدء من شاشة الإضافة برابط عميق
-- openLink: aqari://add-listing
+# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
+- extendedWaitUntil:
+    visible:
+      id: "qa-tab-profile"
+    timeout: 30000
+# qa-board-28: زر الإضافة العائم «إضافة» بالتنقل العادي (لا رابط عميق)
+- tapOn:
+    text: "إضافة"
 - waitForAnimationToEnd:
     timeout: 5000
 # أول حقل في النموذج app/add-listing.tsx:550-551 + i18n.ts:1136-1137

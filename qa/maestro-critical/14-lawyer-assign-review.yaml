@@ -10,8 +10,20 @@ appId: com.aqari.app
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-testid-25: redundant profile leg dropped; deep link below remains.
-# qa-hybrid-27: بدء من شاشة تعيين المحامي برابط عميق
+# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
+- extendedWaitUntil:
+    visible:
+      id: "qa-tab-profile"
+    timeout: 30000
+- tapOn:
+    id: "qa-tab-profile"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "qa-profile-title"
+    timeout: 15000
+# qa-board-28: تعيين محامٍ لصفقة بعينها بلا مدخل قائمة غير غامض؛ رابط بعد جلسة دافئة.
 - openLink: aqari://lawyer/assign/${QA_ASSIGN_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
@@ -24,6 +36,9 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "${QA_LAWYER_NAME}"
     direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
 - tapOn:
     text: "${QA_LAWYER_NAME}"
 - waitForAnimationToEnd:
@@ -32,16 +47,16 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "نسبة أتعاب المحامي (%)"
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 50
     speed: 20
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "نسبة أتعاب المحامي (%)"
 - scrollUntilVisible:
     element: "تعيين المحامي"
     direction: DOWN
-    centerElement: true
+    visibilityPercentage: 50
     speed: 20
-    timeout: 15000
+    timeout: 30000
 # زر التعيين app/lawyer/assign/[dealId].tsx:219-224 (assignButton i18n.ts:1984) — ضغطة حقيقية
 - tapOn:
     text: "تعيين المحامي"

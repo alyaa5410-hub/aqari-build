@@ -1,6 +1,6 @@
+04-seller-add-listing
 08-deal-parties
 18-admin-part1
-04-seller-add-listing
 05-seller-edit-my-listings
 07-buyer-offer
 09-deal-payments
@@ -9,9 +9,5 @@
 13-witness
 14-lawyer-assign-review
 16-premium
-19-admin-part2
 20-admin-part3
 21-admin-part4
-22-admin-part5
-23-admin-part6
-25-admin-part8

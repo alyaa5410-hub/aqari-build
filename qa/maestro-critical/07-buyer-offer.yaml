@@ -12,7 +12,21 @@ appId: com.aqari.app
     timeout: 5000
 # qa-testid-25: redundant profile/deals leg dropped; entry leg proven by 08/12, deep links below remain.
 # فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-# qa-hybrid-27: بدء من شاشة العرض مباشرة
+# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
+- extendedWaitUntil:
+    visible:
+      id: "qa-tab-profile"
+    timeout: 30000
+- tapOn:
+    id: "qa-tab-profile"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "qa-profile-title"
+    timeout: 15000
+# qa-board-28: مدخل العرض زر محادثة صفقة بعينها بلا مدخل قائمة غير غامض؛
+# رابط العرض بعد جلسة دافئة (لا باردة كما #27).
 - openLink: aqari://offer/${QA_OFFER_DEAL_ID}
 - waitForAnimationToEnd:
     timeout: 5000
