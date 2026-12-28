@@ -23,13 +23,25 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-admin-panel"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+# qa-batch-b: تمرير تدريجي مثبت داخل حسابي (كرحلات 05/08) بدل scrollUntilVisible
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 21-profile-before-scroll
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-profile-admin-panel"
+- takeScreenshot: 21-admin-row-before-tap
 - tapOn:
     id: "qa-profile-admin-panel"
 - waitForAnimationToEnd:
@@ -45,42 +57,73 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-admin-ready"
 - assertVisible: "لوحة الإدارة"
-- scrollUntilVisible:
-    element:
-      id: "qa-admin-tab-lawyers"
-    direction: LEFT
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- takeScreenshot: 21-admin-tabs-before-swipe
+# qa-batch-b: تمرير أفقي لليسار يكشف التبويبات المخفية يمينًا (دليل لقطة #28)
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        id: "qa-admin-tab-lawyers"
+    commands:
+      - swipe:
+          start: 75%, 22%
+          end: 35%, 22%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-admin-tab-lawyers"
+- takeScreenshot: 21-lawyers-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-lawyers"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "اعتماد المحامين"
-- scrollUntilVisible:
-    element:
-      id: "qa-admin-tab-registrations"
-    direction: LEFT
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- takeScreenshot: 21-lawyers-after-tap
+# qa-batch-b: تمرير أفقي لليسار يكشف التبويبات المخفية يمينًا (دليل لقطة #28)
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        id: "qa-admin-tab-registrations"
+    commands:
+      - swipe:
+          start: 75%, 22%
+          end: 35%, 22%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-admin-tab-registrations"
+- takeScreenshot: 21-registrations-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-registrations"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "تسجيل المنشآت"
-- scrollUntilVisible:
-    element:
-      id: "qa-admin-tab-premium"
-    direction: LEFT
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
+- takeScreenshot: 21-registrations-after-tap
+# qa-batch-b: تمرير أفقي لليمين عودة لتبويب لاحق (دليل لقطة #28)
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        id: "qa-admin-tab-premium"
+    commands:
+      - swipe:
+          start: 35%, 22%
+          end: 75%, 22%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-admin-tab-premium"
+- takeScreenshot: 21-premium-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-premium"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "طلبات المميز"
+- takeScreenshot: 21-premium-after-tap
 - takeScreenshot: 21-admin-part4
 
 # TODO: بطاقات اعتماد محامٍ/تسجيل/مميز مشروطة بطلبات مزروعة؛ DENYLIST لا ضغط على اعتماد/رفض.

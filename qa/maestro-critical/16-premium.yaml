@@ -28,8 +28,11 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-profile-scroll"
 - takeScreenshot: 16-profile-before-scroll
+# qa-batch-b (قرار ChatGPT): استعادة الوصول فقط، لا بحث عن عنصر الدعم الآن.
+# تمرير تدريجي كما أوصل في #32 مع زيادة عدد الخطوات فقط (6 إلى 12، كرحلة 05)
+# بلا رفع سرعة، وفحص الشجرة بعد كل تمريرة عبر شرط notVisible.
 - repeat:
-    times: 6
+    times: 12
     while:
       notVisible:
         text: "الحساب المميز"
@@ -51,40 +54,6 @@ appId: com.aqari.app
 - assertVisible: "مقارنة الباقات"
 # قسم لماذا المميز app/premium.tsx:811 + i18n.ts:775
 - assertVisible: "لماذا الحساب المميز؟"
-# مدخل الدعم للمستخدم المسجل app/premium.tsx:837 (testID=qa-premium-support-entry،
-# accessibilityLabel=premium.supportEntry) — موضعه بعد بطاقة المزايا وقبل الباقات،
-# وغائب من شجرة نهاية الصفحة في #32 لأنه خارج النافذة فوقها.
-# qa-batch-a3: تمرير تدريجي بفحص الشجرة بعد كل خطوة والتوقف عند ظهوره فعليًا، بلا محدد بديل
-- repeat:
-    times: 8
-    while:
-      notVisible:
-        id: "qa-premium-support-entry"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 40%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible:
-    id: "qa-premium-support-entry"
-- takeScreenshot: 16-support-entry-before-tap
-- tapOn:
-    id: "qa-premium-support-entry"
-- waitForAnimationToEnd:
-    timeout: 5000
-# شاشة الدعم app/support.tsx:247-252 + i18n.ts:3516
-- assertVisible: "تذكرة جديدة"
-- takeScreenshot: 16-premium
-
-# TODO: نصوص مشروطة بالدور/الباقة («هذه الباقة متاحة للمحامين المعتمدين فقط.»، «طلبك قيد المراجعة»)
-# لا تُؤكَّد هنا؛ تظهر فقط لدور/حالة مهيأة وتُختبر بمسار دورها.
-# DENYLIST: إرسال طلب تفعيل مدفوع (app/premium.tsx:892-893) لا يُضغط؛ أثره في API.
-# فحص أثر عند المشغّل/API: لا طلب مميز أُنشئ بهذا المسار.
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0425 app/premium.tsx:458 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0426 app/premium.tsx:500 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0427 app/premium.tsx:545 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0436 app/premium.tsx:893 reason=suspect-nearby-text label=UNKNOWN
+- takeScreenshot: 16-premium-screen
+# qa-batch-b: توقف هنا — عنصر الدعم لا يُبحث عنه في هذا التشغيل بقرار ChatGPT.
+# نجاح هذا الملف = استعادة الوصول لشاشة الحساب المميز فقط، لا PASS للرحلة 16 كاملة.

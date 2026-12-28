@@ -23,13 +23,25 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-admin-panel"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+# qa-batch-b: تمرير تدريجي مثبت داخل حسابي (كرحلات 05/08) بدل scrollUntilVisible
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 18-profile-before-scroll
+- repeat:
+    times: 12
+    while:
+      notVisible:
+        id: "qa-profile-admin-panel"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-profile-admin-panel"
+- takeScreenshot: 18-admin-row-before-tap
 - tapOn:
     id: "qa-profile-admin-panel"
 - waitForAnimationToEnd:
@@ -45,13 +57,46 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-admin-ready"
 - assertVisible: "لوحة الإدارة"
-# qa-board-28: تبويبا الرصد والمبلّغ عنهم أول شريط التبويبات وظاهران عند الفتح؛
-# ضغط مباشر بلا تمرير أفقي (تمرير #27 تجاوزهما لآخر الشريط).
+# qa-batch-b (دفعة B، قرار ChatGPT): دليل #28 الفعلي أن الشريط يفتح على آخر
+# تبويباته (اطلب عقارك/الدعم/الاجتماعات/الموظفون ظاهرة) والتبويبات الأولى
+# خارج الشاشة يمينًا في RTL، فالتمرير الأفقي بإصبع لليسار يكشفها.
+- takeScreenshot: 18-admin-tabs-before-swipe
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        id: "qa-admin-tab-reported"
+    commands:
+      - swipe:
+          start: 75%, 22%
+          end: 35%, 22%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-admin-tab-reported"
+- takeScreenshot: 18-reported-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-reported"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "المبلّغ عنهم"
+- takeScreenshot: 18-reported-after-tap
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        id: "qa-admin-tab-flags"
+    commands:
+      - swipe:
+          start: 75%, 22%
+          end: 35%, 22%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+    id: "qa-admin-tab-flags"
+- takeScreenshot: 18-flags-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-flags"
 - waitForAnimationToEnd:

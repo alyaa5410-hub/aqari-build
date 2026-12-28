@@ -57,45 +57,14 @@ appId: com.aqari.app
 - assertVisible: "صفقاتي"
 - takeScreenshot: 08-deals-screen-after-tap
 # qa-batch-a3: انتظار ظهور بطاقة الصفقة المزروعة فعليًا (عنوان الإعلان QA_LISTING_TITLE)
-# بحد أقصى 60 ثانية، مع لقطة حالة التحميل قبل الانتظار؛ إن لم تظهر تُحفظ اللقطة والشجرة والسجل ويتوقف
+# بحد أقصى 45 ثانية في هذا التشخيص (خفض لا رفع، حتى لا تقتل مهلة الأداة الدليل)، مع لقطة حالة التحميل قبل الانتظار؛ إن لم تظهر تُحفظ اللقطة والشجرة والسجل ويتوقف
 - takeScreenshot: 08-deals-loading-state
 - extendedWaitUntil:
     visible: "${QA_LISTING_TITLE}"
-    timeout: 60000
+    timeout: 45000
 - takeScreenshot: 08-deal-card-loaded
-# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
-- waitForAnimationToEnd:
-    timeout: 5000
-# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
-- assertVisible: "تفاصيل الصفقة"
-# أقسام شاشة الصفقة الثابتة: بيانات العقار app/deal/[dealId].tsx:692 + i18n.ts:1651
-- extendedWaitUntil:
-    visible: "بيانات العقار"
-    timeout: 15000
-- assertVisible: "بيانات العقار"
-# مراحل الصفقة app/deal/[dealId].tsx:736 + i18n.ts:1668 — تمرير وضغط قسم فعلي
-- scrollUntilVisible:
-    element: "مراحل الصفقة"
-    direction: DOWN
-- tapOn:
-    text: "مراحل الصفقة"
-- waitForAnimationToEnd:
-    timeout: 5000
-# حالة المبالغ app/deal/[dealId].tsx:812 + i18n.ts:1670
-- scrollUntilVisible:
-    element: "حالة المبالغ"
-    direction: DOWN
-- assertVisible: "حالة المبالغ"
-# DENYLIST ظهور فقط بلا ضغط (مشروطة بالمرحلة/الطرف، لا تُؤكَّد كعناصر دائمة):
-# «قبول العرض»/«رفض العرض» app/deal/[dealId].tsx:591,612؛ «تأكيد الإلغاء» :523؛
-# إعداد التوزيع/الصرف :480. إثبات أثرها في مصفوفة API لا هنا.
-- takeScreenshot: 08-deal-parties
-
-# فحص أثر عند المشغّل/API: لا تغيير حالة بهذا المسار (تنقل وقراءة فقط)؛ مرحلة الصفقة كما زُرعت.
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0260 app/deal/[dealId].tsx:960 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0272 app/deal/[dealId].tsx:1199 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0273 app/deal/[dealId].tsx:1209 reason=text-dynamic label=UNKNOWN
+# qa-batch-b (قرار ChatGPT): تشخيص تحميل واحد فقط، لا إعادة كاملة للرحلة.
+# معرف الصفقة المزروعة QA_DEAL_ID يُسجَّل من one-day-seed.env في أصول التشغيل.
+# فحص طلب الشبكة: Maestro لا يدعم اعتراض/فحص طلبات الشبكة — NOT AVAILABLE،
+# فلا رمز استجابة ولا جسم خطأ يُخترع، ولا FAIL(APP/BACKEND) قبل دليل شبكة.
+# إن ظهرت البطاقة هنا فهذا نجاح تشخيص التحميل فقط، لا PASS للرحلة 08 كاملة.
