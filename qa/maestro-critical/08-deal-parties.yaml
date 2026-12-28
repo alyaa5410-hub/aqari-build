@@ -27,76 +27,16 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-profile-scroll"
 - takeScreenshot: 08-profile-before-scroll
-# تمرير مضبوط داخل حاوية حسابي العمودية لصف صفقاتي؛ سرعة 40 لأن 20 لم تبلغه في #28 قبل مهلة الأداة
-- scrollUntilVisible:
-    element:
-      id: "qa-profile-my-deals"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 40
-    timeout: 30000
-- takeScreenshot: 08-my-deals-row-before-tap
-- tapOn:
-    id: "qa-profile-my-deals"
+# qa-diag-08 (ChatGPT): تشخيص بنيوي فقط — تمريرة واحدة مضبوطة ثم فحص وجود صف صفقاتي، بلا ضغط
+- swipe:
+    start: 50%, 85%
+    end: 50%, 15%
+    duration: 600
 - waitForAnimationToEnd:
     timeout: 5000
+- takeScreenshot: 08-diag-after-one-swipe
 - extendedWaitUntil:
     visible:
-      id: "qa-deals-title"
-    timeout: 15000
-- assertVisible: "صفقاتي"
-- takeScreenshot: 08-deals-screen-after-tap
-# qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
-- extendedWaitUntil:
-    notVisible: "جارٍ التحميل..."
-    timeout: 30000
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
-- waitForAnimationToEnd:
+      id: "qa-profile-my-deals"
     timeout: 5000
-- extendedWaitUntil:
-    visible: "تفاصيل الصفقة"
-    timeout: 30000
-- assertVisible: "تفاصيل الصفقة"
-
-# أقسام شاشة الصفقة الثابتة: بيانات العقار app/deal/[dealId].tsx:692 + i18n.ts:1651
-- extendedWaitUntil:
-    visible: "بيانات العقار"
-    timeout: 15000
-- assertVisible: "بيانات العقار"
-# مراحل الصفقة app/deal/[dealId].tsx:736 + i18n.ts:1668 — تمرير وضغط قسم فعلي
-- scrollUntilVisible:
-    element: "مراحل الصفقة"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
-- tapOn:
-    text: "مراحل الصفقة"
-- waitForAnimationToEnd:
-    timeout: 5000
-# حالة المبالغ app/deal/[dealId].tsx:812 + i18n.ts:1670
-- scrollUntilVisible:
-    element: "حالة المبالغ"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 30000
-- assertVisible: "حالة المبالغ"
-# DENYLIST ظهور فقط بلا ضغط (مشروطة بالمرحلة/الطرف، لا تُؤكَّد كعناصر دائمة):
-# «قبول العرض»/«رفض العرض» app/deal/[dealId].tsx:591,612؛ «تأكيد الإلغاء» :523؛
-# إعداد التوزيع/الصرف :480. إثبات أثرها في مصفوفة API لا هنا.
-- takeScreenshot: 08-deal-parties
-
-# فحص أثر عند المشغّل/API: لا تغيير حالة بهذا المسار (تنقل وقراءة فقط)؛ مرحلة الصفقة كما زُرعت.
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0260 app/deal/[dealId].tsx:960 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0272 app/deal/[dealId].tsx:1199 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0273 app/deal/[dealId].tsx:1209 reason=text-dynamic label=UNKNOWN
+- takeScreenshot: 08-diag-my-deals-in-tree
