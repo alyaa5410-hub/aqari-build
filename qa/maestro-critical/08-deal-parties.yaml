@@ -1,15 +1,16 @@
-# 08-deal-parties — qa-#36 تشخيص تمرير فقط (قرار ChatGPT بعد #35)
-# رفض إعادة إيماءة #32 كما هي. تشغيل تشخيصي: لقطة عند البداية، إيماءة واحدة فقط
-# في كل مرة (8 كحد أقصى)، ولقطة مرقمة بعد كل إيماءة، وفحص شجرة الواجهة قبل كل
-# إيماءة عبر شرط notVisible على صف «صفقاتي»، وتوقف عند ظهوره ثم تأكيده ولقطته.
-# لا ضغط على الصف ولا فتح للشاشة التالية في هذا التشغيل؛ نجاحه تشخيص وصول فقط،
-# لا PASS للرحلة 08 كاملة.
-# قيد أداة صريح: Maestro لا يحفظ ملف شجرة واجهة وسيطة بعد كل إيماءة داخل الرحلة،
-# ولا يكشف برمجيًا أول إيماءة لم تحرك القائمة؛ الدليل الوسيط هو اللقطات المرقمة
-# وسجل الخطوات بأوقاته وفحص notVisible قبل كل إيماءة، والفرز يقارن اللقطات
-# متتابعة لتحديد أول إيماءة بلا تغير وموضع القائمة والعناصر الجديدة وعلامة التحميل.
+# 08-deal-parties — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
+# الدور: seller مسجل طرف في الصفقة. البيانات: صفقة مزروعة بعنوان QA_LISTING_TITLE.
+# إكمال خطوات الرحلة الأصلية فقط إن ظهرت الشاشة والمحتويات المطلوبة.
+# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط.
 appId: com.aqari.app
 ---
+# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
+# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
+# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
+# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
+# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
+# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
+# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
@@ -28,103 +29,88 @@ appId: com.aqari.app
     timeout: 15000
 - assertVisible:
     id: "qa-profile-scroll"
-- takeScreenshot: 08-diag-start
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-1
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-2
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-3
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-4
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-5
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-6
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-7
-- runFlow:
-    when:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 08-diag-swipe-8
+- takeScreenshot: 08-profile-top
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 08-swipe-1
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 08-swipe-2
+- scrollUntilVisible:
+    element:
+      id: "qa-profile-my-deals"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
 - assertVisible:
-        id: "qa-profile-my-deals"
-- takeScreenshot: 08-diag-target-visible
+      id: "qa-profile-my-deals"
+- takeScreenshot: 08-row-before-tap
+- tapOn:
+    id: "qa-profile-my-deals"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "qa-deals-title"
+    timeout: 15000
+- assertVisible:
+    id: "qa-deals-title"
+- assertVisible: "صفقاتي"
+- takeScreenshot: 08-deals-screen-after-tap
+- takeScreenshot: 08-deals-loading-state
+- extendedWaitUntil:
+    visible: "${QA_LISTING_TITLE}"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
+- assertVisible: "${QA_LISTING_TITLE}"
+- takeScreenshot: 08-deal-card-before-tap
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "تفاصيل الصفقة"
+- extendedWaitUntil:
+    visible: "بيانات العقار"
+    timeout: 15000
+- assertVisible: "بيانات العقار"
+- takeScreenshot: 08-deal-details-arrival
+- scrollUntilVisible:
+    element: "مراحل الصفقة"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 30000
+- assertVisible: "مراحل الصفقة"
+- takeScreenshot: 08-stages-before-tap
+- tapOn:
+    text: "مراحل الصفقة"
+- waitForAnimationToEnd:
+    timeout: 5000
+- scrollUntilVisible:
+    element: "حالة المبالغ"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 30000
+- assertVisible: "حالة المبالغ"
+- takeScreenshot: 08-deal-parties
+# DENYLIST ظهور فقط بلا ضغط: «قبول العرض»/«رفض العرض»/«تأكيد الإلغاء»/الصرف.
+# فحص أثر: لا تغيير حالة بهذا المسار (تنقل وقراءة فقط).

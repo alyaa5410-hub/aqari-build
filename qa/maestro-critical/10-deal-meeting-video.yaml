@@ -1,16 +1,24 @@
-# 10-deal-meeting-video
-# الموجة: 2 | الدور: buyer/seller مسجل طرف في الصفقة
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): سلسلة money المزروعة بمرحلة deposit_paid مع رابط اجتماع محفوظ، بطاقتها QA_MONEY_CARD_TITLE
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 10-deal-meeting-video — qa-#37 تشخيص استهداف بطاقة money وتحميل القائمة فقط
+# (قرار ChatGPT بعد #36). لا scroll 12 كحل، لا بحث بنص money وحده؛ الهوية
+# بنص البطاقة الفريد المرتبط بشظية التشغيل QA_MONEY_CARD_TITLE المشتق من
+# معرّف زرع الشظية. دفعات صغيرة: إيماءة واحدة ولقطة وتحقق ظهور بعد كل دفعة
+# (6 دفعات كحد أقصى)، ولا مواصلة بلا إثبات تقدم في اللقطات. قيد عزل مسجل:
+# حساب المشتري واحد وبطاقات الشظيتين متراكمة في القائمة نفسها، ولا مسح
+# لبطاقات متراكمة في هذا التشغيل. عدم ظهور البطاقة = UNRESOLVED في الفرز،
+# لا FAIL(APP). لا ضغط قبل ظهور كامل 100% وتوسيط ولقطة قبل الضغط.
 appId: com.aqari.app
 ---
+# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
+# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
+# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
+# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
+# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
+# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
+# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,13 +31,34 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 10-profile-top
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 10-swipe-1
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 10-swipe-2
 - scrollUntilVisible:
     element:
       id: "qa-profile-my-deals"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
+    centerElement: true
     speed: 20
-    timeout: 60000
+    timeout: 15000
+- assertVisible:
+      id: "qa-profile-my-deals"
+- takeScreenshot: 10-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -39,17 +68,13 @@ appId: com.aqari.app
       id: "qa-deals-title"
     timeout: 15000
 - assertVisible: "صفقاتي"
-# qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
+- takeScreenshot: 10-diag-deals-arrival
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
-# qa-#36 (قرار ChatGPT بعد #35): نفس إثبات بطاقة 09 — بطاقة سلسلة money
-# المزروعة QA_MONEY_CARD_TITLE (مرحلة «عربون»، شارة حساب الضمان في لقطة #35)
-# بدل البحث الحرفي عن QA_LISTING_TITLE الذي لا يظهر عنوانَ بطاقة. لا ضغط قبل
-# إثبات ظهور البطاقة بهذا النص الفريد، ولا بطاقة مشابهة بديلة.
-- repeat:
-    times: 12
-    while:
+- takeScreenshot: 10-diag-deals-loaded
+- runFlow:
+    when:
       notVisible:
         text: "${QA_MONEY_CARD_TITLE}"
     commands:
@@ -58,9 +83,78 @@ appId: com.aqari.app
           end: 50%, 30%
           duration: 400
       - waitForAnimationToEnd:
-          timeout: 3000
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-1
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-2
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-3
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-4
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-5
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 10-diag-card-batch-6
 - assertVisible: "${QA_MONEY_CARD_TITLE}"
-- takeScreenshot: 10-deal-card-before-tap
+- scrollUntilVisible:
+    element: "${QA_MONEY_CARD_TITLE}"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
+- assertVisible: "${QA_MONEY_CARD_TITLE}"
+- takeScreenshot: 10-diag-card-before-tap
 - tapOn:
     text: "${QA_MONEY_CARD_TITLE}"
 - waitForAnimationToEnd:
@@ -69,38 +163,5 @@ appId: com.aqari.app
     visible: "تفاصيل الصفقة"
     timeout: 30000
 - assertVisible: "تفاصيل الصفقة"
-- takeScreenshot: 10-deal-details-arrival
-# qa-board-28: زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "رابط الاجتماع"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "رابط الاجتماع"
-- takeScreenshot: 10-meeting-button-before-tap
-- tapOn:
-    text: "رابط الاجتماع"
-- waitForAnimationToEnd:
-    timeout: 5000
-# شاشة الاجتماع app/deal/meeting/[dealId].tsx:106 + i18n.ts:1589
-- extendedWaitUntil:
-    visible:
-      id: "qa-meeting-title"
-    timeout: 30000
-- assertVisible:
-    id: "qa-meeting-title"
-- assertVisible: "الاجتماع الإلزامي قبل التوقيع"
-# زر الدخول app/deal/meeting/[dealId].tsx:140-145 (joinNow i18n.ts:1597) — ظهور فقط:
-# DENYLIST لا ضغط (يفتح رابطًا خارجيًا Zoom/Meet)؛ «مشاركة الرابط» :126 ظهور فقط أيضًا.
-- assertVisible: "ادخل الاجتماع الآن"
-- takeScreenshot: 10-deal-meeting-video
-
-# TODO/NOT TESTED: جلسة الفيديو الفعلية (app/deal/video/[dealId].tsx:260) وحضور الشاهدين لا تُثبت هنا.
-# فحص أثر عند المشغّل/API: لا تغيير (قراءة فقط)؛ رابط الاجتماع وحالة الإقامة كما زُرعا.
+- takeScreenshot: 10-diag-deal-details
+# توقف التشخيص عند فتح تفاصيل الصفقة المثبتة الهوية. لا خطوة دفع/اجتماع هنا.

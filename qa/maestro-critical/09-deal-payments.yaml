@@ -1,16 +1,24 @@
-# 09-deal-payments
-# الموجة: 1 (حرجة) | الدور: buyer مسجل طرف في الصفقة
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): سلسلة money المزروعة بمرحلة deposit_paid وموثقة (عربون محتجَز)، بطاقتها QA_MONEY_CARD_TITLE
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 09-deal-payments — qa-#37 تشخيص استهداف بطاقة money وتحميل القائمة فقط
+# (قرار ChatGPT بعد #36). لا scroll 12 كحل، لا بحث بنص money وحده؛ الهوية
+# بنص البطاقة الفريد المرتبط بشظية التشغيل QA_MONEY_CARD_TITLE المشتق من
+# معرّف زرع الشظية. دفعات صغيرة: إيماءة واحدة ولقطة وتحقق ظهور بعد كل دفعة
+# (6 دفعات كحد أقصى)، ولا مواصلة بلا إثبات تقدم في اللقطات. قيد عزل مسجل:
+# حساب المشتري واحد وبطاقات الشظيتين متراكمة في القائمة نفسها، ولا مسح
+# لبطاقات متراكمة في هذا التشغيل. عدم ظهور البطاقة = UNRESOLVED في الفرز،
+# لا FAIL(APP). لا ضغط قبل ظهور كامل 100% وتوسيط ولقطة قبل الضغط.
 appId: com.aqari.app
 ---
+# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
+# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
+# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
+# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
+# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
+# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
+# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,21 +31,34 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        id: "qa-profile-my-deals"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
 - assertVisible:
-    id: "qa-profile-my-deals"
-- takeScreenshot: 09-deals-row-before-tap
+    id: "qa-profile-scroll"
+- takeScreenshot: 09-profile-top
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 09-swipe-1
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 09-swipe-2
+- scrollUntilVisible:
+    element:
+      id: "qa-profile-my-deals"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
+- assertVisible:
+      id: "qa-profile-my-deals"
+- takeScreenshot: 09-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -46,18 +67,14 @@ appId: com.aqari.app
     visible:
       id: "qa-deals-title"
     timeout: 15000
-# qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
+- assertVisible: "صفقاتي"
+- takeScreenshot: 09-diag-deals-arrival
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
     timeout: 30000
-# qa-#36 (قرار ChatGPT بعد #35): إيقاف البحث الحرفي عن عنوان الإعلان المزروع
-# QA_LISTING_TITLE؛ بطاقة الصفقة تعرض عنوان إعلان سلسلة money المزروعة
-# (QA_MONEY_CARD_TITLE المشتق في المشغّل من QA_LISTING_TITLE نفسه)، مرحلتها
-# «عربون» وبها شارة حساب الضمان كما ثبت في لقطة #35. لا ضغط قبل إثبات ظهور
-# البطاقة بهذا النص الفريد المرتبط بشظية التشغيل، ولا بطاقة مشابهة بديلة.
-- repeat:
-    times: 12
-    while:
+- takeScreenshot: 09-diag-deals-loaded
+- runFlow:
+    when:
       notVisible:
         text: "${QA_MONEY_CARD_TITLE}"
     commands:
@@ -66,9 +83,78 @@ appId: com.aqari.app
           end: 50%, 30%
           duration: 400
       - waitForAnimationToEnd:
-          timeout: 3000
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-1
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-2
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-3
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-4
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-5
+- runFlow:
+    when:
+      notVisible:
+        text: "${QA_MONEY_CARD_TITLE}"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 09-diag-card-batch-6
 - assertVisible: "${QA_MONEY_CARD_TITLE}"
-- takeScreenshot: 09-deal-card-before-tap
+- scrollUntilVisible:
+    element: "${QA_MONEY_CARD_TITLE}"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
+- assertVisible: "${QA_MONEY_CARD_TITLE}"
+- takeScreenshot: 09-diag-card-before-tap
 - tapOn:
     text: "${QA_MONEY_CARD_TITLE}"
 - waitForAnimationToEnd:
@@ -76,78 +162,6 @@ appId: com.aqari.app
 - extendedWaitUntil:
     visible: "تفاصيل الصفقة"
     timeout: 30000
-# qa-batch-c (قرار ChatGPT بعد #34): تمرير تدريجي بفحص الشجرة بعد كل خطوة بدل
-# scrollUntilVisible البطيء، واختصار تأكيدات تمهيدية مكررة فقط — لا حذف خطوة دفع/تفاعل، لا API بديل.
-# زر الشاشة داخل تفاصيل الصفقة بالتنقل العادي
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "الدفع والإفراج (Escrow)"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "الدفع والإفراج (Escrow)"
-- takeScreenshot: 09-payments-button-before-tap
-- tapOn:
-    text: "الدفع والإفراج (Escrow)"
-- waitForAnimationToEnd:
-    timeout: 5000
-- extendedWaitUntil:
-    visible: "الدفع والإفراج (Escrow)"
-    timeout: 30000
-# عنوان شاشة الدفع app/deal/payments/[dealId].tsx:593 + i18n.ts:2663
-- assertVisible: "الدفع والإفراج (Escrow)"
-# قسم تسجيل تحويل app/deal/payments/[dealId].tsx:698 + i18n.ts:2686 (يظهر بعد التوثيق المزروع)
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        text: "تسجيل تحويل إلى حساب المنصة"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible: "تسجيل تحويل إلى حساب المنصة"
-# ضغطة آمنة: حقل المبلغ app/deal/payments/[dealId].tsx:365 + i18n.ts:2692 (إدخال بلا تسجيل)
-- repeat:
-    times: 12
-    while:
-      notVisible:
-        id: "qa-payment-amount-input"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 3000
-- assertVisible:
-    id: "qa-payment-amount-input"
-- tapOn:
-    id: "qa-payment-amount-input"
-- inputText: "1000"
-- hideKeyboard
-# DENYLIST ظهور فقط بلا ضغط: «تسجيل المعاملة» :419، «تأكيد دفع العربون» :648،
-# «تم التحويل»/الصرف :1000، «رفع نزاع» :546. لا مال يُحرَّك في Maestro؛ الأثر في API.
-- takeScreenshot: 09-deal-payments
-
-# فحص أثر عند المشغّل/API: لا معاملة جديدة أُنشئت بهذا المسار (إدخال محلي فقط بلا تسجيل).
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0279 app/deal/payments/[dealId].tsx:617 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0280 app/deal/payments/[dealId].tsx:636 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0283 app/deal/payments/[dealId].tsx:778 reason=duplicate-label-in-screen label=حساب أمانة المنصة (يُحوّل إليه المال)
-# TODO-SELECTIVE-TESTID BTN-0291 app/deal/payments/[dealId].tsx:1118 reason=text-dynamic label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0292 app/deal/payments/[dealId].tsx:1135 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0294 app/deal/payments/[dealId].tsx:1165 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0295 app/deal/payments/[dealId].tsx:1170 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0296 app/deal/payments/[dealId].tsx:1175 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0301 app/deal/payments/[dealId].tsx:1292 reason=text-dynamic label=UNKNOWN
+- assertVisible: "تفاصيل الصفقة"
+- takeScreenshot: 09-diag-deal-details
+# توقف التشخيص عند فتح تفاصيل الصفقة المثبتة الهوية. لا خطوة دفع/اجتماع هنا.

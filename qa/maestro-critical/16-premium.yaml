@@ -1,15 +1,16 @@
-# 16-premium — qa-#36 تشخيص تمرير فقط (قرار ChatGPT بعد #35)
-# رفض إعادة إيماءة #32 كما هي. تشغيل تشخيصي: لقطة عند البداية، إيماءة واحدة فقط
-# في كل مرة (8 كحد أقصى)، ولقطة مرقمة بعد كل إيماءة، وفحص شجرة الواجهة قبل كل
-# إيماءة عبر شرط notVisible على صف «الحساب المميز»، وتوقف عند ظهوره ثم تأكيده ولقطته.
-# لا ضغط على الصف ولا فتح للشاشة التالية في هذا التشغيل؛ نجاحه تشخيص وصول فقط،
-# لا PASS للرحلة 16 كاملة.
-# قيد أداة صريح: Maestro لا يحفظ ملف شجرة واجهة وسيطة بعد كل إيماءة داخل الرحلة،
-# ولا يكشف برمجيًا أول إيماءة لم تحرك القائمة؛ الدليل الوسيط هو اللقطات المرقمة
-# وسجل الخطوات بأوقاته وفحص notVisible قبل كل إيماءة، والفرز يقارن اللقطات
-# متتابعة لتحديد أول إيماءة بلا تغير وموضع القائمة والعناصر الجديدة وعلامة التحميل.
+# 16-premium — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
+# الدور: seller مسجل على الخطة المجانية. صف «الحساب المميز» ظهر جزئيًا خلف زر
+# «إضافة» في #36، لذا لا ضغط إلا بعد ظهور كامل وتوسيط ولقطة قبل الضغط.
+# إرسال طلب تفعيل مدفوع DENYLIST لا يُضغط.
 appId: com.aqari.app
 ---
+# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
+# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
+# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
+# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
+# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
+# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
+# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
@@ -28,103 +29,72 @@ appId: com.aqari.app
     timeout: 15000
 - assertVisible:
     id: "qa-profile-scroll"
-- takeScreenshot: 16-diag-start
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-1
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-2
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-3
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-4
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-5
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-6
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-7
-- runFlow:
-    when:
-      notVisible:
-        text: "الحساب المميز"
-    commands:
-      - swipe:
-          start: 50%, 80%
-          end: 50%, 30%
-          duration: 400
-      - waitForAnimationToEnd:
-          timeout: 2000
-      - takeScreenshot: 16-diag-swipe-8
+- takeScreenshot: 16-profile-top
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 16-swipe-1
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 16-swipe-2
+- scrollUntilVisible:
+    element:
+      text: "الحساب المميز"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
 - assertVisible:
-        text: "الحساب المميز"
-- takeScreenshot: 16-diag-target-visible
+      text: "الحساب المميز"
+- takeScreenshot: 16-row-before-tap
+- tapOn:
+    text: "الحساب المميز"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "مقارنة الباقات"
+    timeout: 30000
+- assertVisible: "مقارنة الباقات"
+- assertVisible: "لماذا الحساب المميز؟"
+- takeScreenshot: 16-premium-arrival
+- repeat:
+    times: 8
+    while:
+      notVisible:
+        id: "qa-premium-support-entry"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 40%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- scrollUntilVisible:
+    element:
+      id: "qa-premium-support-entry"
+    direction: DOWN
+    visibilityPercentage: 100
+    centerElement: true
+    speed: 20
+    timeout: 15000
+- assertVisible:
+    id: "qa-premium-support-entry"
+- takeScreenshot: 16-support-entry-before-tap
+- tapOn:
+    id: "qa-premium-support-entry"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "تذكرة جديدة"
+    timeout: 30000
+- assertVisible: "تذكرة جديدة"
+- takeScreenshot: 16-premium
+# فحص أثر: لا طلب مميز أُنشئ بهذا المسار.

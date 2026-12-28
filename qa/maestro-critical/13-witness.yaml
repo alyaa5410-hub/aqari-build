@@ -1,52 +1,29 @@
-# 13-witness
-# الموجة: 2 | الدور: witness برابط دعوة (بلا حساب)
-# نقطة البداية المعلنة: رابط دعوة شاهد مزروع
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): QA_WITNESS_TOKEN صالح غير مستخدم لصفقة مزروعة + اسم/هوية الشاهد المزروعين
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 13-witness — qa-#37 تشخيص دعوة وتحميل فقط (قرار ChatGPT بعد #36)
+# رابط الدعوة المزروع QA_WITNESS_TOKEN هو المدخل الوحيد؛ لا إعلان صلاحية
+# للتوكن من هذا الملف، والهدف ربط الرابط بالدعوة المزروعة وتوثيق حالة
+# التحميل بلقطات وصول/5/15/30. فحص الشبكة NOT AVAILABLE. لا إدخال هوية
+# ولا إرسال شهادة في هذا التشخيص. نجاحه ظهور عنوان الشهادة فقط.
 appId: com.aqari.app
 ---
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-
-# qa-board-28: لا مدخل واجهة للشاهد أصلًا؛ رابط الدعوة هو المدخل الوحيد (DL-1)، وغياب التوكن = NOT TESTED (بيئة) عند المشغّل
-# رابط شاهد بمعرّف مزروع، وبوابة مسبقة إلزامية: QA_WITNESS_TOKEN غير فارغ وصالح
-# (فشل الزرع = إيقاف التشغيل، لا فتح رابط بمعرّف فارغ). لا مدخل واجهة للشاهد بلا رابط.
+- takeScreenshot: 13-diag-entry-screen
 - openLink: aqari://witness/${QA_WITNESS_TOKEN}
 - waitForAnimationToEnd:
     timeout: 5000
-# عنوان شاشة الشهادة app/witness/[token].tsx:172 + i18n.ts:2897
-- extendedWaitUntil:
-    visible:
-      id: "qa-witness-title"
-    timeout: 30000
+- takeScreenshot: 13-diag-arrival
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 13-diag-after-5s
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 13-diag-after-15s
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: 13-diag-after-30s
 - assertVisible:
     id: "qa-witness-title"
 - assertVisible: "الشهادة على العقد"
-- takeScreenshot: 13-witness-arrival
-# خطوة الهوية app/witness/[token].tsx:204-226 + i18n.ts:2902
-- assertVisible: "1) تأكيد الهوية"
-- takeScreenshot: 13-witness-identity-step
-# اختيار نوع الهوية app/witness/[token].tsx:212-218 + i18n.ts:1565 — ضغطة حقيقية آمنة
-- tapOn:
-    text: "بطاقة قومية"
-- waitForAnimationToEnd:
-    timeout: 5000
-# حقل الاسم app/witness/[token].tsx:226-231 + i18n.ts:2903,2906
-- tapOn:
-    text: "الاسم الكامل كما في الهوية"
-- inputText: ${QA_WITNESS_NAME}
-- hideKeyboard
-- takeScreenshot: 13-witness
-
-# DENYLIST: «إرسال الشهادة» (app/witness/[token].tsx:144,286) توقيع/شهادة — لا يُضغط هنا؛
-# إكمال الشهادة (صور هوية + توقيع) NOT TESTED في Maestro ويُثبت عبر API/المشغّل.
-# فحص أثر عند المشغّل/API: لا شهادة سُجلت بهذا المسار (إدخال محلي فقط).
-
-# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
-# TODO-SELECTIVE-TESTID BTN-0468 app/witness/[token].tsx:245 reason=duplicate-label-in-screen label=متابعة
-# TODO-SELECTIVE-TESTID BTN-0469 app/witness/[token].tsx:254 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0470 app/witness/[token].tsx:260 reason=suspect-nearby-text label=UNKNOWN
-# TODO-SELECTIVE-TESTID BTN-0472 app/witness/[token].tsx:270 reason=duplicate-label-in-screen label=متابعة
+- takeScreenshot: 13-diag-witness-title-visible

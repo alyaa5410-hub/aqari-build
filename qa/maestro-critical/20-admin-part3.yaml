@@ -1,16 +1,21 @@
-# 20-admin-part3
-# الموجة: 1 (حرجة) | الدور: admin مسجل (مدير منصة)
-# نقطة البداية المعلنة: التبويبات الرئيسية
-# البيانات المطلوبة (staging موسومة فقط، عبر متغيرات بيئة، لا أسرار في الملف): حساب admin موسوم؛ بيانات القسم مزروعة حيث ذُكر
-# قواعد: رحلة تنقل حقيقية، لا optional، لا تأكيد نص خطأ/فارغ/مشروط كعنصر دائم،
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط، واللغة عربية (ar) قبل التشغيل.
+# 20-admin-part3 — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
+# الدور: admin مسجل. استهداف مصحح لصف «لوحة إدارة المنصة»: إيماءتا #36
+# المثبتتان ثم ظهور كامل 100% وتوسيط ولقطة قبل الضغط، فلا يصيب الضغط زر
+# «إضافة» كما حدث في 20 في #36. بعد الضغط تحقق عنوان اللوحة وجاهزيتها
+# ومحتواها الفعلي قبل أي تبويب.
 appId: com.aqari.app
 ---
+# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
+# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
+# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
+# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
+# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
+# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
+# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
     timeout: 5000
-# qa-board-28: انتظار جاهزية الجلسة/التبويبات قبل أي تنقل (سباق جلسة باردة في #27)
 - extendedWaitUntil:
     visible:
       id: "qa-tab-profile"
@@ -23,13 +28,34 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 20-profile-top
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 20-swipe-1
+- swipe:
+    start: 50%, 80%
+    end: 50%, 30%
+    duration: 400
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 20-swipe-2
 - scrollUntilVisible:
     element:
       id: "qa-profile-admin-panel"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
+    centerElement: true
     speed: 20
-    timeout: 60000
+    timeout: 15000
+- assertVisible:
+      id: "qa-profile-admin-panel"
+- takeScreenshot: 20-row-before-tap
 - tapOn:
     id: "qa-profile-admin-panel"
 - waitForAnimationToEnd:
@@ -50,9 +76,12 @@ appId: com.aqari.app
     element:
       id: "qa-admin-tab-payouts"
     direction: LEFT
-    visibilityPercentage: 50
+    visibilityPercentage: 100
+    centerElement: true
     speed: 20
     timeout: 30000
+- assertVisible:
+    id: "qa-admin-tab-payouts"
 - takeScreenshot: 20-payouts-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-payouts"
@@ -64,9 +93,12 @@ appId: com.aqari.app
     element:
       id: "qa-admin-tab-staff"
     direction: LEFT
-    visibilityPercentage: 50
+    visibilityPercentage: 100
+    centerElement: true
     speed: 20
     timeout: 30000
+- assertVisible:
+    id: "qa-admin-tab-staff"
 - takeScreenshot: 20-staff-tab-before-tap
 - tapOn:
     id: "qa-admin-tab-staff"
@@ -75,15 +107,17 @@ appId: com.aqari.app
 - scrollUntilVisible:
     element: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
     direction: DOWN
-    visibilityPercentage: 50
+    visibilityPercentage: 100
+    centerElement: true
     speed: 20
     timeout: 30000
+- assertVisible: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
+- takeScreenshot: 20-staff-search-before-tap
 - tapOn:
     text: "بحث: الاسم، البريد، الحالة، نوع الحساب…"
 - inputText: "QA"
 - hideKeyboard
 - assertVisible: "QA"
 - takeScreenshot: 20-admin-part3
-
-# DENYLIST ظهور فقط بلا ضغط: «تسجيل التحويل»، «سحب» دور، «منح الدور»؛ أثرها في API.
-# فحص أثر عند المشغّل/API: لا صرف ولا منح/سحب دور بهذا المسار (ترشيح محلي فقط).
+# DENYLIST ظهور فقط بلا ضغط: «تسجيل التحويل»، «سحب» دور، «منح الدور».
+# فحص أثر: لا صرف ولا منح/سحب دور بهذا المسار (ترشيح محلي فقط).
