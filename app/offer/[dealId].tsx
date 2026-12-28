@@ -3,7 +3,7 @@ import { View, Text, TextInput, StyleSheet, ActivityIndicator, Pressable, Scroll
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, spacing, typography, radius } from "../../src/theme/tokens";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
-import { getDataService, InvalidStageTransitionError } from "../../src/lib/dataService";
+import { getDataService } from "../../src/lib/dataService";
 import { formatPrice } from "../../src/lib/format";
 import { notifyAlert, confirmAndRun } from "../../src/lib/dialogs";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -13,6 +13,7 @@ import { useIsArabic } from "../../src/lib/language";
 import type { Deal, Listing } from "../../src/lib/types";
 import { humanErrorMessage } from "../../src/components/humanError";
 import { leaseEndDate, rentRequiredHeld, rentSecurityAmount, validateLeaseTerms } from "../../src/lib/rentTerms";
+import { canSubmitOfferFromStage } from "../../src/lib/gating";
 
 /**
  * شاشة تقديم عرض رسمي — الانتقال إلى مرحلة "offer_submitted" (الطبقة 1).
@@ -60,8 +61,10 @@ export default function OfferScreen() {
         router.back();
         return;
       }
-      if (d && !["browsing", "interested", "viewing_requested", "offer_rejected"].includes(d.stage)) {
-        notifyAlert(t("offer.notAllowedTitle"), t("offer.notAllowedMsg"));
+      if (d && !canSubmitOfferFromStage(d.stage)) {
+        // مرحلة لم تصل المعاينة (أو تجاوزت العرض): لا نفتح نموذجًا سيفشل
+        // إرساله حتمًا، ونقول السبب الحقيقي بدل خطأ عام بعد التعبئة.
+        notifyAlert(t("offer.cannotProceedTitle"), t("uxerr.notReady"));
         router.back();
         return;
       }
@@ -148,11 +151,12 @@ export default function OfferScreen() {
       });
       // لا رجوع فوري: زر النافذة نفسه يرجع، وإلا رجع مرتين وتجاوز الشاشة السابقة.
     } catch (e) {
-      if (e instanceof InvalidStageTransitionError) {
-        notifyAlert(t("common.opFail", { action: t("offer.submitButton") }), humanErrorMessage(e, t));
-      } else {
-        notifyAlert(t("common.opFail", { action: t("offer.submitButton") }), t("offer.submitFailMsg"));
-      }
+      // سبب الرفض الحقيقي (مرحلة غير جاهزة/معاينة غير مؤكدة من الخادم…)
+      // يظهر مترجمًا عبر humanErrorMessage بدل خطأ عام يخفيه.
+      notifyAlert(
+        t("common.opFail", { action: t("offer.submitButton") }),
+        humanErrorMessage(e, t, t("offer.submitFailMsg"))
+      );
     } finally {
       setSubmitting(false);
     }

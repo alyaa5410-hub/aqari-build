@@ -62,6 +62,12 @@ export function isValidTransition(from: DealStage, to: DealStage): boolean {
   return b === a || b === a + 1;
 }
 
+/** عرض رسمي يُرسل فعلًا من viewing_requested/offer_rejected فقط؛ browsing/
+ * interested لم تصل المعاينة فكان الإرسال يفشل حتمًا بخطأ عام (#13). */
+export function canSubmitOfferFromStage(stage: DealStage): boolean {
+  return stage === "viewing_requested" || stage === "offer_rejected";
+}
+
 export interface DisclosurePolicy {
   /** هل تُعرض بيانات تواصل صاحب الإعلان (لا تُستخدم فعليًا؛ التواصل يبقى عبر
    *  الشات المقنّع دومًا — هذا العلم يتحكم فقط بعرض اسم كامل بدل اسم مستعار). */

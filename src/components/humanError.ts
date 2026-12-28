@@ -54,7 +54,7 @@ const PATTERNS: { test: RegExp; key: string }[] = [
   // نزاع يجمّد المال
   { test: /disputed|frozen while|متنازع|مجمّد|مجمد/i, key: "uxerr.disputed" },
   // مرحلة/بوابة غير جاهزة بعد
-  { test: /missing_|_required|not_ready|stage|قبل|يشترط|لا يمكن.*قبل/i, key: "uxerr.notReady" },
+  { test: /missing_|_required|not_ready|stage|invalid.*transition|انتقال غير مسموح|قبل|يشترط|لا يمكن.*قبل/i, key: "uxerr.notReady" },
   // حدّ استخدام / كثير من المحاولات
   { test: /rate limit|too many|429|quota|over_email_send_rate_limit|for security purposes, you can only request/i, key: "uxerr.rateLimit" },
   // ملف مستند مرفوض (نوع/بصمة/حجم — المرحلة 14)

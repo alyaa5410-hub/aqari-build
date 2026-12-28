@@ -375,6 +375,9 @@ export default function RootLayout() {
   useEffect(() => {
     if (!isSupabaseConfigured || !authChecked) return;
     if (!rootNavigationState?.key) return;
+    // عند الإقلاع قد تكون segments فارغة لحظةً قبل استقرار المسار الابتدائي
+    // (tabs): الحكم عليها كمسار محمي كان يطرد الزائر لتسجيل الدخول (#13).
+    if (segments.length === 0) return;
 
     if (!hasSession && !inPreAuthGroup && !onWitnessRoute && !onPublicRoute) {
       router.replace("/auth/sign-in");

@@ -123,6 +123,7 @@ export default function AddListingScreen() {
   const [mainImageIndex, setMainImageIndex] = useState(0);
   const draftKeyRef = useRef(`aqari_add_listing_draft_${svc.currentUserId || "anon"}`);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   useEffect(() => {
     if (pickedImages.length === 0) {
@@ -180,11 +181,12 @@ export default function AddListingScreen() {
         if (draft.excludedPartiesRaw) setExcludedPartiesRaw(draft.excludedPartiesRaw);
         if (typeof draft.agreedToExclusive === "boolean") setAgreedToExclusive(draft.agreedToExclusive);
         if (typeof draft.priceAcknowledged === "boolean") setPriceAcknowledged(draft.priceAcknowledged);
-      } catch {}
+      } catch {} finally { setDraftLoaded(true); }
     })();
   }, []);
 
   useEffect(() => {
+    if (!draftLoaded) return;
     const fields = {
       title,
       price,
@@ -217,7 +219,7 @@ export default function AddListingScreen() {
       ).catch(() => {});
     }, 300);
     return () => clearTimeout(t);
-  }, [title, price, currency, purpose, propertyType, city, district, bedrooms, bathrooms, areaSqm, condition, officialAdReference, deedStatus, deedNumber, electricity, water, sewage, exactLat, exactLng, pickedImages, mainImageIndex, durationDays, excludedPartiesRaw, agreedToExclusive, priceAcknowledged]);
+  }, [draftLoaded, title, price, currency, purpose, propertyType, city, district, bedrooms, bathrooms, areaSqm, condition, officialAdReference, deedStatus, deedNumber, electricity, water, sewage, exactLat, exactLng, pickedImages, mainImageIndex, durationDays, excludedPartiesRaw, agreedToExclusive, priceAcknowledged]);
 
   // بوابة إلزامية: لا نشر إعلان قبل قبول بند الحماية من الالتفاف — وإلا يكون
   // المعلن قد نشر دون أن يكون ملزَمًا بالبند من الأساس.
@@ -589,12 +591,12 @@ export default function AddListingScreen() {
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <Field label={t("addlisting.cityLabel")}>
-              <TextInput value={city} onChangeText={setCity} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.cityPlaceholder")} placeholderTextColor={colors.outline} />
+              <TextInput value={city} onChangeText={setCity} accessibilityLabel={t("addlisting.cityLabel")} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.cityPlaceholder")} placeholderTextColor={colors.outline} />
             </Field>
           </View>
           <View style={{ flex: 1 }}>
             <Field label={t("addlisting.districtLabel")}>
-              <TextInput value={district} onChangeText={setDistrict} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.districtPlaceholder")} placeholderTextColor={colors.outline} />
+              <TextInput value={district} onChangeText={setDistrict} accessibilityLabel={t("addlisting.districtLabel")} style={styles.input} textAlign={isArabic ? "right" : "left"} placeholder={t("addlisting.districtPlaceholder")} placeholderTextColor={colors.outline} />
             </Field>
           </View>
         </View>
