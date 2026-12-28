@@ -23,13 +23,19 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
+# qa-29 batch1 (ChatGPT): لقطة حسابي + إثبات حاوية التمرير الفعلية قبل التمرير
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 08-profile-before-scroll
+# تمرير مضبوط داخل حاوية حسابي العمودية لصف صفقاتي؛ سرعة 40 لأن 20 لم تبلغه في #28 قبل مهلة الأداة
 - scrollUntilVisible:
     element:
       id: "qa-profile-my-deals"
     direction: DOWN
     visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+    speed: 40
+    timeout: 30000
+- takeScreenshot: 08-my-deals-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
@@ -39,6 +45,7 @@ appId: com.aqari.app
       id: "qa-deals-title"
     timeout: 15000
 - assertVisible: "صفقاتي"
+- takeScreenshot: 08-deals-screen-after-tap
 # qa-board-28: انتظار انتهاء تحميل القائمة قبل التمرير للبطاقة (#27 علقت على جارٍ التحميل)
 - extendedWaitUntil:
     notVisible: "جارٍ التحميل..."
