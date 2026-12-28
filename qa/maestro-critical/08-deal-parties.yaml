@@ -1,16 +1,11 @@
-# 08-deal-parties — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
-# الدور: seller مسجل طرف في الصفقة. البيانات: صفقة مزروعة بعنوان QA_LISTING_TITLE.
-# إكمال خطوات الرحلة الأصلية فقط إن ظهرت الشاشة والمحتويات المطلوبة.
-# أزرار المال/التوقيع/الحذف DENYLIST ظهور فقط بلا ضغط.
+# 08-deal-parties — qa-#38 مرحلة A تشخيص تحميل «صفقاتي» فقط (قرار ChatGPT بعد #37)
+# 08 BLOCKED حتى يحسم تشخيص القائمة؛ لا ضغط بطاقة ولا PASS رحلة هنا.
+# لقطات وصول/5/15/30 بانتظار مضمون المدة (extendedWaitUntil optional على
+# عنصر غير موجود)، ثم تأكيد أخير لظهور عنوان الإعلان المزروع.
+# الشبكة/حالة الطلب NOT AVAILABLE في Maestro؛ الأدلة البديلة في المشغّل
+# (هوية/دور، أخطاء JS، شجرة عناصر، بصمات لقطات) في ملف evidence لكل رحلة.
 appId: com.aqari.app
 ---
-# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
-# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
-# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
-# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
-# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
-# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
-# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
@@ -53,64 +48,35 @@ appId: com.aqari.app
     speed: 20
     timeout: 15000
 - assertVisible:
-      id: "qa-profile-my-deals"
+    id: "qa-profile-my-deals"
 - takeScreenshot: 08-row-before-tap
 - tapOn:
     id: "qa-profile-my-deals"
-- waitForAnimationToEnd:
-    timeout: 5000
 - extendedWaitUntil:
     visible:
       id: "qa-deals-title"
     timeout: 15000
-- assertVisible:
-    id: "qa-deals-title"
 - assertVisible: "صفقاتي"
-- takeScreenshot: 08-deals-screen-after-tap
-- takeScreenshot: 08-deals-loading-state
+- takeScreenshot: 08-diag-arrival
 - extendedWaitUntil:
-    visible: "${QA_LISTING_TITLE}"
-    timeout: 60000
-- scrollUntilVisible:
-    element: "${QA_LISTING_TITLE}"
-    direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
-    speed: 20
+    visible:
+      id: "qa-diag-never-visible"
+    timeout: 5000
+    optional: true
+- takeScreenshot: 08-diag-after-5s
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
+    timeout: 10000
+    optional: true
+- takeScreenshot: 08-diag-after-15s
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
     timeout: 15000
+    optional: true
+- takeScreenshot: 08-diag-after-30s
 - assertVisible: "${QA_LISTING_TITLE}"
-- takeScreenshot: 08-deal-card-before-tap
-- tapOn:
-    text: "${QA_LISTING_TITLE}"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "تفاصيل الصفقة"
-- extendedWaitUntil:
-    visible: "بيانات العقار"
-    timeout: 15000
-- assertVisible: "بيانات العقار"
-- takeScreenshot: 08-deal-details-arrival
-- scrollUntilVisible:
-    element: "مراحل الصفقة"
-    direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
-    speed: 20
-    timeout: 30000
-- assertVisible: "مراحل الصفقة"
-- takeScreenshot: 08-stages-before-tap
-- tapOn:
-    text: "مراحل الصفقة"
-- waitForAnimationToEnd:
-    timeout: 5000
-- scrollUntilVisible:
-    element: "حالة المبالغ"
-    direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
-    speed: 20
-    timeout: 30000
-- assertVisible: "حالة المبالغ"
-- takeScreenshot: 08-deal-parties
-# DENYLIST ظهور فقط بلا ضغط: «قبول العرض»/«رفض العرض»/«تأكيد الإلغاء»/الصرف.
-# فحص أثر: لا تغيير حالة بهذا المسار (تنقل وقراءة فقط).
+- takeScreenshot: 08-diag-card-visible
+# الحكم: ظهور البطاقة = تحميل حسم؛ بقاء «جارٍ التحميل...» = تشخيص عالق،
+# لا FAIL(APP) ولا PASS رحلة 08 (تُعاد كاملة في مرحلة D بعد الحسم).

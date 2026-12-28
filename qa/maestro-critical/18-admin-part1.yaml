@@ -1,17 +1,9 @@
-# 18-admin-part1 — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
-# الدور: admin مسجل. استهداف مصحح لصف «لوحة إدارة المنصة»: إيماءتا #36
-# المثبتتان ثم ظهور كامل 100% وتوسيط ولقطة قبل الضغط، فلا يصيب الضغط زر
-# «إضافة» كما حدث في 20 في #36. بعد الضغط تحقق عنوان اللوحة وجاهزيتها
-# ومحتواها الفعلي قبل أي تبويب.
+# 18-admin-part1 — qa-#38 مرحلة A تشخيص تحميل لوحة الإدارة فقط (قرار ChatGPT بعد #37)
+# 18 BLOCKED و21 مشروطة بنجاحها لاحقًا؛ لا تبويبات ولا PASS رحلة هنا.
+# لقطات وصول/5/15/30 بانتظار مضمون، ثم تأكيد qa-admin-ready أخيرًا.
+# الشبكة/حالة الطلب NOT AVAILABLE؛ أدلة بديلة في ملف evidence بالمشغّل.
 appId: com.aqari.app
 ---
-# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
-# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
-# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
-# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
-# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
-# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
-# ويُسجل FAIL(TOOL) في الفرز.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
@@ -54,40 +46,34 @@ appId: com.aqari.app
     speed: 20
     timeout: 15000
 - assertVisible:
-      id: "qa-profile-admin-panel"
+    id: "qa-profile-admin-panel"
 - takeScreenshot: 18-row-before-tap
 - tapOn:
     id: "qa-profile-admin-panel"
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    visible: "لوحة الإدارة"
+    timeout: 15000
+- takeScreenshot: 18-diag-arrival
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
     timeout: 5000
+    optional: true
+- takeScreenshot: 18-diag-after-5s
 - extendedWaitUntil:
     visible:
-      id: "qa-admin-screen"
-    timeout: 30000
+      id: "qa-diag-never-visible"
+    timeout: 10000
+    optional: true
+- takeScreenshot: 18-diag-after-15s
 - extendedWaitUntil:
     visible:
-      id: "qa-admin-ready"
-    timeout: 30000
+      id: "qa-diag-never-visible"
+    timeout: 15000
+    optional: true
+- takeScreenshot: 18-diag-after-30s
 - assertVisible:
     id: "qa-admin-ready"
-- assertVisible: "لوحة الإدارة"
-- takeScreenshot: 18-admin-arrival
-- assertVisible:
-    id: "qa-admin-tab-reported"
-- takeScreenshot: 18-reported-tab-before-tap
-- tapOn:
-    id: "qa-admin-tab-reported"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "المبلّغ عنهم"
-- takeScreenshot: 18-reported-section
-- assertVisible:
-    id: "qa-admin-tab-flags"
-- takeScreenshot: 18-flags-tab-before-tap
-- tapOn:
-    id: "qa-admin-tab-flags"
-- waitForAnimationToEnd:
-    timeout: 2000
-- assertVisible: "الرصد"
-- takeScreenshot: 18-admin-part1
-# DENYLIST: لا ضغط على حظر/تعليق/تأكيد التفاف. فحص أثر: لا تغيير (تنقل فقط).
+- takeScreenshot: 18-diag-admin-ready
+# الحكم: ظهور qa-admin-ready = تحميل حسم؛ بقاء المؤشر = تشخيص عالق،
+# لا FAIL(APP) ولا فتح 21.

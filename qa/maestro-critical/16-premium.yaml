@@ -1,16 +1,15 @@
-# 16-premium — qa-#37 رحلة كاملة (قرار ChatGPT بعد #36)
-# الدور: seller مسجل على الخطة المجانية. صف «الحساب المميز» ظهر جزئيًا خلف زر
-# «إضافة» في #36، لذا لا ضغط إلا بعد ظهور كامل وتوسيط ولقطة قبل الضغط.
+# 16-premium — qa-#38 مرحلة B إصلاح تمرير المشغّل (قرار ChatGPT بعد #37)
+# لا إيماءتين ثابتتين: تمريرات صغيرة متتابعة داخل حاوية «حسابي»
+# (qa-profile-scroll مؤكدة قبل التمرير؛ الإيماءة 50%,70% ← 50%,50% داخل
+# منطقة الحاوية)، انتظار قصير ولقطة بعد كل محاولة، توقف فور ظهور
+# «الحساب المميز»، حد أقصى 8 محاولات، ثم ظهور كامل 100% وتوسيط قبل الضغط.
+# تغيّر موضع المحتوى يثبت ببصمات اللقطات في ملف evidence بالمشغّل؛
+# عدم الظهور بعد 8 = FAIL(TOOL) بلا إيماءات عمياء إضافية.
 # إرسال طلب تفعيل مدفوع DENYLIST لا يُضغط.
 appId: com.aqari.app
 ---
-# qa-#37 (قرار ChatGPT بعد #36): بداية أعلى «حسابي»، إيماءتا التمرير المثبتتان
-# في #36 حرفيًا (50%,80% ← 50%,30%، 400ms) مع لقطة بعد كل إيماءة، ثم حركة
-# صغيرة مضبوطة عبر scrollUntilVisible بظهور كامل 100% وتوسيط العنصر حتى لا
-# يكون جزئيًا أو خلف شريط التبويبات أو زر «إضافة»، ولقطة قبل الضغط مباشرة.
-# لا إحداثيات ثابتة ولا ضغط بموقع متوقع؛ الضغط بمحدد العنصر نفسه فيقع على
-# مركز حدوده بعد ظهوره كاملًا. إن لم يظهر كاملًا يتوقف الملف قبل الضغط
-# ويُسجل FAIL(TOOL) في الفرز.
+# بداية أعلى «حسابي»؛ لا ضغط إلا بعد ظهور كامل 100% وتوسيط ولقطة قبل
+# الضغط، والضغط بمحدد العنصر نفسه لا بموقع متوقع.
 - launchApp:
     clearState: false
 - waitForAnimationToEnd:
@@ -30,20 +29,102 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-profile-scroll"
 - takeScreenshot: 16-profile-top
-- swipe:
-    start: 50%, 80%
-    end: 50%, 30%
-    duration: 400
-- waitForAnimationToEnd:
-    timeout: 2000
-- takeScreenshot: 16-swipe-1
-- swipe:
-    start: 50%, 80%
-    end: 50%, 30%
-    duration: 400
-- waitForAnimationToEnd:
-    timeout: 2000
-- takeScreenshot: 16-swipe-2
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-1
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-2
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-3
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-4
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-5
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-6
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-7
+- runFlow:
+    when:
+      notVisible:
+        text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 70%
+          end: 50%, 50%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: 16-scroll-attempt-8
 - scrollUntilVisible:
     element:
       text: "الحساب المميز"
@@ -53,7 +134,7 @@ appId: com.aqari.app
     speed: 20
     timeout: 15000
 - assertVisible:
-      text: "الحساب المميز"
+    text: "الحساب المميز"
 - takeScreenshot: 16-row-before-tap
 - tapOn:
     text: "الحساب المميز"

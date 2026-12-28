@@ -1,4 +1,4 @@
-# 13-witness — qa-#37 تشخيص دعوة وتحميل فقط (قرار ChatGPT بعد #36)
+# 13-witness — qa-#38 مرحلة A تشخيص دعوة وتحميل فقط (قرار ChatGPT بعد #36)
 # رابط الدعوة المزروع QA_WITNESS_TOKEN هو المدخل الوحيد؛ لا إعلان صلاحية
 # للتوكن من هذا الملف، والهدف ربط الرابط بالدعوة المزروعة وتوثيق حالة
 # التحميل بلقطات وصول/5/15/30. فحص الشبكة NOT AVAILABLE. لا إدخال هوية
@@ -14,14 +14,23 @@ appId: com.aqari.app
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: 13-diag-arrival
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
     timeout: 5000
+    optional: true
 - takeScreenshot: 13-diag-after-5s
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
     timeout: 10000
+    optional: true
 - takeScreenshot: 13-diag-after-15s
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    visible:
+      id: "qa-diag-never-visible"
     timeout: 15000
+    optional: true
 - takeScreenshot: 13-diag-after-30s
 - assertVisible:
     id: "qa-witness-title"

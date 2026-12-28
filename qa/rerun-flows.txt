@@ -1,9 +1,12 @@
+# serial: shard0-only
+# qa-#38 قرار ChatGPT بعد #37 — تشغيل تسلسلي واحد بلا تزامن:
+# مرحلة A تشخيص تحميل: 08 ثم 18 ثم 04/14/13 (09/10 محجوبتان حتى تحميل صفقاتي)
+# مرحلة B تمرير 16، مرحلة C إعادة 20 منفردة أخيرًا بمهلة 180s.
+# 12 NOT TESTED و21 BLOCKED بشرط نجاح 18 — لا يدخلان.
 08-deal-parties
-16-premium
 18-admin-part1
-20-admin-part3
-09-deal-payments
-10-deal-meeting-video
 04-seller-add-listing
 14-lawyer-assign-review
 13-witness
+16-premium
+20-admin-part3

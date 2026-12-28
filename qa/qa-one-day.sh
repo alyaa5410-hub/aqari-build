@@ -60,6 +60,13 @@ FLOW_SET="${QA_FLOW_SET:-critical-25}"; export QA_FLOW_SET="$FLOW_SET"
 # no partial-selection input, so the list lives in qa/ and this runner
 # reads it; launching suite=critical-25 then runs the rerun list only.
 RERUN_FILE="qa/rerun-flows.txt"
+# qa-#38 (ChatGPT after #37): "# serial: shard0-only" first line =
+# phases A/B/C run sequentially on shard 0 only; shard 1 exits empty
+# before setup, so no two flows compete on screen/data/account and
+# 20 runs alone last. Without the marker, round-robin as before.
+SERIAL=0
+grep -q '^# serial: shard0-only' "$RERUN_FILE" 2>/dev/null && SERIAL=1
+export QA_SERIAL="$SERIAL"
 RERUN=0
 if [ "$FLOW_SET" != "preflight-only" ] && [ -s "$RERUN_FILE" ]; then
   RERUN=1; export QA_RERUN=1
@@ -285,7 +292,9 @@ elif [ "$RERUN" = 1 ]; then
   FLOW_LIST="$(grep -v '^#' "$RERUN_FILE" | grep -v '^$' | tr '\n' ' ')"
   # Shard filter applies to FLOW_LIST too, so the completeness gate
   # and NOT TESTED recording cover only this shard's flows.
-  if [ "${QA_SHARD_COUNT:-1}" -gt 1 ]; then
+  if [ "$SERIAL" = 1 ] && [ "${QA_SHARD_INDEX:-0}" -ne 0 ]; then
+    FLOW_LIST=""
+  elif [ "$SERIAL" != 1 ] && [ "${QA_SHARD_COUNT:-1}" -gt 1 ]; then
     FLOW_LIST="$(echo $FLOW_LIST | tr ' ' '\n' | awk -v n="${QA_SHARD_COUNT}" -v i="${QA_SHARD_INDEX:-0}" '(NR-1)%n==i' | tr '\n' ' ')"
   fi
 else
@@ -744,10 +753,14 @@ EOF
       continue
     fi
     touch "$marker"; sleep 1
-    # Board timeouts: short journey 90s, long 150s; never 180s.
+    local flow_started_epoch; flow_started_epoch=$(date +%s)
+    # Board timeouts: short journey 90s, long 150s. qa-#38 exception
+    # (ChatGPT after #37, phase C): 20 alone at 180s. Phase A diag
+    # flows get 150s so arrival+30s observation is never cut short.
     local flow_timeout=90
     case "$flow" in
-      04-*|06-*|07-*|12-*|14-*|16-*) flow_timeout=150;;
+      04-*|06-*|07-*|08-*|12-*|13-*|14-*|16-*|18-*) flow_timeout=150;;
+      20-*) flow_timeout=180;;
     esac
     timeout "$flow_timeout" maestro test \
       -e QA_LISTING_ID="$QA_LISTING_ID" \
@@ -778,8 +791,29 @@ EOF
       --output "$OUT/maestro-critical/$flow-junit.xml" \
       "qa/maestro-critical/$flow.yaml" > "$log" 2>&1
     local rc=$?
+    # qa-#38 evidence (ChatGPT after #37): separate gesture/arrival/
+    # data-load/journey in triage. Network + request state are NOT
+    # AVAILABLE (Maestro cannot intercept); alternative evidence:
+    # role/session (signin log), JS errors slice, view hierarchy
+    # (displayed records), screenshot hashes (content movement /
+    # identical loading frames), step timing via log + mtimes.
+    {
+      echo "flow=$flow role=$role shard=${QA_SHARD_INDEX:-0} serial=$SERIAL"
+      echo "started_epoch=$flow_started_epoch ended_epoch=$(date +%s) maestro_rc=$rc timeout_s=$flow_timeout"
+      echo "network=NOT AVAILABLE (Maestro لا يعترض الطلبات)"
+      echo "request_state=NOT AVAILABLE (جاري/انتهى/فشل غير قابل للقياس بالأداة)"
+      echo "session_role=$role signin_log=maestro-critical/signin-$role.log"
+      echo "seed_listing_title=${QA_LISTING_TITLE:-} money_card_title=${QA_MONEY_CARD_TITLE:-}"
+    } > "$OUT/maestro-critical/$flow-evidence.txt"
+    capture_js_errors "$flow" >> "$OUT/maestro-critical/$flow-evidence.txt" 2>&1 || true
+    if timeout 20 maestro hierarchy > "$OUT/maestro-critical/$flow-hierarchy.txt" 2>/dev/null && [ -s "$OUT/maestro-critical/$flow-hierarchy.txt" ]; then
+      echo "hierarchy=maestro-critical/$flow-hierarchy.txt displayed_title_occurrences=$(grep -c -F "${QA_LISTING_TITLE:-__none__}" "$OUT/maestro-critical/$flow-hierarchy.txt" 2>/dev/null || echo 0)" >> "$OUT/maestro-critical/$flow-evidence.txt"
+    else
+      echo "hierarchy=NOT AVAILABLE (maestro hierarchy failed/empty)" >> "$OUT/maestro-critical/$flow-evidence.txt"
+    fi
     local shot taps_exec asserts_exec
     shot="$(collect_screenshots "$flow" "$marker")"
+    { echo "screenshots_md5_mtime:"; for _png in "$OUT/screenshots/$flow"/*.png; do [ -s "$_png" ] && echo "$(md5sum "$_png" | cut -d' ' -f1) $(stat -c %Y "$_png") $(basename "$_png")"; done; } >> "$OUT/maestro-critical/$flow-evidence.txt" 2>/dev/null || true
     local taps_verified="null"
     if grep -qi "COMPLETED" "$log"; then
       taps_verified="$(grep -ciE 'tap on .*completed' "$log" || true)"
@@ -832,7 +866,13 @@ EOF
     last_note="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];print(rows[-1].get('note','') if rows else '')" 2>/dev/null || echo '')"
     local last_taps
     last_taps="$(python3 -c "import json;rows=json.load(open('$OUT/maestro-critical/results.json'))['rows'];v=rows[-1].get('taps_verified') if rows else None;print('null' if v is None else v)" 2>/dev/null || echo null)"
-    cb_note "$last_status" "$last_note" "$last_taps"
+    # qa-#38: phase A diagnostics are expected to end unresolved;
+    # they must not trip the breaker and starve phases B/C.
+    if [ "$SERIAL" = 1 ]; then
+      case "$flow" in 08-*|18-*|04-*|14-*|13-*) echo "CB exempt: phase A diagnostic $flow";; *) cb_note "$last_status" "$last_note" "$last_taps";; esac
+    else
+      cb_note "$last_status" "$last_note" "$last_taps"
+    fi
     if [ -n "$CB_TRIPPED" ]; then
       # record remaining flows in this group, then stop group
       local seen=0 rest=""
@@ -925,7 +965,7 @@ if [ "$RERUN" = 1 ]; then
   while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
     SHARD_POS=$((SHARD_POS+1))
-    if [ "$SHARD_N" -gt 1 ] && [ $(( (SHARD_POS-1) % SHARD_N )) -ne "$SHARD_I" ]; then
+    if [ "$SERIAL" != 1 ] && [ "$SHARD_N" -gt 1 ] && [ $(( (SHARD_POS-1) % SHARD_N )) -ne "$SHARD_I" ]; then
       continue
     fi
     case "$flow" in
