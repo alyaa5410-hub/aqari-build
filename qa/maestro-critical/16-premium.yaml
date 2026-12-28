@@ -23,13 +23,26 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-board-28: صف «الحساب المميز» في حسابي بالتنقل العادي
-- scrollUntilVisible:
-    element: "الحساب المميز"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+# qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
+# (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 16-profile-before-scroll
+- repeat:
+    times: 6
+    while:
+      notVisible:
+      text: "الحساب المميز"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+      text: "الحساب المميز"
+- takeScreenshot: 16-row-before-tap
 - tapOn:
     text: "الحساب المميز"
 - waitForAnimationToEnd:

@@ -23,13 +23,26 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-- scrollUntilVisible:
-    element:
+# qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
+# (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
+- assertVisible:
+    id: "qa-profile-scroll"
+- takeScreenshot: 05-profile-before-scroll
+- repeat:
+    times: 6
+    while:
+      notVisible:
       id: "qa-profile-my-listings"
-    direction: DOWN
-    visibilityPercentage: 50
-    speed: 20
-    timeout: 60000
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+      id: "qa-profile-my-listings"
+- takeScreenshot: 05-row-before-tap
 - tapOn:
     id: "qa-profile-my-listings"
 - waitForAnimationToEnd:

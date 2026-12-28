@@ -23,20 +23,78 @@ appId: com.aqari.app
     visible:
       id: "qa-profile-title"
     timeout: 15000
-# qa-29 batch1 (ChatGPT): لقطة حسابي + إثبات حاوية التمرير الفعلية قبل التمرير
+# qa-batch-a: تمرير تدريجي داخل حاوية حسابي qa-profile-scroll مع فحص الشجرة بعد كل تمريرة
+# (تشخيص 08: الصف أسفل الحافة غائب من شجرة الوصول حتى يدخل النافذة)
 - assertVisible:
     id: "qa-profile-scroll"
 - takeScreenshot: 08-profile-before-scroll
-# qa-diag-08 (ChatGPT): تشخيص بنيوي فقط — تمريرة واحدة مضبوطة ثم فحص وجود صف صفقاتي، بلا ضغط
-- swipe:
-    start: 50%, 85%
-    end: 50%, 15%
-    duration: 600
+- repeat:
+    times: 6
+    while:
+      notVisible:
+      id: "qa-profile-my-deals"
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertVisible:
+      id: "qa-profile-my-deals"
+- takeScreenshot: 08-row-before-tap
+- tapOn:
+    id: "qa-profile-my-deals"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: 08-diag-after-one-swipe
+# عنوان قائمة الصفقات app/deals.tsx:110 (profile.myDeals)
 - extendedWaitUntil:
     visible:
-      id: "qa-profile-my-deals"
+      id: "qa-deals-title"
+    timeout: 15000
+- assertVisible:
+    id: "qa-deals-title"
+- assertVisible: "صفقاتي"
+- takeScreenshot: 08-deals-screen-after-tap
+# فتح صفقة مزروعة بعنوانها الفريد من القائمة app/deals.tsx:135 (accessibilityLabel=عنوان الإعلان)
+- scrollUntilVisible:
+    element: "${QA_LISTING_TITLE}"
+    direction: DOWN
+    visibilityPercentage: 50
+    speed: 20
+    timeout: 30000
+- tapOn:
+    text: "${QA_LISTING_TITLE}"
+- waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: 08-diag-my-deals-in-tree
+# عنوان تفاصيل الصفقة app/deal/[dealId].tsx:688 + i18n.ts:1667
+- assertVisible: "تفاصيل الصفقة"
+# أقسام شاشة الصفقة الثابتة: بيانات العقار app/deal/[dealId].tsx:692 + i18n.ts:1651
+- extendedWaitUntil:
+    visible: "بيانات العقار"
+    timeout: 15000
+- assertVisible: "بيانات العقار"
+# مراحل الصفقة app/deal/[dealId].tsx:736 + i18n.ts:1668 — تمرير وضغط قسم فعلي
+- scrollUntilVisible:
+    element: "مراحل الصفقة"
+    direction: DOWN
+- tapOn:
+    text: "مراحل الصفقة"
+- waitForAnimationToEnd:
+    timeout: 5000
+# حالة المبالغ app/deal/[dealId].tsx:812 + i18n.ts:1670
+- scrollUntilVisible:
+    element: "حالة المبالغ"
+    direction: DOWN
+- assertVisible: "حالة المبالغ"
+# DENYLIST ظهور فقط بلا ضغط (مشروطة بالمرحلة/الطرف، لا تُؤكَّد كعناصر دائمة):
+# «قبول العرض»/«رفض العرض» app/deal/[dealId].tsx:591,612؛ «تأكيد الإلغاء» :523؛
+# إعداد التوزيع/الصرف :480. إثبات أثرها في مصفوفة API لا هنا.
+- takeScreenshot: 08-deal-parties
+
+# فحص أثر عند المشغّل/API: لا تغيير حالة بهذا المسار (تنقل وقراءة فقط)؛ مرحلة الصفقة كما زُرعت.
+
+# عناصر غامضة محفوظة من الجرد (لا testID جديد في التطبيق):
+# TODO-SELECTIVE-TESTID BTN-0260 app/deal/[dealId].tsx:960 reason=suspect-nearby-text label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0272 app/deal/[dealId].tsx:1199 reason=text-dynamic label=UNKNOWN
+# TODO-SELECTIVE-TESTID BTN-0273 app/deal/[dealId].tsx:1209 reason=text-dynamic label=UNKNOWN
