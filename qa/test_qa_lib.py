@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_exception,
+                    classify_identity, classify_launch_screen,
                     classify_outcome, classify_post_signin,
                     diagnostic_note, is_dev_node, node_on_screen,
                     normalize_status, sent_text_visible, value_matches,
@@ -284,6 +285,38 @@ check("password bullets same length match",
 check("password bullets longer than value rejected",
       value_matches("••••••••••", "Qa1!abcd"), False)
 check("empty field does not match", value_matches("", "x"), False)
+
+# --- qa-#39 sign-in gate (ChatGPT after #38: guest home launch) ---
+check("guest home launch (#38 log texts)",
+      classify_launch_screen(["القائمة", "سوق العقار الموحد (عقاري)",
+                              "الإشعارات", "profile",
+                              "اكتشف عقارك القادم", "دليل الصفقات"]),
+      "guest-home")
+check("sign-in launch",
+      classify_launch_screen(["أهلاً بك", "رقم الجوال أو البريد الإلكتروني",
+                              "كلمة المرور", "تسجيل الدخول"]),
+      "sign-in")
+check("onboarding launch", classify_launch_screen(["ابدأ الآن", "تخطي"]),
+      "onboarding")
+check("unknown launch is other", classify_launch_screen([]), "other")
+check("identity seller ok",
+      classify_identity(["حسابي", "QA20261224 seller", "نوع الحساب"],
+                        "seller")[0], True)
+check("identity admin ok",
+      classify_identity(["حسابي", "QA20261224 admin",
+                         "لوحة إدارة المنصة"], "admin")[0], True)
+check("identity admin without panel row fails",
+      classify_identity(["حسابي", "QA20261224 admin"], "admin")[0],
+      False)
+check("identity seller with panel row fails",
+      classify_identity(["حسابي", "QA20261224 seller",
+                         "لوحة إدارة المنصة"], "seller")[0], False)
+check("identity wrong role name fails",
+      classify_identity(["حسابي", "QA20261224 buyer"], "seller")[0],
+      False)
+check("identity guest never passes",
+      classify_identity(["رقم الجوال أو البريد الإلكتروني"], "seller")[0],
+      False)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

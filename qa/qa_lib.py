@@ -931,13 +931,106 @@ def recover_from_setup_card(wait_home=25):
     return False
 
 
-def sign_in(email, password, wait_home=30):
-    """Fresh sign-in via UI. Returns True iff home tab label appears.
+IDENTIFIER_RE = r"رقم الجوال أو البريد الإلكتروني"
+# qa-#39 (ChatGPT decision after #38): guest browsing is intended app
+# behaviour, so launch may land on guest home, not sign-in. Markers are
+# the exact texts observed in the #38 sign-in logs.
+GUEST_HOME_MARKERS = ("اكتشف عقارك القادم", "دليل الصفقات")
+
+
+def classify_launch_screen(texts):
+    """Pure: sign-in | guest-home | onboarding | other.
+
+    #38 root cause: the helper assumed launch opens sign-in; after
+    guest browsing reached the build, launch opens guest home and both
+    attempts died on 'identifier field not visible' with 0 presses."""
+    texts = [t.strip() for t in texts or []]
+    if any(re.search(IDENTIFIER_RE, t) for t in texts):
+        return "sign-in"
+    if any(m in t for t in texts for m in GUEST_HOME_MARKERS):
+        return "guest-home"
+    if any(t in ("ابدأ الآن", "تخطي") for t in texts):
+        return "onboarding"
+    return "other"
+
+
+def classify_identity(texts, role):
+    """Pure: (ok, expected, actual) identity check inside the app.
+
+    Seeded tagged accounts carry full_name 'QA20261224 <role>'
+    (seed_self.py), shown on the profile screen; the admin-panel row
+    'لوحة إدارة المنصة' renders only for admins. Guest state (sign-in
+    identifier visible) never passes. API role proof alone is not
+    accepted (ChatGPT after #38)."""
+    texts = [t.strip() for t in texts or []]
+    expected_name = f"QA20261224 {role}"
+    name_seen = any(expected_name in t for t in texts)
+    admin_row = any("لوحة إدارة المنصة" in t for t in texts)
+    guest = any(re.search(IDENTIFIER_RE, t) for t in texts)
+    profile = any(t == "حسابي" for t in texts)
+    actual = (f"name_match={name_seen} admin_row={admin_row} "
+              f"guest={guest} profile_screen={profile}")
+    ok = (profile and name_seen and not guest
+          and admin_row == (role == "admin"))
+    return ok, f"name={expected_name!r} admin_row={role == 'admin'}", actual
+
+
+def _signin_gate_shot(role, when):
+    try:
+        path = screenshot(BASE / "screenshots" / "signin-gate",
+                          f"{role or 'role'}-{when}")
+    except Exception:
+        path = ""
+    print(f"[qa] sign-in gate screenshot {when}: {path or 'FAILED'}")
+    return path
+
+
+def verify_identity_in_app(role):
+    """After home is reached: open profile, verify identity/role on
+    screen, screenshot, return to home. False = sign-in gate failure,
+    never a journey result."""
+    if not role:
+        print("[qa] identity verify skipped: no role given")
+        return True
+    if not (tap_text(r"^حسابي$", wait=4)
+            or tap_text(r"^profile$", wait=4)):
+        print(f"[qa] SIGNIN_GATE_FAIL role={role}: profile tab not "
+              f"tappable after sign-in; {diagnostic_note(hierarchy())}")
+        return False
+    deadline = time.time() + 20
+    texts = []
+    while time.time() < deadline:
+        texts = screen_texts()
+        if any(t.strip() == "حسابي" for t in texts) and \
+                any("QA20261224" in t or "نوع الحساب" in t
+                    for t in texts):
+            break
+        time.sleep(2)
+    ok, expected, actual = classify_identity(texts, role)
+    print(f"[qa] identity verify role={role} expected[{expected}] "
+          f"actual[{actual}] ok={ok}")
+    _signin_gate_shot(role, "after")
+    if not ok:
+        print(f"[qa] SIGNIN_GATE_FAIL role={role}: identity/role not "
+              f"verified inside app; {diagnostic_note(hierarchy())}")
+        return False
+    tap_text(r"^الرئيسية$", wait=3)
+    return True
+
+
+def sign_in(email, password, wait_home=30, role=None):
+    """Fresh sign-in via UI. Returns True iff home tab label appears
+    AND (when role is given) identity/role verify inside the app.
 
     Two attempts: cold Metro bundle + ANR dialogs made single fixed-
     sleep attempts fail on splash in qa-parallel #4 (all 8 roles and
     all scenario sign-ins), so readiness is observed and the whole
-    flow retries once after dismissing system dialogs."""
+    flow retries once after dismissing system dialogs.
+
+    qa-#39: launch state is classified first. Sign-in screen: usual
+    path. Guest home: tap the profile tab and wait for the sign-in
+    screen; if it never appears, record SIGNIN_GATE_FAIL and stop —
+    never fill invisible fields, never start a journey."""
     ensure_account_setup_confirmed(email, password)
     # qa-parallel #11: 14 shards pressed 0 (sign-in failed both paths)
     # while the same roles pressed in sibling shards -- intermittent
@@ -947,18 +1040,44 @@ def sign_in(email, password, wait_home=30):
     for attempt in (1, 2):
         clear_and_launch()
         dismiss_system_dialogs()
+        _signin_gate_shot(role, f"before-attempt{attempt}")
         # Onboarding gate: tap start/skip until the identifier field
         # is actually visible (deeplink/tap before that goes nowhere).
         for _ in range(6):
-            if find(r"رقم الجوال أو البريد الإلكتروني"):
+            if find(IDENTIFIER_RE):
+                break
+            if classify_launch_screen(screen_texts()) == "guest-home":
                 break
             if not (tap_text(r"^ابدأ الآن$", wait=3)
                     or tap_text(r"^تخطي$", wait=3)):
                 break
             dismiss_system_dialogs()
-        if not wait_for(r"رقم الجوال أو البريد الإلكتروني", timeout=15):
-            print(f"[qa] sign-in attempt {attempt}: identifier field "
-                  f"not visible; {diagnostic_note(hierarchy())}")
+        # qa-#39 launch-state gate: guest home -> profile tab ->
+        # sign-in screen must appear; anything else is a gate
+        # failure, recorded as such, with no invisible-field fills.
+        launch_state = classify_launch_screen(screen_texts())
+        print(f"[qa] sign-in attempt {attempt}: launch_state="
+              f"{launch_state} role={role}")
+        if launch_state == "guest-home":
+            if not (tap_text(r"^حسابي$", wait=4)
+                    or tap_text(r"^profile$", wait=4)):
+                print(f"[qa] SIGNIN_GATE_FAIL role={role}: guest home "
+                      f"but profile tab not tappable; "
+                      f"{diagnostic_note(hierarchy())}")
+                continue
+            if not wait_for(IDENTIFIER_RE, timeout=15):
+                print(f"[qa] SIGNIN_GATE_FAIL role={role}: profile tap "
+                      f"from guest home did not reach sign-in screen; "
+                      f"{diagnostic_note(hierarchy())}")
+                _signin_gate_shot(role, f"gate-fail-attempt{attempt}")
+                continue
+            print(f"[qa] sign-in attempt {attempt}: guest home -> "
+                  f"profile -> sign-in screen reached")
+        if not wait_for(IDENTIFIER_RE, timeout=15):
+            print(f"[qa] SIGNIN_GATE_FAIL role={role} attempt "
+                  f"{attempt}: identifier field not visible "
+                  f"(launch_state={launch_state}); "
+                  f"{diagnostic_note(hierarchy())}")
             continue
         if not fill_field(r"رقم الجوال أو البريد الإلكتروني", email,
                           scrolls=0):
@@ -983,9 +1102,9 @@ def sign_in(email, password, wait_home=30):
                 break
             time.sleep(3)
         if landed == "home":
-            return True
+            return verify_identity_in_app(role)
         if landed == "setup-card" and recover_from_setup_card():
-            return True
+            return verify_identity_in_app(role)
         print(f"[qa] sign-in attempt {attempt}: home not reached "
               f"(landed={landed}); {diagnostic_note(hierarchy())}")
     return False
@@ -1018,8 +1137,9 @@ if __name__ == "__main__":
         if not _email or not _password:
             print(f"[qa] sign-in fallback: no creds for {_sys.argv[2]}")
             _sys.exit(1)
-        _ok = sign_in(_email, _password)
-        print(f"[qa] sign-in fallback {_sys.argv[2]}: {_ok}")
+        _ok = sign_in(_email, _password, role=_sys.argv[2])
+        print(f"[qa] sign-in gate {_sys.argv[2]}: "
+              f"{'PASS' if _ok else 'SIGNIN_GATE_FAIL'}")
         _sys.exit(0 if _ok else 1)
     else:
         print("usage: qa_lib.py dismiss-dialogs|wait-ready [seconds]"

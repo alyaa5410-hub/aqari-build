@@ -1,4 +1,5 @@
-# 18-admin-part1 — qa-#38 مرحلة A تشخيص تحميل لوحة الإدارة فقط (قرار ChatGPT بعد #37)
+# 18-admin-part1 — qa-#39 تشخيص تحميل لوحة الإدارة أربع طبقات (قرار ChatGPT بعد #38)
+# تبويبات وبيانات لا مجرد وصول؛ 21 لا تبدأ قبل حسمها.
 # 18 BLOCKED و21 مشروطة بنجاحها لاحقًا؛ لا تبويبات ولا PASS رحلة هنا.
 # لقطات وصول/5/15/30 بانتظار مضمون، ثم تأكيد qa-admin-ready أخيرًا.
 # الشبكة/حالة الطلب NOT AVAILABLE؛ أدلة بديلة في ملف evidence بالمشغّل.
@@ -75,5 +76,18 @@ appId: com.aqari.app
 - assertVisible:
     id: "qa-admin-ready"
 - takeScreenshot: 18-diag-admin-ready
+# qa-#39: تبويبات وبيانات لا مجرد وصول — تحقق اختياري موثق باللقطة
+# وشجرة العناصر في evidence (تبويب خارج الشاشة لا يفشل التشخيص).
+- extendedWaitUntil:
+    visible:
+      id: "qa-admin-tab-flags"
+    timeout: 5000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "qa-admin-tab-payouts"
+    timeout: 5000
+    optional: true
+- takeScreenshot: 18-diag-tabs
 # الحكم: ظهور qa-admin-ready = تحميل حسم؛ بقاء المؤشر = تشخيص عالق،
 # لا FAIL(APP) ولا فتح 21.

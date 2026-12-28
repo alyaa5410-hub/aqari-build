@@ -64,6 +64,14 @@ RERUN_FILE="qa/rerun-flows.txt"
 # phases A/B/C run sequentially on shard 0 only; shard 1 exits empty
 # before setup, so no two flows compete on screen/data/account and
 # 20 runs alone last. Without the marker, round-robin as before.
+# qa-#39 (ChatGPT after #38, BLOCK): phase 0 sign-in gate first —
+# seller/buyer/admin each sign in independently through guest home
+# (qa_lib classify_launch_screen + in-app identity verify); any
+# failure stops the whole run before any journey, recorded as
+# SIGNIN_GATE_FAIL, never a silent Success with zero presses.
+# Then loading diagnosis 08 -> 18 -> 04/14/13, 16 scroll, 20 alone.
+# 09/10 wait for 08, 21 waits for 18, 12 BLOCKED. Percentage moves
+# only on a complete new journey PASS.
 SERIAL=0
 grep -q '^# serial: shard0-only' "$RERUN_FILE" 2>/dev/null && SERIAL=1
 export QA_SERIAL="$SERIAL"
@@ -652,6 +660,7 @@ fi
 # root-cause signature stop the Maestro half; remaining flows are
 # recorded NOT TESTED with that reason (never silently dropped).
 CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
+SIGNIN_GATE_FAILED=""
 cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
   # Board 2026-12-27: breaker ACTIVE in rerun too - 3 failures with
   # the same cause stop the group (time is the axis; #17 burned 90m).
@@ -696,18 +705,21 @@ run_group() { # $1=role $2..=flows
   if [ "$role" != "guest" ]; then
     if ! python3 qa/qa_lib.py sign-in "$role" \
         > "$OUT/maestro-critical/signin-$role.log" 2>&1; then
+      # qa-#39: sign-in gate failure stops the run; journeys are
+      # NOT TESTED (not FAIL), remaining flows recorded by caller.
+      SIGNIN_GATE_FAILED="$role"
+      echo "SIGNIN_GATE_FAIL role=$role: stopping before journeys; see signin-$role.log"
       for flow in "$@"; do
         read -r tp ap wv bt <<EOF
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
         record_flow "$flow" "NOT TESTED" \
-          "sign-in failed for tagged $role account; see signin-$role.log" \
+          "SIGNIN_GATE_FAIL role=$role; journey not started; see signin-$role.log" \
           "" "null" "null" "$tp" "$ap" "$wv" "-"
       done
-      cb_note "NOT TESTED" "sign-in failed for tagged $role account" "null"
       return 0
     fi
-    echo "signed in: $role"
+    echo "signed in + identity verified in app: $role"
   fi
   python3 qa/qa_lib.py dismiss-dialogs || true
   for flow in "$@"; do
@@ -800,17 +812,62 @@ EOF
     {
       echo "flow=$flow role=$role shard=${QA_SHARD_INDEX:-0} serial=$SERIAL"
       echo "started_epoch=$flow_started_epoch ended_epoch=$(date +%s) maestro_rc=$rc timeout_s=$flow_timeout"
-      echo "network=NOT AVAILABLE (Maestro لا يعترض الطلبات)"
-      echo "request_state=NOT AVAILABLE (جاري/انتهى/فشل غير قابل للقياس بالأداة)"
-      echo "session_role=$role signin_log=maestro-critical/signin-$role.log"
       echo "seed_listing_title=${QA_LISTING_TITLE:-} money_card_title=${QA_MONEY_CARD_TITLE:-}"
     } > "$OUT/maestro-critical/$flow-evidence.txt"
     capture_js_errors "$flow" >> "$OUT/maestro-critical/$flow-evidence.txt" 2>&1 || true
     if timeout 20 maestro hierarchy > "$OUT/maestro-critical/$flow-hierarchy.txt" 2>/dev/null && [ -s "$OUT/maestro-critical/$flow-hierarchy.txt" ]; then
-      echo "hierarchy=maestro-critical/$flow-hierarchy.txt displayed_title_occurrences=$(grep -c -F "${QA_LISTING_TITLE:-__none__}" "$OUT/maestro-critical/$flow-hierarchy.txt" 2>/dev/null || echo 0)" >> "$OUT/maestro-critical/$flow-evidence.txt"
+      echo "hierarchy=maestro-critical/$flow-hierarchy.txt" >> "$OUT/maestro-critical/$flow-evidence.txt"
     else
       echo "hierarchy=NOT AVAILABLE (maestro hierarchy failed/empty)" >> "$OUT/maestro-critical/$flow-evidence.txt"
     fi
+    # qa-#39 four-layer loading diagnosis (ChatGPT after #38):
+    # session / request / data / render, one classification.
+    # Maestro cannot intercept requests, so the request layer is
+    # NOT AVAILABLE and REQUEST_PENDING vs REQUEST_FAILED vs
+    # DATA_RECEIVED_UI_STUCK are NOT guessed: without displayed
+    # content or a displayed empty state the honest class is
+    # NOT_OBSERVABLE (neither PASS nor functional FAIL).
+    QA_FLOW="$flow" QA_ROLE="$role" QA_RC="$rc" python3 - <<'PY' >> "$OUT/maestro-critical/$flow-evidence.txt" 2>&1 || true
+import os, re
+flow, role, rc = os.environ["QA_FLOW"], os.environ["QA_ROLE"], int(os.environ["QA_RC"])
+base = os.environ["AQARI_QA_BASE"]
+def read(p):
+    try:
+        return open(p, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return ""
+hier = read(os.path.join(base, "maestro-critical", f"{flow}-hierarchy.txt"))
+signin = read(os.path.join(base, "maestro-critical", f"signin-{role}.log"))
+logcat = read(os.path.join(base, f"logcat-{flow}.txt"))
+ident = [ln for ln in signin.splitlines() if "identity verify" in ln]
+launch = [ln for ln in signin.splitlines() if "launch_state=" in ln]
+print(f"layer1_session: role={role} {launch[-1] if launch else 'launch_state=NOT AVAILABLE'}")
+print(f"layer1_session: {ident[-1] if ident else 'identity_verify=NOT AVAILABLE'}")
+net_err = len(re.findall(r"supabase|rest/v1|OkHttp|SocketTimeout|UnknownHost", logcat, re.I))
+print("layer2_request: name=NOT AVAILABLE start=NOT AVAILABLE end=NOT AVAILABLE "
+      f"http_status=NOT AVAILABLE error_body=NOT AVAILABLE logcat_network_mentions={net_err}")
+title = os.environ.get("QA_LISTING_TITLE", "")
+markers = {"08": title, "18": "qa-admin-ready", "04": "qa-add-listing-title-input",
+           "14": "اختر محاميًا", "13": "الشهادة على العقد",
+           "16": "تذكرة جديدة", "20": "qa-admin-ready"}
+marker = markers.get(flow[:2], "")
+displayed = hier.count(marker) if marker else 0
+loading = hier.count("جارٍ التحميل")
+empty = len(re.findall(r"لا توجد|لا يوجد|قائمة فارغة", hier))
+print(f"layer3_data: expected_marker={marker!r} displayed_occurrences={displayed} "
+      f"loading_text_occurrences={loading} empty_state_occurrences={empty} "
+      f"hierarchy_chars={len(hier)}")
+print("layer4_render: see screenshots_md5_mtime below (arrival/5/15/30 frames)")
+if rc == 0:
+    cls, basis = "LOADED_WITH_DATA", "final content assert passed in flow"
+elif empty and not loading:
+    cls, basis = "LOADED_EMPTY", "empty state displayed, no loading text at end"
+else:
+    cls = "NOT_OBSERVABLE"
+    basis = ("request layer NOT AVAILABLE; cannot distinguish "
+             "REQUEST_PENDING/REQUEST_FAILED/DATA_RECEIVED_UI_STUCK")
+print(f"loading_classification={cls} basis={basis}")
+PY
     local shot taps_exec asserts_exec
     shot="$(collect_screenshots "$flow" "$marker")"
     { echo "screenshots_md5_mtime:"; for _png in "$OUT/screenshots/$flow"/*.png; do [ -s "$_png" ] && echo "$(md5sum "$_png" | cut -d' ' -f1) $(stat -c %Y "$_png") $(basename "$_png")"; done; } >> "$OUT/maestro-critical/$flow-evidence.txt" 2>/dev/null || true
@@ -961,6 +1018,33 @@ if [ "$RERUN" = 1 ]; then
   # own emulator; strict PASS criteria unchanged. Default 1 = serial.
   SHARD_I="${QA_SHARD_INDEX:-0}"; SHARD_N="${QA_SHARD_COUNT:-1}"
   SHARD_POS=0
+  # qa-#39 phase 0: independent sign-in gate for seller/buyer/admin
+  # BEFORE any journey (serial shard 0 only; other shards are empty).
+  # Each role: fresh clear, guest-home crossing, in-app identity
+  # verify, before/after screenshots (qa_lib). Any failure stops
+  # the whole run: journeys NOT TESTED, exit 2, no API half masking
+  # it, no silent Success with zero presses.
+  if [ "$SERIAL" = 1 ]; then
+    echo "PHASE 0 SIGN-IN GATE: seller buyer admin (independent)"
+    for gate_role in seller buyer admin; do
+      adb shell pm clear "$PKG" || true
+      warm_app
+      if python3 qa/qa_lib.py sign-in "$gate_role" \
+          > "$OUT/maestro-critical/signin-gate-$gate_role.log" 2>&1; then
+        echo "SIGNIN_GATE PASS role=$gate_role"
+        check "signin-gate-$gate_role" PASS "guest-home crossing + in-app identity verified; see signin-gate-$gate_role.log + screenshots/signin-gate/"
+      else
+        echo "SIGNIN_GATE_FAIL role=$gate_role: stopping whole run before journeys"
+        check "signin-gate-$gate_role" FAIL "see signin-gate-$gate_role.log; journeys NOT TESTED"
+        record_flows_not_tested "SIGNIN_GATE_FAIL role=$gate_role (phase 0); no journey started"
+        capture_js_errors one-day || true
+        write_preflight_json "FAIL" "SIGNIN_GATE_FAIL role=$gate_role; run stopped before journeys (qa-#39)"
+        echo "qa-one-day STOPPED at sign-in gate (staging only); zero journeys, zero PASS claimed"
+        exit 2
+      fi
+    done
+    echo "PHASE 0 SIGN-IN GATE PASSED (3/3 roles)"
+  fi
   LAST_RESULT_EPOCH=$(date +%s)
   while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
@@ -978,6 +1062,9 @@ if [ "$RERUN" = 1 ]; then
     esac
     if [ -n "$CB_TRIPPED" ]; then
       echo "RERUN STOPPED: $CB_TRIPPED"; break
+    fi
+    if [ -n "$SIGNIN_GATE_FAILED" ]; then
+      echo "RERUN STOPPED: SIGNIN_GATE_FAIL role=$SIGNIN_GATE_FAILED"; break
     fi
     if [ $(( $(date +%s) - LAST_RESULT_EPOCH )) -gt 600 ]; then
       CB_TRIPPED="no result for 10 minutes in this shard (board stop rule)"
@@ -1005,6 +1092,22 @@ EOF
     fi
   done
   capture_js_errors one-day
+  # qa-#39 zero-press stop rule: a run that pressed nothing is not
+  # a functional test and must not end as quiet Success.
+  TOTAL_PRESSES="$(python3 -c "
+import json
+rows=json.load(open('$OUT/maestro-critical/results.json'))['rows']
+print(sum(r.get('taps_verified') or 0 for r in rows))" 2>/dev/null || echo 0)"
+  echo "TOTAL VERIFIED PRESSES: $TOTAL_PRESSES"
+  if [ "$SERIAL" = 1 ] && [ "$TOTAL_PRESSES" -eq 0 ]; then
+    echo "ZERO_PRESSES_STOP: no journey pressed anything; not a functional test result"
+    echo "qa-one-day STOPPED zero presses (staging only); journeys NOT TESTED, no PASS claimed"
+    exit 2
+  fi
+  if [ -n "$SIGNIN_GATE_FAILED" ]; then
+    echo "SIGNIN_GATE_FAIL role=$SIGNIN_GATE_FAILED during rerun; stopping, API half not run"
+    exit 2
+  fi
   echo "Maestro rerun half done; API half next (independent seed)"
   run_api_half
   echo "qa-one-day rerun done (staging only; does not prove production)"

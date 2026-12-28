@@ -1,4 +1,4 @@
-# 16-premium — qa-#38 مرحلة B إصلاح تمرير المشغّل (قرار ChatGPT بعد #37)
+# 16-premium — qa-#39 إصلاح تمرير المشغّل (قرار ChatGPT بعد #38)
 # لا إيماءتين ثابتتين: تمريرات صغيرة متتابعة داخل حاوية «حسابي»
 # (qa-profile-scroll مؤكدة قبل التمرير؛ الإيماءة 50%,70% ← 50%,50% داخل
 # منطقة الحاوية)، انتظار قصير ولقطة بعد كل محاولة، توقف فور ظهور
@@ -125,14 +125,8 @@ appId: com.aqari.app
       - waitForAnimationToEnd:
           timeout: 2000
       - takeScreenshot: 16-scroll-attempt-8
-- scrollUntilVisible:
-    element:
-      text: "الحساب المميز"
-    direction: DOWN
-    visibilityPercentage: 100
-    centerElement: true
-    speed: 20
-    timeout: 15000
+# qa-#39: حد 8 تمريرات صارم — لا scrollUntilVisible إضافي بعدها؛
+# عدم الظهور هنا يوقف الرحلة وتحفظ الأدلة (FAIL(TOOL) في الفرز).
 - assertVisible:
     text: "الحساب المميز"
 - takeScreenshot: 16-row-before-tap
