@@ -795,6 +795,15 @@ class Recorder:
         return counts
 
 
+# qa-#40 (ChatGPT after #39): expected identity proven from the seeded
+# staging profile itself (own-account session), never assumed from a
+# naming convention and never printed. uid is available from test
+# setup but the app UI/log exposes no session uid to compare against,
+# so the comparison basis is the seeded profile name shown in-app.
+EXPECTED_IDENTITY = {"name": "", "uid_available": False}
+LAST_SIGNIN_CLASSIFICATION = ""
+
+
 def ensure_account_setup_confirmed(email, password):
     """Staging tagged accounts only: mark own profile setup confirmed.
 
@@ -850,7 +859,15 @@ def ensure_account_setup_confirmed(email, password):
         # return=minimal hid RLS no-row updates; verify the row itself.
         ok = bool(rows) and all(
             rows[0].get(k) == v for k, v in fields.items())
+        if rows:
+            EXPECTED_IDENTITY["name"] = (rows[0].get("full_name")
+                                         or "").strip()
+            EXPECTED_IDENTITY["uid_available"] = bool(uid)
         print(f"[qa] account setup complete ensure: {ok}")
+        print("[qa] expected identity source=seed-profile "
+              f"name_present={bool(EXPECTED_IDENTITY['name'])} "
+              f"uid_available={EXPECTED_IDENTITY['uid_available']} "
+              "ui_uid_readable=False")
         return ok
     except Exception as e:  # noqa: BLE001 - log reason, UI flow decides
         print(f"[qa] account_type_confirmed ensure failed: {e}")
@@ -954,25 +971,85 @@ def classify_launch_screen(texts):
     return "other"
 
 
-def classify_identity(texts, role):
-    """Pure: (ok, expected, actual) identity check inside the app.
+PROFILE_FALLBACK_NAME = "مستخدم عقاري"
+PROFILE_OBSERVATION_SECONDS = (5, 15, 30)
 
-    Seeded tagged accounts carry full_name 'QA20261224 <role>'
-    (seed_self.py), shown on the profile screen; the admin-panel row
-    'لوحة إدارة المنصة' renders only for admins. Guest state (sign-in
-    identifier visible) never passes. API role proof alone is not
-    accepted (ChatGPT after #38)."""
+
+def classify_identity_state(texts, role, expected_name=None,
+                            elapsed_s=0, request_state="NOT_AVAILABLE",
+                            expected_id_match=None):
+    """Pure qa-#40 identity classification (ChatGPT after #39).
+
+    Returns (classification, signed_in, actual). Classification is
+    PASS only when identity is loaded and proven in-app: the seeded
+    profile name (proven from seed data, passed in) is displayed
+    after loading finished, or a session-id match is proven.
+    The fallback name alone is neither proof of sign-in failure nor
+    of a corrupt profile and is never an expected name: fallback /
+    still-loading with no final request evidence is
+    PROFILE_LOAD_PENDING before 30s and PROFILE_LOAD_UNRESOLVED at
+    30s. A finished profile request with an error, a displayed
+    different name after loading finished, a wrong admin row after
+    loading finished, guest state, or an id mismatch is
+    SIGNIN_IDENTITY_FAIL. Signed-in state is judged independently
+    of the name. Request state is NOT_AVAILABLE unless a trusted
+    log proves otherwise; nothing is inferred from its absence."""
     texts = [t.strip() for t in texts or []]
-    expected_name = f"QA20261224 {role}"
-    name_seen = any(expected_name in t for t in texts)
-    admin_row = any("لوحة إدارة المنصة" in t for t in texts)
+    expected_name = (expected_name or "").strip()
     guest = any(re.search(IDENTIFIER_RE, t) for t in texts)
     profile = any(t == "حسابي" for t in texts)
-    actual = (f"name_match={name_seen} admin_row={admin_row} "
-              f"guest={guest} profile_screen={profile}")
-    ok = (profile and name_seen and not guest
-          and admin_row == (role == "admin"))
-    return ok, f"name={expected_name!r} admin_row={role == 'admin'}", actual
+    loading = any("جارٍ التحميل" in t or "جاري التحميل" in t
+                  for t in texts)
+    fallback = any(PROFILE_FALLBACK_NAME in t for t in texts)
+    name_seen = bool(expected_name) and any(expected_name in t
+                                            for t in texts)
+    admin_row = any("لوحة إدارة المنصة" in t for t in texts)
+    signed_in = bool(profile and not guest and (name_seen or any(
+        m in t for t in texts
+        for m in ("نوع الحساب", "تسجيل الخروج", "لوحة إدارة المنصة",
+                  "تغيير صورة البروفايل", PROFILE_FALLBACK_NAME))))
+    actual = (f"signed_in={signed_in} guest={guest} "
+              f"profile_screen={profile} loading={loading} "
+              f"fallback_name={fallback} name_match={name_seen} "
+              f"expected_name_present={bool(expected_name)} "
+              f"admin_row={admin_row} request_state={request_state} "
+              f"expected_id_match={expected_id_match} "
+              f"elapsed_s={elapsed_s}")
+    if guest or not profile:
+        return "SIGNIN_IDENTITY_FAIL", signed_in, actual
+    if request_state in ("failed", "mismatch") \
+            or expected_id_match is False:
+        return "SIGNIN_IDENTITY_FAIL", signed_in, actual
+    admin_ok = admin_row == (role == "admin")
+    if expected_id_match is True and signed_in and admin_ok:
+        return "PASS", signed_in, actual
+    if name_seen and not loading and admin_ok:
+        return "PASS", signed_in, actual
+    if not loading and signed_in:
+        # Loading finished: what is displayed decides. A different
+        # real name, the fallback with no load in progress, or a
+        # wrong admin row is an identity/role mismatch, proven.
+        if name_seen and not admin_ok:
+            return "SIGNIN_IDENTITY_FAIL", signed_in, actual
+        if expected_name and not name_seen:
+            return "SIGNIN_IDENTITY_FAIL", signed_in, actual
+        if not expected_name:
+            # No seed-proven expected name: cannot prove or refute.
+            return ("PROFILE_LOAD_UNRESOLVED" if elapsed_s >= 30
+                    else "PROFILE_LOAD_PENDING"), signed_in, actual
+    if elapsed_s >= 30:
+        return "PROFILE_LOAD_UNRESOLVED", signed_in, actual
+    return "PROFILE_LOAD_PENDING", signed_in, actual
+
+
+def classify_identity(texts, role, expected_name=None):
+    """Back-compat wrapper: (ok, expected, actual). The expected
+    name must come from seed data; with none proven, never ok."""
+    cls, _signed, actual = classify_identity_state(
+        texts, role, expected_name=expected_name, elapsed_s=30)
+    expected = (f"name_from_seed_present={bool(expected_name)} "
+                f"admin_row={role == 'admin'}")
+    return cls == "PASS", expected, f"classification={cls} {actual}"
 
 
 def _signin_gate_shot(role, when):
@@ -986,33 +1063,67 @@ def _signin_gate_shot(role, when):
 
 
 def verify_identity_in_app(role):
-    """After home is reached: open profile, verify identity/role on
-    screen, screenshot, return to home. False = sign-in gate failure,
-    never a journey result."""
+    """qa-#40: open profile, observe at 5/15/30s after arrival,
+    classify per ChatGPT after #39. True only on proven identity.
+    Navigation failure (profile never reached) is
+    SIGNIN_NAVIGATION_FAIL, distinct from identity failure and
+    from an unresolved profile load. No open-ended wait."""
+    global LAST_SIGNIN_CLASSIFICATION
     if not role:
         print("[qa] identity verify skipped: no role given")
+        LAST_SIGNIN_CLASSIFICATION = "PASS"
         return True
     if not (tap_text(r"^حسابي$", wait=4)
             or tap_text(r"^profile$", wait=4)):
-        print(f"[qa] SIGNIN_GATE_FAIL role={role}: profile tab not "
-              f"tappable after sign-in; {diagnostic_note(hierarchy())}")
+        LAST_SIGNIN_CLASSIFICATION = "SIGNIN_NAVIGATION_FAIL"
+        print(f"[qa] SIGNIN_NAVIGATION_FAIL role={role}: profile tab "
+              f"not tappable after sign-in; "
+              f"{diagnostic_note(hierarchy())}")
         return False
-    deadline = time.time() + 20
-    texts = []
+    # Arrival = profile-screen markers, not the tab label (the tab
+    # label is also on home). Markers from the #39 seller evidence.
+    arrival = None
+    deadline = time.time() + 15
     while time.time() < deadline:
-        texts = screen_texts()
-        if any(t.strip() == "حسابي" for t in texts) and \
-                any("QA20261224" in t or "نوع الحساب" in t
-                    for t in texts):
+        texts_now = screen_texts()
+        if any(m in t for t in texts_now for m in
+               ("تغيير صورة البروفايل", PROFILE_FALLBACK_NAME,
+                "نوع الحساب", "تسجيل الخروج", "لوحة إدارة المنصة")) \
+                or (EXPECTED_IDENTITY.get("name")
+                    and any(EXPECTED_IDENTITY["name"] in t
+                            for t in texts_now)):
+            arrival = time.time()
             break
-        time.sleep(2)
-    ok, expected, actual = classify_identity(texts, role)
-    print(f"[qa] identity verify role={role} expected[{expected}] "
-          f"actual[{actual}] ok={ok}")
-    _signin_gate_shot(role, "after")
-    if not ok:
-        print(f"[qa] SIGNIN_GATE_FAIL role={role}: identity/role not "
-              f"verified inside app; {diagnostic_note(hierarchy())}")
+        time.sleep(1)
+    if arrival is None:
+        LAST_SIGNIN_CLASSIFICATION = "SIGNIN_NAVIGATION_FAIL"
+        print(f"[qa] SIGNIN_NAVIGATION_FAIL role={role}: profile "
+              f"screen not reached; {diagnostic_note(hierarchy())}")
+        _signin_gate_shot(role, "navigation-fail")
+        return False
+    expected_name = EXPECTED_IDENTITY.get("name", "")
+    classification = "PROFILE_LOAD_PENDING"
+    for mark in PROFILE_OBSERVATION_SECONDS:
+        wait_s = arrival + mark - time.time()
+        if wait_s > 0:
+            time.sleep(wait_s)
+        texts = screen_texts()
+        classification, signed_in, actual = classify_identity_state(
+            texts, role, expected_name=expected_name, elapsed_s=mark)
+        print(f"[qa] profile_load_observation role={role} t={mark}s "
+              f"classification={classification} {actual} "
+              "request_start=NOT_AVAILABLE request_end=NOT_AVAILABLE "
+              "http_status=NOT_AVAILABLE error_body=NOT_AVAILABLE "
+              "request_identity=NOT_AVAILABLE")
+        print(f"[qa] identity verify role={role} t={mark}s "
+              f"classification={classification} signed_in={signed_in}")
+        _signin_gate_shot(role, f"profile-{mark}s")
+        if classification in ("PASS", "SIGNIN_IDENTITY_FAIL"):
+            break
+    LAST_SIGNIN_CLASSIFICATION = classification
+    if classification != "PASS":
+        print(f"[qa] {classification} role={role}: identity not "
+              f"proven inside app; {diagnostic_note(hierarchy())}")
         return False
     tap_text(r"^الرئيسية$", wait=3)
     return True
@@ -1027,10 +1138,12 @@ def sign_in(email, password, wait_home=30, role=None):
     all scenario sign-ins), so readiness is observed and the whole
     flow retries once after dismissing system dialogs.
 
-    qa-#39: launch state is classified first. Sign-in screen: usual
+    qa-#39/#40: launch state is classified first. Sign-in screen: usual
     path. Guest home: tap the profile tab and wait for the sign-in
-    screen; if it never appears, record SIGNIN_GATE_FAIL and stop —
+    screen; if it never appears, record SIGNIN_NAVIGATION_FAIL and stop —
     never fill invisible fields, never start a journey."""
+    global LAST_SIGNIN_CLASSIFICATION
+    LAST_SIGNIN_CLASSIFICATION = ""
     ensure_account_setup_confirmed(email, password)
     # qa-parallel #11: 14 shards pressed 0 (sign-in failed both paths)
     # while the same roles pressed in sibling shards -- intermittent
@@ -1061,12 +1174,12 @@ def sign_in(email, password, wait_home=30, role=None):
         if launch_state == "guest-home":
             if not (tap_text(r"^حسابي$", wait=4)
                     or tap_text(r"^profile$", wait=4)):
-                print(f"[qa] SIGNIN_GATE_FAIL role={role}: guest home "
+                print(f"[qa] SIGNIN_NAVIGATION_FAIL role={role}: guest home "
                       f"but profile tab not tappable; "
                       f"{diagnostic_note(hierarchy())}")
                 continue
             if not wait_for(IDENTIFIER_RE, timeout=15):
-                print(f"[qa] SIGNIN_GATE_FAIL role={role}: profile tap "
+                print(f"[qa] SIGNIN_NAVIGATION_FAIL role={role}: profile tap "
                       f"from guest home did not reach sign-in screen; "
                       f"{diagnostic_note(hierarchy())}")
                 _signin_gate_shot(role, f"gate-fail-attempt{attempt}")
@@ -1074,7 +1187,7 @@ def sign_in(email, password, wait_home=30, role=None):
             print(f"[qa] sign-in attempt {attempt}: guest home -> "
                   f"profile -> sign-in screen reached")
         if not wait_for(IDENTIFIER_RE, timeout=15):
-            print(f"[qa] SIGNIN_GATE_FAIL role={role} attempt "
+            print(f"[qa] SIGNIN_NAVIGATION_FAIL role={role} attempt "
                   f"{attempt}: identifier field not visible "
                   f"(launch_state={launch_state}); "
                   f"{diagnostic_note(hierarchy())}")
@@ -1107,6 +1220,10 @@ def sign_in(email, password, wait_home=30, role=None):
             return verify_identity_in_app(role)
         print(f"[qa] sign-in attempt {attempt}: home not reached "
               f"(landed={landed}); {diagnostic_note(hierarchy())}")
+    if not LAST_SIGNIN_CLASSIFICATION:
+        LAST_SIGNIN_CLASSIFICATION = "SIGNIN_NAVIGATION_FAIL"
+    print(f"[qa] {LAST_SIGNIN_CLASSIFICATION} role={role}: "
+          "sign-in did not reach a proven in-app identity")
     return False
 
 
@@ -1139,7 +1256,7 @@ if __name__ == "__main__":
             _sys.exit(1)
         _ok = sign_in(_email, _password, role=_sys.argv[2])
         print(f"[qa] sign-in gate {_sys.argv[2]}: "
-              f"{'PASS' if _ok else 'SIGNIN_GATE_FAIL'}")
+              f"{LAST_SIGNIN_CLASSIFICATION or ('PASS' if _ok else 'SIGNIN_NAVIGATION_FAIL')}")
         _sys.exit(0 if _ok else 1)
     else:
         print("usage: qa_lib.py dismiss-dialogs|wait-ready [seconds]"

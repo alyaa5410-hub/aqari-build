@@ -9,8 +9,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from qa_lib import (APP_READY_RE, PKG, adb_text_arg, classify_exception,
-                    classify_identity, classify_launch_screen,
+from qa_lib import (APP_READY_RE, PKG, PROFILE_OBSERVATION_SECONDS,
+                    adb_text_arg, classify_exception,
+                    classify_identity, classify_identity_state,
+                    classify_launch_screen,
                     classify_outcome, classify_post_signin,
                     diagnostic_note, is_dev_node, node_on_screen,
                     normalize_status, sent_text_visible, value_matches,
@@ -286,7 +288,7 @@ check("password bullets longer than value rejected",
       value_matches("••••••••••", "Qa1!abcd"), False)
 check("empty field does not match", value_matches("", "x"), False)
 
-# --- qa-#39 sign-in gate (ChatGPT after #38: guest home launch) ---
+# --- qa-#39 launch classification (kept) ---
 check("guest home launch (#38 log texts)",
       classify_launch_screen(["القائمة", "سوق العقار الموحد (عقاري)",
                               "الإشعارات", "profile",
@@ -299,24 +301,106 @@ check("sign-in launch",
 check("onboarding launch", classify_launch_screen(["ابدأ الآن", "تخطي"]),
       "onboarding")
 check("unknown launch is other", classify_launch_screen([]), "other")
-check("identity seller ok",
-      classify_identity(["حسابي", "QA20261224 seller", "نوع الحساب"],
-                        "seller")[0], True)
-check("identity admin ok",
-      classify_identity(["حسابي", "QA20261224 admin",
-                         "لوحة إدارة المنصة"], "admin")[0], True)
-check("identity admin without panel row fails",
-      classify_identity(["حسابي", "QA20261224 admin"], "admin")[0],
-      False)
-check("identity seller with panel row fails",
-      classify_identity(["حسابي", "QA20261224 seller",
-                         "لوحة إدارة المنصة"], "seller")[0], False)
-check("identity wrong role name fails",
-      classify_identity(["حسابي", "QA20261224 buyer"], "seller")[0],
-      False)
-check("identity guest never passes",
-      classify_identity(["رقم الجوال أو البريد الإلكتروني"], "seller")[0],
-      False)
+
+# --- qa-#40 identity states (ChatGPT after #39) ---
+# Expected name is seed-proven and passed in; never assumed, and the
+# fallback name is never an expected name.
+_SEED_NAME = "QA seed seller"
+check("observation marks are 5/15/30",
+      PROFILE_OBSERVATION_SECONDS, (5, 15, 30))
+check("identity loaded: seed name displayed, loading done = PASS",
+      classify_identity_state(
+          ["حسابي", _SEED_NAME, "نوع الحساب", "تغيير صورة البروفايل"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[0], "PASS")
+check("identity admin loaded with panel row = PASS",
+      classify_identity_state(
+          ["حسابي", "QA seed admin", "لوحة إدارة المنصة"],
+          "admin", expected_name="QA seed admin", elapsed_s=15)[0],
+      "PASS")
+check("fallback + loading at 5s = PENDING, signed-in independent",
+      classify_identity_state(
+          ["حسابي", "جارٍ التحميل…", "مستخدم عقاري",
+           "تغيير صورة البروفايل", "فرد"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[:2],
+      ("PROFILE_LOAD_PENDING", True))
+check("fallback + loading at 15s = PENDING",
+      classify_identity_state(
+          ["حسابي", "جارٍ التحميل…", "مستخدم عقاري", "فرد"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=15)[0],
+      "PROFILE_LOAD_PENDING")
+check("fallback + loading at 30s = PROFILE_LOAD_UNRESOLVED",
+      classify_identity_state(
+          ["حسابي", "جارٍ التحميل…", "مستخدم عقاري", "فرد"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=30)[0],
+      "PROFILE_LOAD_UNRESOLVED")
+check("fallback is never proof of failure before load ends",
+      classify_identity_state(
+          ["حسابي", "مستخدم عقاري", "جارٍ التحميل…"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[0],
+      "PROFILE_LOAD_PENDING")
+check("different name after loading done = IDENTITY_FAIL",
+      classify_identity_state(
+          ["حسابي", "شخص آخر", "نوع الحساب"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[0],
+      "SIGNIN_IDENTITY_FAIL")
+check("fallback after loading done = IDENTITY_FAIL",
+      classify_identity_state(
+          ["حسابي", "مستخدم عقاري", "نوع الحساب"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=15)[0],
+      "SIGNIN_IDENTITY_FAIL")
+check("admin name loaded but panel row absent, load done = FAIL",
+      classify_identity_state(
+          ["حسابي", "QA seed admin", "نوع الحساب"],
+          "admin", expected_name="QA seed admin", elapsed_s=30)[0],
+      "SIGNIN_IDENTITY_FAIL")
+check("seller with panel row, load done = IDENTITY_FAIL",
+      classify_identity_state(
+          ["حسابي", _SEED_NAME, "لوحة إدارة المنصة"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[0],
+      "SIGNIN_IDENTITY_FAIL")
+check("admin row absent while still loading = PENDING not FAIL",
+      classify_identity_state(
+          ["حسابي", "QA seed admin", "جارٍ التحميل…"],
+          "admin", expected_name="QA seed admin", elapsed_s=5)[0],
+      "PROFILE_LOAD_PENDING")
+check("guest state = IDENTITY_FAIL, never PASS",
+      classify_identity_state(
+          ["رقم الجوال أو البريد الإلكتروني"], "seller",
+          expected_name=_SEED_NAME, elapsed_s=5)[0],
+      "SIGNIN_IDENTITY_FAIL")
+check("profile request failed with evidence = IDENTITY_FAIL",
+      classify_identity_state(
+          ["حسابي", "مستخدم عقاري", "جارٍ التحميل…"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5,
+          request_state="failed")[0], "SIGNIN_IDENTITY_FAIL")
+check("id mismatch with evidence = IDENTITY_FAIL",
+      classify_identity_state(
+          ["حسابي", _SEED_NAME, "نوع الحساب"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5,
+          expected_id_match=False)[0], "SIGNIN_IDENTITY_FAIL")
+check("proven session id match = PASS even with fallback name",
+      classify_identity_state(
+          ["حسابي", "مستخدم عقاري", "نوع الحساب"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5,
+          expected_id_match=True)[0], "PASS")
+check("no seed-proven expected name = UNRESOLVED at 30, not PASS",
+      classify_identity_state(
+          ["حسابي", "اسم ما", "نوع الحساب"],
+          "seller", expected_name="", elapsed_s=30)[0],
+      "PROFILE_LOAD_UNRESOLVED")
+check("request layer defaults NOT_AVAILABLE, no inference",
+      "request_state=NOT_AVAILABLE" in classify_identity_state(
+          ["حسابي", "مستخدم عقاري", "جارٍ التحميل…"],
+          "seller", expected_name=_SEED_NAME, elapsed_s=5)[2], True)
+check("wrapper: seed name ok",
+      classify_identity(["حسابي", _SEED_NAME, "نوع الحساب"],
+                        "seller", expected_name=_SEED_NAME)[0], True)
+check("wrapper: no expected name never ok",
+      classify_identity(["حسابي", _SEED_NAME, "نوع الحساب"],
+                        "seller")[0], False)
+check("wrapper: guest never passes",
+      classify_identity(["رقم الجوال أو البريد الإلكتروني"], "seller",
+                        expected_name=_SEED_NAME)[0], False)
 
 print(f"\n{len(FAILURES)} failures" if FAILURES else "\nALL PASS")
 sys.exit(1 if FAILURES else 0)

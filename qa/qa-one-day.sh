@@ -64,14 +64,17 @@ RERUN_FILE="qa/rerun-flows.txt"
 # phases A/B/C run sequentially on shard 0 only; shard 1 exits empty
 # before setup, so no two flows compete on screen/data/account and
 # 20 runs alone last. Without the marker, round-robin as before.
-# qa-#39 (ChatGPT after #38, BLOCK): phase 0 sign-in gate first —
-# seller/buyer/admin each sign in independently through guest home
-# (qa_lib classify_launch_screen + in-app identity verify); any
-# failure stops the whole run before any journey, recorded as
-# SIGNIN_GATE_FAIL, never a silent Success with zero presses.
-# Then loading diagnosis 08 -> 18 -> 04/14/13, 16 scroll, 20 alone.
-# 09/10 wait for 08, 21 waits for 18, 12 BLOCKED. Percentage moves
-# only on a complete new journey PASS.
+# qa-#40 (ChatGPT after #39): no global 3-role phase-0 gate. A role
+# gate runs only when that role's journey needs it (inside
+# run_group, immediately before the journey): seller gate -> 08 in
+# this small stage-1 list; later stage: admin gate -> 18, then
+# 04/14/13 each with its own role gate, then 16, then 20 alone
+# 180s. Gate outcomes are split: SIGNIN_NAVIGATION_FAIL /
+# SIGNIN_IDENTITY_FAIL / PROFILE_LOAD_UNRESOLVED (observations at
+# 5/15/30s on the profile screen; fallback name alone proves
+# nothing). A blocked role stops only its dependent journeys;
+# independent roles continue. 09/10 wait for 08, 21 waits for 18,
+# 12 NOT TESTED. Percentage moves only on a complete journey PASS.
 SERIAL=0
 grep -q '^# serial: shard0-only' "$RERUN_FILE" 2>/dev/null && SERIAL=1
 export QA_SERIAL="$SERIAL"
@@ -660,7 +663,8 @@ fi
 # root-cause signature stop the Maestro half; remaining flows are
 # recorded NOT TESTED with that reason (never silently dropped).
 CB_SIG=""; CB_STREAK=0; CB_TRIPPED=""; CB_NOPROGRESS=0
-SIGNIN_GATE_FAILED=""
+GATE_BLOCKED_ROLES=""
+GATE_CLASSIFICATIONS=""
 cb_note() { # $1=status $2=note $3=taps_verified -> no-progress breaker
   # Board 2026-12-27: breaker ACTIVE in rerun too - 3 failures with
   # the same cause stop the group (time is the axis; #17 burned 90m).
@@ -705,16 +709,22 @@ run_group() { # $1=role $2..=flows
   if [ "$role" != "guest" ]; then
     if ! python3 qa/qa_lib.py sign-in "$role" \
         > "$OUT/maestro-critical/signin-$role.log" 2>&1; then
-      # qa-#39: sign-in gate failure stops the run; journeys are
-      # NOT TESTED (not FAIL), remaining flows recorded by caller.
-      SIGNIN_GATE_FAILED="$role"
-      echo "SIGNIN_GATE_FAIL role=$role: stopping before journeys; see signin-$role.log"
+      # qa-#40: gate outcome is classified, never one bucket. This
+      # role's dependent journeys are NOT TESTED (not FAIL) and the
+      # role is not retried in this run; independent roles continue.
+      local gate_cls
+      gate_cls="$(grep -oE 'SIGNIN_NAVIGATION_FAIL|SIGNIN_IDENTITY_FAIL|PROFILE_LOAD_UNRESOLVED' \
+        "$OUT/maestro-critical/signin-$role.log" | tail -1)"
+      [ -z "$gate_cls" ] && gate_cls="SIGNIN_NAVIGATION_FAIL"
+      GATE_BLOCKED_ROLES="$GATE_BLOCKED_ROLES $role"
+      GATE_CLASSIFICATIONS="$GATE_CLASSIFICATIONS $role=$gate_cls"
+      echo "$gate_cls role=$role: dependent journeys NOT TESTED; see signin-$role.log"
       for flow in "$@"; do
         read -r tp ap wv bt <<EOF
 $(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
 EOF
         record_flow "$flow" "NOT TESTED" \
-          "SIGNIN_GATE_FAIL role=$role; journey not started; see signin-$role.log" \
+          "$gate_cls role=$role; journey not started; see signin-$role.log" \
           "" "null" "null" "$tp" "$ap" "$wv" "-"
       done
       return 0
@@ -1018,33 +1028,8 @@ if [ "$RERUN" = 1 ]; then
   # own emulator; strict PASS criteria unchanged. Default 1 = serial.
   SHARD_I="${QA_SHARD_INDEX:-0}"; SHARD_N="${QA_SHARD_COUNT:-1}"
   SHARD_POS=0
-  # qa-#39 phase 0: independent sign-in gate for seller/buyer/admin
-  # BEFORE any journey (serial shard 0 only; other shards are empty).
-  # Each role: fresh clear, guest-home crossing, in-app identity
-  # verify, before/after screenshots (qa_lib). Any failure stops
-  # the whole run: journeys NOT TESTED, exit 2, no API half masking
-  # it, no silent Success with zero presses.
-  if [ "$SERIAL" = 1 ]; then
-    echo "PHASE 0 SIGN-IN GATE: seller buyer admin (independent)"
-    for gate_role in seller buyer admin; do
-      adb shell pm clear "$PKG" || true
-      warm_app
-      if python3 qa/qa_lib.py sign-in "$gate_role" \
-          > "$OUT/maestro-critical/signin-gate-$gate_role.log" 2>&1; then
-        echo "SIGNIN_GATE PASS role=$gate_role"
-        check "signin-gate-$gate_role" PASS "guest-home crossing + in-app identity verified; see signin-gate-$gate_role.log + screenshots/signin-gate/"
-      else
-        echo "SIGNIN_GATE_FAIL role=$gate_role: stopping whole run before journeys"
-        check "signin-gate-$gate_role" FAIL "see signin-gate-$gate_role.log; journeys NOT TESTED"
-        record_flows_not_tested "SIGNIN_GATE_FAIL role=$gate_role (phase 0); no journey started"
-        capture_js_errors one-day || true
-        write_preflight_json "FAIL" "SIGNIN_GATE_FAIL role=$gate_role; run stopped before journeys (qa-#39)"
-        echo "qa-one-day STOPPED at sign-in gate (staging only); zero journeys, zero PASS claimed"
-        exit 2
-      fi
-    done
-    echo "PHASE 0 SIGN-IN GATE PASSED (3/3 roles)"
-  fi
+  # qa-#40: no phase-0 global gate. Each journey's role gate runs
+  # inside run_group immediately before that journey only.
   LAST_RESULT_EPOCH=$(date +%s)
   while IFS= read -r flow <&3 || [ -n "$flow" ]; do
     case "$flow" in ''|'#'*) continue;; esac
@@ -1063,9 +1048,19 @@ if [ "$RERUN" = 1 ]; then
     if [ -n "$CB_TRIPPED" ]; then
       echo "RERUN STOPPED: $CB_TRIPPED"; break
     fi
-    if [ -n "$SIGNIN_GATE_FAILED" ]; then
-      echo "RERUN STOPPED: SIGNIN_GATE_FAIL role=$SIGNIN_GATE_FAILED"; break
-    fi
+    case " $GATE_BLOCKED_ROLES " in
+      *" $role "*)
+        # Dependent on a blocked role gate: NOT TESTED without
+        # retrying the gate; independent roles still run.
+        read -r tp ap wv bt <<EOF
+$(flow_stats "qa/maestro-critical/$flow.yaml" 2>/dev/null || echo "0 0 - -")
+EOF
+        record_flow "$flow" "NOT TESTED" \
+          "dependent on blocked role gate ($GATE_CLASSIFICATIONS); gate not retried" \
+          "" "null" "null" "$tp" "$ap" "$wv" "-"
+        echo "FLOW RESULT $flow NOT TESTED (blocked role $role)"
+        continue;;
+    esac
     if [ $(( $(date +%s) - LAST_RESULT_EPOCH )) -gt 600 ]; then
       CB_TRIPPED="no result for 10 minutes in this shard (board stop rule)"
       echo "RERUN STOPPED: $CB_TRIPPED"; break
@@ -1099,17 +1094,22 @@ import json
 rows=json.load(open('$OUT/maestro-critical/results.json'))['rows']
 print(sum(r.get('taps_verified') or 0 for r in rows))" 2>/dev/null || echo 0)"
   echo "TOTAL VERIFIED PRESSES: $TOTAL_PRESSES"
-  if [ "$SERIAL" = 1 ] && [ "$TOTAL_PRESSES" -eq 0 ]; then
+  if [ "$SERIAL" = 1 ] && [ "$TOTAL_PRESSES" -eq 0 ] \
+      && [ -z "$GATE_BLOCKED_ROLES" ]; then
     echo "ZERO_PRESSES_STOP: no journey pressed anything; not a functional test result"
     echo "qa-one-day STOPPED zero presses (staging only); journeys NOT TESTED, no PASS claimed"
     exit 2
   fi
-  if [ -n "$SIGNIN_GATE_FAILED" ]; then
-    echo "SIGNIN_GATE_FAIL role=$SIGNIN_GATE_FAILED during rerun; stopping, API half not run"
+  if [ -n "$GATE_BLOCKED_ROLES" ]; then
+    echo "ROLE GATE BLOCKED:$GATE_CLASSIFICATIONS; dependent journeys NOT TESTED, API half not run"
     exit 2
   fi
-  echo "Maestro rerun half done; API half next (independent seed)"
-  run_api_half
+  if [ "$FLOW_SET" = "critical-25" ]; then
+    echo "Maestro rerun half done; API half next (independent seed)"
+    run_api_half
+  else
+    echo "Maestro rerun half done; API half skipped (flow_set=$FLOW_SET, small stage)"
+  fi
   echo "qa-one-day rerun done (staging only; does not prove production)"
   exit 0
 fi
